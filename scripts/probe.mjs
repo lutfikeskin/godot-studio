@@ -123,6 +123,33 @@ try {
 		assert.match(await get("draft").innerText(), /HUD\/Objective/);
 		assert.match(await get("draft").innerText(), /Arayüz .* px/);
 		await button("Alıntıyı kaldır").click();
+        // The tip's animated parent must stay put in Inspect: a new frame
+        // must not make an otherwise unchanged surface receipt stale.
+        await page.locator('[data-path="/root/Relay/Beacon/Crystal"]').click();
+        await page.locator('[data-path="/root/Relay/Beacon/Crystal/Tip"]').click();
+        await hex.fill("#00ffaa");
+        await hex.press("Enter");
+        await get("changes-open").click();
+        await get("changes-quote").click();
+        await wait(()=>!!window.log.at(-1).changeRequest);
+        assert.equal(await page.evaluate(()=>window.log.at(-1).changes.rows[0].stale),false);
+        await get("draft").waitFor();
+        const tip=await get("draft").innerText();
+        assert.match(tip,/Crystal\/Tip/);
+        for(const name of ["changes-open","changes-quote"])await get(name).click();
+        await page.getByText(/Bu alıntı zaten önizlemede/).waitFor();
+        assert.equal(await get("draft").innerText(),tip);
+        await get("changes-open").click();
+        await get("change-revert").focus();
+        await page.keyboard.down("Enter");
+        await get("changes-dialog").waitFor({state:"hidden"});
+        assert(await get("undo-move").evaluate(el=>document.activeElement===el));
+        await page.keyboard.down("Enter");
+        await page.keyboard.up("Enter");
+        await wait(()=>!window.log.at(-1).changes);
+        assert.equal(await get("changes-open").count(),0);
+        await button("Alıntıyı kaldır").click();
+        console.log("PASS demo tip remains reviewable, duplicate warning, final revert returns focus without repeated activation");
 		await pressNode("Courier");
 		const location = await canvas.boundingBox();
 		const x = location.x + location.width / 2,

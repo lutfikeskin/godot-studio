@@ -32,6 +32,8 @@ var outline := preload("res://__studio/outline.gd").new()
 var force_reset := true
 var last_detail := {}
 var last_values := {}
+var last_changes := {}
+var check_changes_at := 0
 var poll_at := 0
 var raised_tick_rate := false
 
@@ -93,20 +95,32 @@ func _physics_process(_dt: float) -> void:
     elif tree_dirty:
         if Time.get_ticks_msec() >= refresh_after:
             publish()
-    elif preview and selected and Time.get_ticks_msec()>=poll_at:
+    elif preview and Time.get_ticks_msec()>=poll_at:
         # Always-processing scripts can change a transform while paused.
-        # Transform changes do not emit SceneTree.tree_changed.
-        poll_at = Time.get_ticks_msec()+250
-        var target := resolve_target(selected)
-        if not target:
-            publish()
-            return
-        var detail := describe_current(target)
-        var fields := moves.inspect_values(target)
-        if detail!=last_detail or fields!=last_values:
+        # Check only the selection at 4 Hz. A full ledger can contain many
+        # guarded materials, so refresh it less often. Mutations, mode
+        # changes, Quote and Revert always obtain fresh engine data.
+        var now := Time.get_ticks_msec()
+        poll_at = now+250
+        var changed := false
+        if selected:
+            var target := resolve_target(selected)
+            if not target:
+                publish()
+                return
+            var detail := describe_current(target)
+            var fields := moves.inspect_values(target)
+            changed = detail!=last_detail or fields!=last_values
             last_detail = detail
             last_values = fields
-            send_scene("",[detail])
+        if now>=check_changes_at and last_changes.has("rows") and not last_changes.rows.is_empty():
+            var snapshot := moves.changes(current)
+            if snapshot!=last_changes:
+                changed = true
+                last_changes = snapshot
+            check_changes_at = now+1000
+        if changed:
+            send_scene("",[last_detail] if selected else [])
 
 func begin_scene(scene: Node, token: String) -> void:
     # This autoload outlives a PackedScene change. An old Inspect camera must
@@ -160,16 +174,21 @@ func describe_current(node: Node) -> Dictionary:
 func branch(kind:String) -> void:
     emit({"type":"branch","run":run,"outline":outline.envelope(kind)})
 
-func send_scene(status:String, items:Array, kind:String="state", request:int=0, child_count:int=0, partial:bool=false) -> void:
+func send_scene(status:String, items:Array, kind:String="state", request:int=0, child_count:int=0, partial:bool=false, checked:int=0) -> void:
     var packet := {"type":"scene","mode":"inspect" if preview else "play","run":run,"frame":Engine.get_process_frames(),
         "resource":current.scene_file_path,"items":items,"selected":selected,"truncated":partial,
         "undo":not moves.edits.is_empty(),"redo":not moves.future.is_empty(),"move":moves.enabled,"status":status,"camera":"3d" if is_instance_valid(eye) else "2d",
         "outline":outline.envelope(kind),"request":request,"childCount":child_count}
     if kind=="state" and preview and selected and not last_values.is_empty():
         packet["inspector"] = last_values
+    if kind=="state" and preview:
+        if last_changes.has("rows") and (last_changes.overflow or not last_changes.rows.is_empty()):
+            packet["changes"] = last_changes
+        if checked>0:
+            packet["changeRequest"] = checked
     emit(packet)
 
-func publish(status:String="",hit:Dictionary={}) -> void:
+func publish(status:String="",hit:Dictionary={},checked:int=0) -> void:
     if not is_instance_valid(current) or current!=get_tree().current_scene:
         return
     var changed := tree_dirty or force_reset or outline.scene!=current
@@ -192,7 +211,9 @@ func publish(status:String="",hit:Dictionary={}) -> void:
     last_detail = items[0] if items else {}
     last_values = moves.inspect_values(resolve_target(selected) if preview and selected else null)
     poll_at = Time.get_ticks_msec()+250
-    send_scene(status,items)
+    last_changes = moves.changes(current) if preview else {}
+    check_changes_at = Time.get_ticks_msec()+1000
+    send_scene(status,items,"state",0,0,false,checked)
 
 func capture_quote(target:Node, request:int) -> void:
     var detail := Probe.describe(current,target)
@@ -284,7 +305,7 @@ func receive(args: Array) -> void:
         publish()
         return
     if op!="mode" and (tree_dirty or msg.get("rev")!=outline.revision):
-        if op in ["select","set","property","quote","undo","redo","move"]:
+        if op in ["select","set","property","quote","undo","redo","move","revert","check_changes"]:
             point = Vector2.INF
             publish("stale")
         return
@@ -356,6 +377,21 @@ func receive(args: Array) -> void:
             moves.set_property_value(target,msg)
             publish(moves.status)
             return
+        "check_changes":
+            var request = msg.get("request")
+            if valid_serial(request):
+                publish("",{},int(request))
+            return
+        "revert":
+            if not valid_serial(msg.get("key")) or not valid_serial(msg.get("stamp")):
+                publish("conflict")
+                return
+            point = Vector2.INF
+            var restored := moves.revert(current,int(msg.key),int(msg.stamp))
+            if restored:
+                selected = str(restored.get_instance_id())
+            publish(moves.status)
+            return
         "undo","redo":
             edit_history(op=="redo")
             return
@@ -366,6 +402,9 @@ func receive(args: Array) -> void:
         _:
             return
     publish()
+
+static func valid_serial(value: Variant) -> bool:
+    return typeof(value) in [TYPE_FLOAT,TYPE_INT] and value>0 and value<=9007199254740991 and floor(value)==value
 
 func edit_history(redo: bool) -> void:
     point = Vector2.INF

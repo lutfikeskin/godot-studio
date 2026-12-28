@@ -1,0 +1,108 @@
+.trigger[data-density] {
+	gap: var(--xs);
+	font: var(--small);
+}
+.count {
+	padding-inline: var(--xs);
+	border-radius: var(--semantic-dimension-radius-small);
+	font-weight: var(--emphasis);
+	font-variant-numeric: tabular-nums;
+	color: var(--accent);
+	background: var(--selected);
+}
+@container (max-width: 510px) {
+	.caption {
+		display: none;
+	}
+	.count::before {
+		content: "Δ ";
+	}
+}
+@container (max-width: 360px) {
+	.trigger[data-density] {
+		padding-inline: 0;
+	}
+}
+.list {
+	min-height: min(106px, 28dvh);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scroll-padding-block: var(--gap);
+	border: 1px solid var(--edge);
+	border-radius: var(--radius);
+}
+.list li {
+	padding: var(--pad);
+	display: flex;
+	flex-direction: column;
+	gap: var(--xs);
+}
+.list li + li {
+	border-top: 1px solid var(--edge);
+}
+.head,
+.head label,
+.values {
+	display: flex;
+	align-items: center;
+	gap: var(--gap);
+}
+.head {
+	justify-content: space-between;
+}
+.head label {
+	font-weight: var(--emphasis);
+	min-block-size: var(--semantic-dimension-size-small);
+}
+.head input {
+	appearance: auto;
+	flex: none;
+	margin: 0;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
+	accent-color: var(--semantic-color-background-checkbox-selected);
+}
+.head input:enabled {
+	cursor: pointer;
+}
+.head input:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--focus);
+	outline-offset: var(--semantic-dimension-space-gap-xx-small);
+}
+.head button {
+	flex: none;
+}
+.path,
+.values {
+	font: var(--mono);
+}
+.path,
+.list [data-stale="true"] .head,
+.values > span:first-child {
+	color: var(--muted);
+}
+.values {
+	flex-wrap: wrap;
+	row-gap: var(--xs);
+}
+.swatch {
+	display: inline-block;
+	inline-size: 1em;
+	block-size: 1em;
+	vertical-align: text-bottom;
+	margin-inline-end: var(--xs);
+	border: 1px solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.list summary {
+	font: var(--small);
+	color: var(--accent);
+}
+.warning {
+	font: var(--small);
+	color: var(--semantic-color-text-warning);
+}

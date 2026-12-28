@@ -66,6 +66,7 @@ export const studioCopy = {
 		nodes: (count: number) =>
 			`${count === -2 ? "20,000+" : count === -1 ? "…" : count} ${count === 1 ? "node" : "nodes"}`,
 		notices: {
+			changed: "These values have changed. Review the list and quote again.",
 			tooLong: "The quote exceeds 32,000 characters.",
 			kept: "Could not open the session. Your preview is still here.",
 			ambiguous_2d: "Multiple targets. Select one in the scene tree.",
@@ -144,6 +145,7 @@ export const studioCopy = {
 		demoWarning: "Geçici sahne · Değişiklikler kaydedilmez",
 		nodes: (count: number) => `${count === -2 ? "20.000+" : count === -1 ? "…" : count} düğüm`,
 		notices: {
+			changed: "Değerler değişti. Listeyi kontrol edip tekrar alıntıla.",
 			tooLong: "Alıntı 32.000 karakteri aşıyor.",
 			kept: "Oturum açılamadı. Önizleme korunuyor.",
 			ambiguous_2d: "Birden fazla hedef var. Sahne ağacından seç.",

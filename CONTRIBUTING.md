@@ -1,6 +1,6 @@
 # Development workflow
 
-This is a private development repository. Use English for changesets, documentation, internal comments and review notes. Keep Studio controls and accessibility text in both English and Turkish. Preserve real game text, identifiers, code, engine output and frozen quotes. Use `useLanguage()` for display, not as an effect dependency or a React key for a game, grant or playtest. No worker or global language state. Work on one independently verifiable increment at a time.
+This repository is public. Use disposable examples in issues, screenshots and test logs. Check for credentials, personal paths and private project data before publishing. Use English for changesets, documentation, internal comments and review notes. Keep Studio controls and accessibility text in both English and Turkish. Preserve real game text, identifiers, code, engine output and frozen quotes. Use `useLanguage()` for display, not as an effect dependency or a React key for a game, grant or playtest. No worker or global language state. Work on one independently verifiable increment at a time.
 
 ## The phase loop
 
@@ -10,8 +10,8 @@ This is a private development repository. Use English for changesets, documentat
 4. **Review the diff independently.** Ask a fresh reviewer to inspect correctness, permissions, stale state, lifecycle, cleanup, performance and test coverage. Include evidence and file/line references. Verify findings against the code.
 5. **Fix and recheck.** Add regression cases for confirmed issues. Rerun failed and affected checks; compare the new behavior with the original acceptance scenario. Performance changes need measurements. Do not skip a failed gate or claim a visual check based solely on node values.
 6. **Refresh the gallery** for a visible milestone. Keep dated or phase-specific test evidence separate from the current gallery. Update the scope and limits in the docs.
-7. **Checkpoint.** Inspect `git diff --check`, the staged file list and the diff. No secrets, local configuration, downloaded engines or caches. Commit a coherent change; when authorized, push without force and verify the remote hash. An installation is a separate operation: stage a candidate, verify its file list and hashes, back up the prior release, reload only Studio, then verify health. Never interrupt unrelated sessions.
-8. **Continue or stop.** Record the revision, checks, known gaps and next step. Respect the active goal's time/turn limits. Do not expand permissions, make a repository public, purchase anything or silently discard uncommitted work.
+7. **Open a pull request.** Use a feature branch, never a direct push to main. Inspect `git diff --check`, the staged file list and the diff. No secrets, local configuration, downloaded engines or caches. Commit a coherent change; when authorized, push without force and verify the remote hash. Wait for CI and independent review on that exact head; a missing check or review is not a pass. Address findings, rerun checks and wait for review of the new head. An installation is a separate operation: stage a candidate, verify its file list and hashes, back up the prior release, reload only Studio, then verify health. Never interrupt unrelated sessions.
+8. **Continue or stop.** Record the revision, checks, known gaps and next step. Respect the active goal's time/turn limits. Do not expand permissions, change repository visibility, purchase anything or silently discard uncommitted work.
 
 ## Test matrix
 
@@ -27,6 +27,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
 | `npm run test:language` | Bilingual Pi and standalone browser journeys, preference changes, preserved grants, quotes and drafts |
+| `npm run test:changes` | Local net changes, guarded revert, stale rows, selected-only frozen text and untouched drafts in isolated Pi |
 | `npm run test:properties` | Local rotation, scale, visibility, rendered tint, shared undo and source preservation in both real starter games |
 | `npm run test:move` | Real Inspect gestures on disposable 2D/3D starters, shortcuts, Play isolation, byte-identical sources |
 | `npm run test:viewport` · `npm run test:display` | Standalone demo interaction and display selection logic |

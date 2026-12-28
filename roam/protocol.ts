@@ -1,6 +1,7 @@
 import { hierarchy } from "./hierarchy.ts";
 import type { Language } from "./language.ts";
 import { quoteCopy } from "./quote-copy.ts";
+import { type VisualChanges, validChanges } from "./visual.ts";
 export type Mode = "inspect" | "play";
 export type Vector = [number, number] | [number, number, number];
 export interface SceneItem {
@@ -34,6 +35,8 @@ export interface InspectorValues {
 	tint?: { stamp: number; hex: string; kind: "self" | "surface" };
 }
 interface BaseScene {
+	changes?: VisualChanges;
+	changeRequest?: number;
 	inspector?: InspectorValues;
 	move?: boolean;
 	undo?: boolean;
@@ -66,6 +69,8 @@ export type Message = Scene | { type: "metrics"; fps: number; p95: number } | { 
 export type Command =
 	| { op: "select"; id: string; frame?: boolean }
 	| { op: "move"; id: "on" | "off" }
+	| { op: "revert"; key: number; stamp: number }
+	| { op: "check_changes"; request: number }
 	| { op: "page"; id: string; offset: number }
 	| { op: "index" }
 	| { op: "quote"; id: string; request: number }
@@ -178,6 +183,12 @@ export function decode(data: unknown, token?: string): Message | undefined {
 		paths.add(item.path);
 	}
 	if (packet.selected && !ids.has(packet.selected)) return;
+	if (packet.changes !== undefined && (packet.mode !== "inspect" || !validChanges(packet.changes))) return;
+	if (
+		packet.changeRequest !== undefined &&
+		(packet.mode !== "inspect" || !Number.isSafeInteger(packet.changeRequest) || packet.changeRequest <= 0)
+	)
+		return;
 	if (
 		packet.inspector !== undefined &&
 		(packet.mode !== "inspect" ||

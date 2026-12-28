@@ -8,7 +8,17 @@ import {
 	UndoIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { AssetBrowser } from "./asset-browser.tsx";
 import { sharedFrame } from "./context.ts";
 import { hierarchy } from "./hierarchy.ts";
@@ -28,11 +38,14 @@ import {
 	MAX_TEXT,
 	type PreviewList,
 	type Reference,
+	referenceWarning,
 } from "./references.ts";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
 import s from "./studio.module.css";
 import { type Feedback, studioCopy } from "./studio-copy.ts";
+import { type ChangeRow, changeReference } from "./visual.ts";
+import { VisualTray } from "./visual-changes.tsx";
 export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
 export type Game = {
 	destination: string;
@@ -194,7 +207,7 @@ function Details({
 	);
 }
 
-function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
+function Notebook({ value, onClear, notice }: { value: string; onClear: () => void; notice?: string }) {
 	const lang = useLanguage();
 	const t = studioCopy[lang];
 	const [note, setNote] = useState("");
@@ -206,6 +219,7 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 	return (
 		<section className={s.book}>
 			<div className={s.label}>{t.draft}</div>
+			{notice && <output>{referenceWarning(notice, lang)}</output>}
 			{value ? (
 				<>
 					<pre data-selectable="" data-testid="draft">
@@ -286,6 +300,73 @@ export function Studio({
 	const waitingFor = useRef<
 		{ request: number; session?: string; run: string; id: string; lang: Language } | undefined
 	>(undefined);
+	const [checking, setChecking] = useState(0);
+	const check = useRef<
+		| {
+				request: number;
+				session?: string;
+				run?: string;
+				source: string;
+				cycle: number;
+				rev?: number;
+				until: number;
+				rows: ChangeRow[];
+				lang: Language;
+		  }
+		| undefined
+	>(undefined);
+	const cancelCheck = useCallback(() => {
+		if (!check.current) return;
+		check.current = undefined;
+		setChecking(0);
+	}, []);
+	useEffect(() => {
+		if (!checking || check.current?.request !== checking) return;
+		const timer = setTimeout(
+			() => {
+				if (check.current?.request !== checking) return;
+				cancelCheck();
+				setFeedback("changed");
+			},
+			Math.max(0, check.current.until - performance.now()),
+		);
+		return () => clearTimeout(timer);
+	}, [checking, cancelCheck]);
+	const receiveChanges = useEffectEvent((snapshot: Scene, rev?: number) => {
+		const pendingCheck = check.current;
+		if (!pendingCheck) return;
+		if (
+			snapshot.run !== pendingCheck.run ||
+			pendingCheck.cycle !== cycle ||
+			source?.cycle !== cycle ||
+			source.scene !== resource ||
+			error ||
+			moving ||
+			snapshot.mode !== "inspect" ||
+			binding ||
+			pendingCheck.session !== sessionKey
+		) {
+			cancelCheck();
+			return;
+		}
+		if (
+			snapshot.status === "conflict" ||
+			snapshot.status === "stale" ||
+			performance.now() > pendingCheck.until ||
+			rev !== pendingCheck.rev
+		) {
+			cancelCheck();
+			return setFeedback("changed");
+		}
+		if (snapshot.changeRequest !== pendingCheck.request) return;
+		cancelCheck();
+		const path = snapshot.run !== undefined ? snapshot.resource : "res://relay.tscn";
+		const reference =
+			path === pendingCheck.source &&
+			changeReference(path, snapshot.run ?? "demo", pendingCheck.rows, snapshot.changes, pendingCheck.lang);
+		if (!reference) return setFeedback("changed");
+		append(reference);
+	});
 	const receiveQuote = useEffectEvent((snapshot: Runtime) => {
 		const pending = waitingFor.current;
 		if (
@@ -317,8 +398,16 @@ export function Studio({
 	useLayoutEffect(() => {
 		if (waitingFor.current?.session !== sessionKey || scene?.mode !== "inspect" || binding)
 			waitingFor.current = undefined;
-	}, [sessionKey, scene?.mode, binding]);
+		if (
+			check.current?.session !== sessionKey ||
+			scene?.mode !== "inspect" ||
+			binding ||
+			check.current?.run !== scene?.run
+		)
+			cancelCheck();
+	}, [sessionKey, scene?.mode, scene?.run, binding, cancelCheck]);
 	function changePreview(nextItems: PreviewList) {
+		cancelCheck();
 		waitingFor.current = undefined;
 		saveDraft((old) => {
 			const next = new Map(old);
@@ -328,6 +417,7 @@ export function Studio({
 		});
 	}
 	function append(item: Reference) {
+		cancelCheck();
 		if (item.text.length > MAX_TEXT) {
 			setFeedback("tooLong");
 			return;
@@ -373,6 +463,7 @@ export function Studio({
 	const [feedback, setFeedback] = useState<Feedback | "">("");
 	const view = useRef<HTMLIFrameElement>(null);
 	const cameraHome = useRef<HTMLButtonElement>(null);
+	const undoButton = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
 	const request = useEffectEvent(
 		async (): Promise<Preview | string> =>
@@ -404,6 +495,7 @@ export function Studio({
 		setScene(undefined);
 		showOutline(undefined);
 		waitingFor.current = undefined;
+		cancelCheck();
 		let feed: ReturnType<typeof sceneFeed> | undefined;
 		showMove(false);
 		if (meter.current) meter.current.textContent = "";
@@ -438,10 +530,12 @@ export function Studio({
 				"active" in data &&
 				typeof data.active === "boolean"
 			) {
+				if (data.active) cancelCheck();
 				showMove(data.active);
 				return;
 			}
 			let msg: ReturnType<typeof decode>;
+			let rev: number | undefined;
 			if (token && (kind === "scene" || kind === "branch")) {
 				feed ??= sceneFeed(token);
 				const update = feed(data);
@@ -457,10 +551,15 @@ export function Studio({
 				}
 				showOutline(update.view);
 				if (kind === "branch") return;
+				rev = update.view.rev;
 				msg = update.state;
 			} else msg = decode(data, token);
 			if (!msg) return;
 			if (msg.type === "scene") {
+				receiveChanges(msg, rev);
+				// Demo acknowledgements don't have the Lens feed's sequence
+				// numbers. Never replay a delayed check as a scene update.
+				if (msg.run === undefined && msg.changeRequest !== undefined) return;
 				loaded = true;
 				setError("");
 				if (msg.run === undefined) {
@@ -542,7 +641,7 @@ export function Studio({
 			port.current = undefined;
 			window.removeEventListener("message", listen);
 		};
-	}, [cycle, resource]);
+	}, [cycle, resource, cancelCheck]);
 	useEffect(() => {
 		if (feedback) {
 			const id = setTimeout(() => setFeedback(""), 4200);
@@ -550,6 +649,7 @@ export function Studio({
 		}
 	}, [feedback]);
 	function send(cmd: Command) {
+		if (!["check_changes", "page", "index"].includes(cmd.op)) cancelCheck();
 		if (game) {
 			if (scene?.run && outline) {
 				if (cmd.op === "mode")
@@ -593,6 +693,35 @@ export function Studio({
 		append(assetReference(card, scene.run, lang));
 	}
 	const drag = useResourceDrag(!playing && !binding && !error ? scene?.run : undefined, sessionKey, attachResource);
+	function quoteChanges(rows: ChangeRow[]) {
+		if (
+			!scene ||
+			scene.mode !== "inspect" ||
+			!rows.length ||
+			moving ||
+			binding ||
+			!!error ||
+			source?.cycle !== cycle ||
+			source.scene !== resource ||
+			check.current
+		)
+			return;
+		waitingFor.current = undefined;
+		const request = ++quoteRequest.current;
+		setChecking(request);
+		check.current = {
+			request,
+			cycle,
+			rev: outline?.rev,
+			until: performance.now() + 3000,
+			session: sessionKey,
+			run: scene.run,
+			source: scene.run !== undefined ? scene.resource : "res://relay.tscn",
+			rows,
+			lang,
+		};
+		send({ op: "check_changes", request });
+	}
 	function attach() {
 		if (!scene || !node || playing || binding) return;
 		if (game && scene.run) {
@@ -602,7 +731,9 @@ export function Studio({
 			return;
 		}
 		toggleRight(true);
-		changePreview([{ id: node.id, label: node.path, text: quote(scene, node, undefined, lang) }]);
+		const reference = { id: node.id, label: node.path, text: quote(scene, node, undefined, lang) };
+		if (items.some((item) => item.run === "demo")) append(reference);
+		else changePreview([reference]);
 	}
 	const body = useRef<HTMLDivElement>(null);
 	const [widthMode, compact] = useState(0);
@@ -796,6 +927,23 @@ export function Studio({
 						<div className={s.spacer} />
 						{!playing && (
 							<>
+								{scene && (
+									<VisualTray
+										onEmpty={() => undoButton.current?.focus({ preventScroll: true })}
+										key={JSON.stringify([cycle, scene.run, sessionKey])}
+										changes={scene.changes}
+										locked={
+											!!checking ||
+											binding ||
+											moving ||
+											!!error ||
+											source?.cycle !== cycle ||
+											source.scene !== resource
+										}
+										revert={({ key, stamp }) => send({ op: "revert", key, stamp })}
+										quote={quoteChanges}
+									/>
+								)}
 								<IconButton
 									type="button"
 									data-testid="move-tool"
@@ -809,7 +957,11 @@ export function Studio({
 								</IconButton>
 								<IconButton
 									type="button"
+									ref={undoButton}
 									data-testid="undo-move"
+									onKeyDownCapture={(e) => {
+										if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+									}}
 									aria-label={t.undo}
 									disabled={!scene?.undo}
 									title={`${t.undo} · Ctrl / ⌘ Z`}
@@ -943,9 +1095,9 @@ export function Studio({
 							<QuotePreview
 								key={sessionKey}
 								items={items}
-								run={scene?.run}
+								run={game ? scene?.run : "demo"}
 								target={game?.destination}
-								busy={binding}
+								busy={binding || !!checking}
 								notice={heldDraft?.notice}
 								change={(next) => {
 									// The dialog trigger unmounts with the last quote.
@@ -989,7 +1141,7 @@ export function Studio({
 							else reload((x) => x + 1);
 						})}
 					</div>
-					{agent ?? <Notebook value={draft} onClear={() => changePreview([])} />}
+					{agent ?? <Notebook notice={heldDraft?.notice} value={draft} onClear={() => changePreview([])} />}
 				</aside>
 			</div>
 			<footer className={s.foot}>

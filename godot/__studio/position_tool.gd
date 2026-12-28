@@ -4,6 +4,7 @@ extends RefCounted
 
 const Gizmo = preload("res://__studio/move_gizmo.gd")
 const Properties = preload("res://__studio/property_values.gd")
+const ChangeBook = preload("res://__studio/change_book.gd")
 const MAX_EDITS := 30
 const THRESHOLD := 3.0
 
@@ -15,6 +16,7 @@ var edits: Array[Dictionary] = []
 var future: Array[Dictionary] = []
 var status := ""
 var _properties := Properties.new()
+var _book := ChangeBook.new()
 var _drag := {}
 var _hover := -1
 var _hover_id := 0
@@ -25,6 +27,7 @@ func active() -> bool:
 func reset() -> void:
     cancel()
     _properties.clear()
+    _book.clear()
     edits.clear()
     future.clear()
     status = ""
@@ -55,16 +58,20 @@ static func editable(node: Node) -> bool:
     return false
 
 static func _identity(node: Node) -> Dictionary:
+    var space: Variant = _space(node)
     return {"id":node.get_instance_id(),"path":node.get_path(),"parent":node.get_parent().get_instance_id(),
-        "before":node.global_position,"local_before":node.position,"space":_space(node),"axes":[]}
+        "before":node.global_position,"local_before":node.position,"space":space,"axes":[],"scope":ChangeBook.scope(node,space)}
 
 # Keep the local position for exact restoration. Round-tripping a global
 # transform through a scaled/rotated parent can even change a 3D basis.
 static func _space(node: Node) -> Variant:
-    var parent := node.get_parent()
     if node is Node2D:
-        return parent.global_transform if parent is CanvasItem and not node.top_level else Transform2D.IDENTITY
-    return parent.global_transform if parent is Node3D and not node.top_level else Transform3D.IDENTITY
+        # A Control is also a CanvasItem. Use its typed native getter, not
+        # Node2D's property or a dynamically dispatched script method.
+        var item := node.get_parent() as CanvasItem
+        return item.get_global_transform() if item and not node.top_level else Transform2D.IDENTITY
+    var parent := node.get_parent() as Node3D
+    return parent.global_transform if parent and not node.top_level else Transform3D.IDENTITY
 
 static func _resolve(entry: Dictionary) -> Node:
     var node := instance_from_id(entry.id) as Node
@@ -86,10 +93,11 @@ func _remember(entry: Dictionary, node: Node) -> void:
         return
     entry.after = node.global_position
     entry.local_after = node.position
-    _push(entry)
+    _push(entry,node)
 
 # All temporary edits share the same chronology and redo branch.
-func _push(entry: Dictionary) -> void:
+func _push(entry: Dictionary, node: Node) -> void:
+    _book.record_edit(node,entry,true)
     edits.append(entry)
     if edits.size()>MAX_EDITS:
         edits.pop_front()
@@ -114,8 +122,51 @@ func set_property_value(node: Node, msg: Dictionary) -> void:
         return
     if not receipt.has("unchanged"):
         entry.property = receipt
-        _push(entry)
+        _push(entry,node)
     status = ""
+
+func changes(root: Node) -> Dictionary:
+    # Never invalidate a committed receipt against an in-flight preview.
+    if not active():
+        for record in _book.records:
+            if ChangeBook.changed(record):
+                var node := _resolve(record)
+                _book.verify(record,root,node,_space(node) if node else null)
+    return _book.snapshot()
+
+func forget_changes(root: Node) -> void:
+    _book.forget(root)
+
+func revert(root: Node, key: int, stamp: int) -> Node:
+    status = "conflict"
+    if active():
+        return null
+    var record := _book.lookup(key,stamp)
+    if record.is_empty():
+        return null
+    var node := _resolve(record)
+    status = _book.verify(record,root,node,_space(node) if node else null)
+    if status:
+        return null
+    # Apply the inverse as a single new edit, not a rewind of intervening
+    # work. History owns its own receipt and can undo/redo this revert.
+    var entry := _identity(node)
+    entry.revert_root = root.get_instance_id()
+    if record.group=="position":
+        entry.axes = range(2 if node is Node2D else 3)
+        var last := _assign(entry,record.before.world,record.before.local)
+        if last:
+            _remember(entry,last)
+        return last
+    entry.property = {"group":record.group,"before":record.after.duplicate(true),"after":record.before.duplicate(true)}
+    if not Properties.history(node,entry.property,true):
+        status = "conflict"
+        return null
+    if not _resolve(entry):
+        status = "gone"
+        return null
+    _push(entry,node)
+    return node
 
 static func _translate(node: Node, local: Variant) -> void:
     if node is Node2D:
@@ -195,6 +246,13 @@ func set_axis(node: Node, axis: int, value: float, expected: float) -> void:
     if last:
         _remember(entry,last)
 
+func _transfer(entry: Dictionary, node: Node, redo: bool) -> void:
+    _book.record_edit(node,entry,redo)
+    if redo:
+        edits.append(entry)
+    else:
+        future.append(entry)
+
 func history(root: Node, redo: bool) -> Node:
     status = ""
     var stack := future if redo else edits
@@ -205,6 +263,9 @@ func history(root: Node, redo: bool) -> Node:
     if not node or not is_instance_valid(root) or not (node==root or root.is_ancestor_of(node)) or node.get_viewport()!=root.get_viewport():
         status = "gone"
         return null
+    if entry.has("revert_root") and (root.get_instance_id()!=entry.revert_root or entry.scope!=ChangeBook.scope(node,_space(node))):
+        status = "conflict"
+        return null
     if entry.has("property"):
         if not Properties.history(node,entry.property,redo):
             status = "conflict"
@@ -212,13 +273,13 @@ func history(root: Node, redo: bool) -> Node:
         if not _resolve(entry):
             status = "gone"
             return null
-        if redo:
-            edits.append(entry)
-        else:
-            future.append(entry)
+        _transfer(entry,node,redo)
         return node
-    var before: Variant = entry.before if redo else entry.after
-    var after: Variant = entry.after if redo else entry.before
+    # Axis history may preserve coordinates independently moved in Play.
+    # Its adjusted endpoints are not the original Visual Changes receipt.
+    var replay: Dictionary = entry.get("replay",entry)
+    var before: Variant = replay.before if redo else replay.after
+    var after: Variant = replay.after if redo else replay.before
     var next: Variant = node.global_position
     for i in entry.axes:
         if next[i]!=before[i]:
@@ -229,26 +290,20 @@ func history(root: Node, redo: bool) -> Node:
     var previous_local: Variant = node.position
     var space: Variant = _space(node)
     var local: Variant = null
-    if previous==before and space==entry.space:
+    if previous==before and space==replay.space:
         # A tiny local update can disappear entirely in world-space float
         # rounding under a distant or very small parent.
-        if previous_local!=(entry.local_before if redo else entry.local_after):
+        if previous_local!=(replay.local_before if redo else replay.local_after):
             status = "conflict"
             return null
-        local = entry.local_after if redo else entry.local_before
+        local = replay.local_after if redo else replay.local_before
     var last := _assign(entry,next,local)
     if last:
         # Record the coordinates Godot actually stored, including roundoff
         # in a rotated/scaled parent. Never broaden the guarded edit.
-        entry.before = previous if redo else last.global_position
-        entry.after = last.global_position if redo else previous
-        entry.space = space
-        entry.local_before = previous_local if redo else last.position
-        entry.local_after = last.position if redo else previous_local
-        if redo:
-            edits.append(entry)
-        else:
-            future.append(entry)
+        entry.replay = {"before":previous if redo else last.global_position,"after":last.global_position if redo else previous,
+            "space":space,"local_before":previous_local if redo else last.position,"local_after":last.position if redo else previous_local}
+        _transfer(entry,last,redo)
     return last
 
 func _end() -> void:

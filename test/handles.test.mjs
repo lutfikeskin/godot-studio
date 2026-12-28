@@ -17,6 +17,7 @@ for (const [kind, proof] of [
 	["camera", "CAMERA_OK"],
 	["inspector", "INSPECTOR_OK"],
 	["properties", "PROPERTIES_OK"],
+	["changes", "CHANGES_OK"],
 	["tint", "TINT_OK"],
 ]) {
 	test("Godot Inspect: " + kind + " geometry and safety checks", () => {
@@ -24,9 +25,9 @@ for (const [kind, proof] of [
 		const dir = mkdtempSync(resolve(".cache/handles-"));
 		try {
 			mkdirSync(join(dir, "__studio"));
-			for (const script of ["position_tool.gd", "move_gizmo.gd", "property_values.gd", "tint_value.gd"])
+			for (const script of ["position_tool.gd", "move_gizmo.gd", "property_values.gd", "tint_value.gd", "change_book.gd"])
 				copyFileSync(join("godot/__studio", script), join(dir, "__studio", script));
-			if (kind === "camera" || kind === "properties") {
+			if (kind === "camera" || kind === "properties" || kind === "changes") {
 				for (const script of ["lens.gd", "scene_probe.gd", "outline.gd"])
 					copyFileSync(join("bridge", script), join(dir, "__studio", script));
 				copyFileSync("test/headless_lens.gd", join(dir, "headless_lens.gd"));
