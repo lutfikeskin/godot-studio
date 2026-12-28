@@ -12,6 +12,17 @@ import { hash, prepare } from "../roam/transaction.ts";
 import { resourceShelf } from "../roam/resource-cards.ts";
 import { assetReference } from "../roam/references.ts";
 
+test("a leading BOM preserves relative GDScript and shader dependencies and cannot hide a new script edge",()=>{
+    const text='\uFEFFextends "base.gd"\r\n';
+    const script="actors/pilot.gd";
+    assert.deepEqual([...dependencies(script,text)],["actors/base.gd"]);
+    for(const ext of ["gdshader","gdshaderinc"]){
+        assert.deepEqual([...dependencies("shaders/water."+ext,'\uFEFF#include "color.gdshaderinc"\r\n')],["shaders/color.gdshaderinc"]);
+    }
+    const source="\uFEFFextends Node\r\n";
+    const file={key:script,hash:hash(source)};
+    assert.equal(prepare(file,"root",source,{before:"extends Node",after:'extends "base.gd"',summary:"Change base",sha256:file.hash}),undefined);
+});
 test("a runtime scene restart cannot refresh a stale launch, but a new package does",()=>{
     const written=["old:123:1","parallel:123:1"];
     assert(stalePackage("old:456:2",written));

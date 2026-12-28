@@ -292,7 +292,10 @@ function* scriptPaths(source: string) {
 // Only literal resource paths are resolvable without running the editor.
 // A match only requests a key in the previously scanned allowlist; never
 // pass a project-provided dependency string directly to the file system.
-export function* dependencies(path: string, source: string) {
+export function* dependencies(path: string, input: string) {
+	// Ignore a leading BOM only for discovery; package, hash and edit the
+	// original bytes, including the marker and authored line endings.
+	const source = input.replace(/^\uFEFF/, "");
 	const resolveKey = (raw: string) => resourceKey(path, raw);
 	if (/\.(tscn|tres)$/i.test(path)) {
 		for (const { key } of references(path, source)) if (key) yield key;
