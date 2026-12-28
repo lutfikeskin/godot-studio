@@ -78,13 +78,13 @@ export function serveProjects(
 			}
 			return {
 				trial: self.derive([events], ([value]) => value),
-				testing: async ({ ticket, enable, allowPng }, ctx) => {
+				testing: async ({ ticket, enable, allowPng, allowWav }, ctx) => {
 					const v = lookup(ticket, ctx.principal);
 					if (!v?.scope) return false;
 					const { tests, grant } = v.scope;
 					// Every trial grant covers one fixed snapshot. A stale client cannot
-					// start or keep a trial that could read its texture pixels.
-					if (enable && v.s.images.size && allowPng !== true) {
+					// start or keep a trial that could read pixels or audio samples.
+					if (enable && ((v.s.images.size && allowPng !== true) || (v.s.sounds.size && allowWav !== true))) {
 						tests.cancel();
 						return false;
 					}
@@ -110,11 +110,16 @@ export function serveProjects(
 					try {
 						const bridge = await readFile(pluginFile("dist/bridge/playtest.gd"));
 						if (!s.tests.valid(id, token)) return {};
-						const zip = s.draft.playPack(job.revision, job.scene, bridge).toString("base64");
+						let mix = false;
+						const zip = s.draft
+							.playPack(job.revision, job.scene, bridge, (enabled) => {
+								mix = enabled;
+							})
+							.toString("base64");
 						const url = await signIns.urlToken({ signIn, path: `${framePath}/sandbox.html` }, ctx);
 						const wasm = await signIns.urlToken({ signIn, path: `${framePath}/stage.wasm` }, ctx);
 						if (!s.tests.valid(id, token)) return {};
-						return { frame: { url: url.url, wasm: wasm.url, token, zip } };
+						return { frame: { url: url.url, wasm: wasm.url, token, zip, mix } };
 					} catch {
 						s.tests.complete(id, token, "[]", "Draft could not be packaged. Check scene dependencies and size.");
 						return {};
@@ -152,7 +157,7 @@ export function serveProjects(
 						// server's packaged, canonical path may reach disk or a bundle.
 						const s = await capture(root.folder, root.scene);
 						if (reservation !== ticket || s.rootId !== root.rootId) throw Error();
-						const launchBridge = s.images.size ? await lensFiles() : undefined;
+						const launchBridge = s.images.size || s.sounds.size ? await lensFiles() : undefined;
 						if (reservation !== ticket) throw Error();
 						stored = { s, launchBridge, signIn: p.signIn, ticket, at, until: Date.now() + 300000 };
 						timer = setTimeout(cancel, 300000);
@@ -160,7 +165,7 @@ export function serveProjects(
 					} catch {
 						if (reservation === ticket) clear();
 						return {
-							error: "Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
+							error: "Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
 						};
 					}
 				},

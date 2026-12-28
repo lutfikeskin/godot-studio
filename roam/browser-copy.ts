@@ -1,4 +1,5 @@
 import type { Language } from "./language.ts";
+import { sound } from "./png-copy.ts";
 import type { ResourceCard } from "./resource-cards.ts";
 
 const tr = {
@@ -29,7 +30,9 @@ const tr = {
 		resource: "Kaynak",
 		shader: "Gölgelendirici",
 		image: "Görsel",
+		sound: "Ses",
 	} satisfies Record<ResourceCard["kind"], string>,
+	audio: (rate: number, channels: number, frames: number) => sound("tr", rate, channels, frames),
 	results: (count: number) => `${count} sonuç`,
 	previousPage: "Önceki sayfa",
 	nextPage: "Sonraki sayfa",
@@ -91,7 +94,15 @@ export const browserCopy = {
 		searchAssets: "Search assets",
 		assetType: "Asset type",
 		allTypes: "All types",
-		kinds: { scene: "Scene", script: "Script", resource: "Resource", shader: "Shader", image: "Image" },
+		kinds: {
+			scene: "Scene",
+			script: "Script",
+			resource: "Resource",
+			shader: "Shader",
+			image: "Image",
+			sound: "Sound",
+		},
+		audio: (rate: number, channels: number, frames: number) => sound("en", rate, channels, frames),
 		results: (count: number) => `${count} ${count === 1 ? "result" : "results"}`,
 		previousPage: "Previous page",
 		nextPage: "Next page",

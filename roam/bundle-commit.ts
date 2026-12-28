@@ -4,11 +4,16 @@ import { basename, dirname, join, relative } from "node:path";
 import { binaryFile, readProject, textFile } from "./library.ts";
 import { validatePng } from "./png.ts";
 import { busy, hash, type Outcome } from "./transaction.ts";
+import { validateWav } from "./wav.ts";
 
 export type ProjectRoot = { folder: string; rootId: string };
 export type Change = { key: string; before: string | null; after: string; version: string };
-type Png = { key: string; data: Buffer };
-type Operation = Change | { key: string; before: null; after: Buffer; version: "" };
+const formats = {
+	png: { validate: validatePng, files: "images" },
+	wav: { validate: validateWav, files: "sounds" },
+} as const;
+type Asset = { format: keyof typeof formats; key: string; data: Buffer };
+type Operation = Change | { format: Asset["format"]; key: string; before: null; after: Buffer; version: "" };
 type Image = { data: string | Buffer; version: string };
 type Slot = {
 	root: ProjectRoot;
@@ -29,7 +34,7 @@ const denied = "İşlem doğrulanamadı. Konumu ve dosya izinlerini kontrol et."
 const expired = "Onay veya proje izni artık geçerli değil.";
 const lockKey = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 const newName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(gd|tscn)$/;
-const pngName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.png$/;
+const assetName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(png|wav)$/;
 const reserved = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i;
 const text = (s: string) =>
 	typeof s === "string" && Buffer.byteLength(s) <= 131072 && !s.includes("\0") && Buffer.from(s).toString() === s;
@@ -107,17 +112,19 @@ async function verify(path: string, image: Image | null) {
 	return Number(st.mode & 0o777n);
 }
 
+// Apply the same Unicode case folding during owner review and commit.
+export const mediaName = (name: string) => name.normalize("NFC").toLowerCase().toUpperCase();
 // A native Godot import sidecar is never ours. Check *all* directory entries,
 // including folders and case aliases that aren't in the resource allowlist.
 async function verifyPublic(slot: Slot, image: Image | null) {
 	await guard(slot);
-	if (slot.path.endsWith(".png")) {
+	if (Buffer.isBuffer(slot.from?.data) || Buffer.isBuffer(slot.to?.data)) {
 		const name = basename(slot.path);
-		const folded = name.toUpperCase();
+		const folded = mediaName(name);
 		let found = false;
 		for await (const entry of await opendir(slot.root.folder)) {
 			// Catch non-ASCII aliases in either direction (e.g. K → k and ſ → S).
-			const other = entry.name.toLowerCase().toUpperCase();
+			const other = mediaName(entry.name);
 			requireMatch(other !== `${folded}.IMPORT`);
 			if (other === folded) {
 				requireMatch(entry.name === name && entry.isFile());
@@ -228,7 +235,7 @@ async function finish(slot: Slot, committed: boolean) {
 }
 
 // Do not forward extra arguments or fields from an agent-facing bundle. Only
-// the separate owner review can request the one supported binary operation.
+// a separate owner review can pair a scene edit with one fixed-format asset.
 export function commitBundle(
 	root: ProjectRoot,
 	changes: Change[],
@@ -249,7 +256,20 @@ export function commitPng(
 	undoVersion?: string,
 	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
 ): Promise<Outcome> {
-	return commit(root, [scene], valid, check, undoVersion, { key, data: png }, peers);
+	return commit(root, [scene], valid, check, undoVersion, { format: "png", key, data: png }, peers);
+}
+
+export function commitWav(
+	root: ProjectRoot,
+	scene: Change,
+	key: string,
+	wav: Buffer,
+	valid: () => boolean,
+	check: () => Promise<boolean>,
+	undoVersion?: string,
+	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
+): Promise<Outcome> {
+	return commit(root, [scene], valid, check, undoVersion, { format: "wav", key, data: wav }, peers);
 }
 
 async function commit(
@@ -258,7 +278,7 @@ async function commit(
 	valid: () => boolean,
 	check: () => Promise<boolean>,
 	undoVersion?: string,
-	png?: Png,
+	asset?: Asset,
 	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
 ): Promise<Outcome> {
 	const root = { folder, rootId };
@@ -286,14 +306,14 @@ async function commit(
 			plan.push({ key, before, after, version });
 		}
 		requireMatch(plan.length > 0);
-		if (png) {
+		if (asset) {
 			requireMatch(plan.length === 1 && plan[0].key.endsWith(".tscn") && plan[0].before !== null);
-			const { key, data } = png;
-			requireMatch(typeof key === "string" && pngName.test(key) && !reserved.test(key));
+			const { format, key, data } = asset;
+			requireMatch(typeof key === "string" && assetName.exec(key)?.[1] === format && !reserved.test(key));
 			requireMatch(Buffer.isBuffer(data) && data.length <= 131072);
 			const after = Buffer.from(data);
-			validatePng(after);
-			plan.push({ key, before: null, after, version: "" });
+			formats[format].validate(after);
+			plan.push({ format, key, before: null, after, version: "" });
 		}
 		const paths = [folder, ...plan.map((c) => join(folder, c.key))].map(lockKey);
 		requireMatch(new Set(paths).size === paths.length);
@@ -303,20 +323,18 @@ async function commit(
 			locks.add(path);
 		}
 		await guardRoot(root);
-		if (!undo || png) {
+		if (!undo || asset) {
 			const project = await readProject(folder);
 			requireMatch(project.info.folder === folder);
-			for (const { key, before, after } of plan) {
-				if (typeof after === "string") requireMatch(project.files.includes(key) === (before !== null));
-				else requireMatch(project.images.includes(key) === undo);
+			for (const c of plan) {
+				if ("format" in c) requireMatch(project[formats[c.format].files].includes(c.key) === undo);
+				else requireMatch(project.files.includes(c.key) === (c.before !== null));
 			}
 		}
 		// The server keeps this receipt private. Bind both installed identities
-		// and the original PNG digest, never a preview encoding or serialized bytes.
-		const sceneParent = png ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
-		const reviewed = plan.map((c) =>
-			typeof c.after === "string" ? c : { key: c.key, png: hash(c.after), sceneParent },
-		);
+		// and the original asset digest, never a preview encoding or serialized bytes.
+		const sceneParent = asset ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
+		const reviewed = plan.map((c) => ("format" in c ? { key: c.key, [c.format]: hash(c.after), sceneParent } : c));
 		const receipt = (versions: string[]) => [hash(JSON.stringify([root, reviewed, versions])), ...versions].join(";");
 		const versions = undoVersion?.split(";").slice(1) ?? [];
 		if (undo) requireMatch(versions.length === plan.length && receipt(versions) === undoVersion);
@@ -342,7 +360,7 @@ async function commit(
 			slot.mode = await verifyPublic(slot, from);
 			slots.push(slot);
 		}
-		if (!undo || png) {
+		if (!undo || asset) {
 			authorize();
 			requireMatch(await check());
 		}
@@ -351,19 +369,19 @@ async function commit(
 			await stage(slot);
 		}
 		const version = receipt(slots.map((slot) => slot.to?.version ?? ""));
-		// Publish the texture before its reference, and undo in the opposite
+		// Publish the asset before its reference, and undo in the opposite
 		// order. Recheck both slots after the owner's callback and staging.
 		const checkPeers = async () => {
 			if (peers) requireMatch(await peers(new Set(slots.map((slot) => slot.temp))));
 		};
-		if (png) {
+		if (asset) {
 			await checkPeers();
 			for (const slot of slots) await verifyPublic(slot, slot.from);
 			if (!undo) slots.reverse();
 		}
 		for (const slot of slots) await install(slot, authorize);
 		// Retain every original until the entire installed set passes together.
-		if (png) await checkPeers();
+		if (asset) await checkPeers();
 		for (const slot of slots) {
 			await verifyPublic(slot, slot.to);
 			if (slot.moved) await verify(join(slot.temp, "original"), slot.from);

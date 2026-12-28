@@ -481,21 +481,21 @@ export function Projects({
 				y: Math.round(y * 1000),
 				z: z === undefined ? undefined : Math.round(z * 1000),
 			};
-			const reply = await action.overlap((ctx) => held.plain.preparePng(request, ctx));
+			const reply = await action.overlap((ctx) => held.plain.prepareMedia(request, ctx));
 			return reply.kind === "done" ? reply.value : { issue: "failed" };
 		},
 		async apply(ticket) {
 			if (!held) return { issue: "access" };
-			const reply = await action.overlap((ctx) => held.plain.applyPng({ ticket }, ctx));
+			const reply = await action.overlap((ctx) => held.plain.applyMedia({ ticket }, ctx));
 			return reply.kind === "done" ? reply.value : { issue: "failed" };
 		},
 		async undo(ticket) {
 			if (!held) return { issue: "access" };
-			const reply = await action.overlap((ctx) => held.plain.undoPng({ ticket }, ctx));
+			const reply = await action.overlap((ctx) => held.plain.undoMedia({ ticket }, ctx));
 			return reply.kind === "done" ? reply.value : { issue: "failed" };
 		},
 		async discard(ticket) {
-			if (held) await action.overlap((ctx) => held.plain.discardPng({ ticket }, ctx));
+			if (held) await action.overlap((ctx) => held.plain.discardMedia({ ticket }, ctx));
 		},
 	};
 	async function refresh() {

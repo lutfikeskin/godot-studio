@@ -17,7 +17,7 @@ import { frameFiles, frameHeaders } from "./assets.ts";
 import { serveFrames } from "./frame-server.ts";
 import { isolatedFrame } from "./isolated.ts";
 import { StageLaunch } from "./launch.ts";
-import { createProject, libraryError, projectPack, readProject } from "./library.ts";
+import { createProject, isWav, libraryError, projectPack, readProject } from "./library.ts";
 import { framePath, studioPlugin } from "./plugin.ts";
 import { pngReview, pngTarget } from "./png-review.ts";
 import { Library } from "./projects.ts";
@@ -127,16 +127,16 @@ export default defineFacet((host) => {
 		(_params, _principal, _admitted, self) => {
 			const signIns = self.get(SignIns, {});
 			return {
-				preparePng: async ({ x, y, z, ...input }, ctx) =>
+				prepareMedia: async ({ x, y, z, ...input }, ctx) =>
 					imports.prepare(owner(ctx.principal), {
 						...input,
 						x: x / 1000,
 						y: y / 1000,
 						z: z === undefined ? undefined : z / 1000,
 					}),
-				applyPng: async ({ ticket }, ctx) => imports.apply(owner(ctx.principal), ticket),
-				undoPng: async ({ ticket }, ctx) => imports.undo(owner(ctx.principal), ticket),
-				discardPng: async ({ ticket }, ctx) => imports.discard(owner(ctx.principal), ticket),
+				applyMedia: async ({ ticket }, ctx) => imports.apply(owner(ctx.principal), ticket),
+				undoMedia: async ({ ticket }, ctx) => imports.undo(owner(ctx.principal), ticket),
+				discardMedia: async ({ ticket }, ctx) => imports.discard(owner(ctx.principal), ticket),
 				scan: async ({ folder }, ctx) => {
 					if (ctx.principal?.kind !== "person" || !ctx.principal.signIn) throw forbidden("Sign in required");
 					try {
@@ -159,6 +159,7 @@ export default defineFacet((host) => {
 					try {
 						const bridge = await lensFiles();
 						let target: ReturnType<typeof pngTarget>;
+						let mix = false;
 						const token = randomUUID();
 						const signIn = caller.signIn;
 						let shelf: ResourceShelf | undefined;
@@ -168,11 +169,12 @@ export default defineFacet((host) => {
 								// No second disk read, extra files or additional game execution.
 								shelf = resourceShelf(files, scene);
 								target = pngTarget(files, scene);
+								mix = [...files.keys()].some(isWav);
 							})
 						).toString("base64");
 						const { url } = await signIns.urlToken({ signIn: caller.signIn, path: assetPath(opaque) }, ctx);
 						const wasm = await signIns.urlToken({ signIn: caller.signIn, path: assetPath("stage.wasm") }, ctx);
-						return { frame: { url, wasm: wasm.url, zip, token, shelf, target } };
+						return { frame: { url, wasm: wasm.url, zip, token, shelf, target, mix } };
 					} catch (e) {
 						return { error: libraryError(e) };
 					}

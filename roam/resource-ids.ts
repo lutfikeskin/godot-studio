@@ -55,22 +55,53 @@ export function* references(owner: string, source: string) {
 	}
 }
 
-// PNG import sidecars aren't in the snapshot. Preserve existing pairs, but
-// don't let a draft invent a PNG UID or reuse one for a different target.
-export function changedPngUid(owner: string, before: string, after: string): boolean {
+const png = /\.png$/i,
+	wav = /\.wav$/i;
+// A single saved media reference reserves its UID across the whole snapshot,
+// even if a draft later removes that reference or edits an unrelated scene.
+export function importedUids(files: ReadonlyMap<string, { text: string }>) {
+	const imports = new Map<string, string>();
+	for (const [owner, file] of files) {
+		if (!resource.test(owner)) continue;
+		for (const { key, uid } of references(owner, file.text)) {
+			if (uid && (png.test(key) || wav.test(key)) && !imports.has(uid)) imports.set(uid, key);
+		}
+	}
+	return imports;
+}
+
+// Import sidecars aren't in the snapshot. Preserve existing pairs in their
+// original source only, never invent an import UID or retarget a saved one.
+function changedImportUid(
+	owner: string,
+	before: string,
+	after: string,
+	kind: RegExp,
+	saved?: ReadonlyMap<string, string>,
+) {
 	if (!resource.test(owner)) return false;
-	const png = /\.png$/i;
 	const pairs = new Set<string>();
-	const pngUids = new Set<string>();
+	const imported = new Set<string>();
 	for (const { key, uid } of references(owner, before)) {
 		if (!uid) continue;
 		pairs.add(`${uid}\0${key}`);
-		if (png.test(key)) pngUids.add(uid);
+		if (kind.test(key)) imported.add(uid);
 	}
+	const reserved = (uid: string) => imported.has(uid) || kind.test(saved?.get(uid) ?? "");
+	// The header claims an identity too, even when the project launches by path.
+	const header = headerUid(after);
+	if (header && reserved(header) && header !== headerUid(before)) return true;
 	for (const { key, uid } of references(owner, after)) {
-		if (uid && (png.test(key) || pngUids.has(uid)) && !pairs.has(`${uid}\0${key}`)) return true;
+		if (!uid || pairs.has(`${uid}\0${key}`)) continue;
+		if (kind.test(key) || reserved(uid)) return true;
 	}
 	return false;
+}
+export function changedPngUid(owner: string, before: string, after: string, saved?: ReadonlyMap<string, string>) {
+	return changedImportUid(owner, before, after, png, saved);
+}
+export function changedWavUid(owner: string, before: string, after: string, saved?: ReadonlyMap<string, string>) {
+	return changedImportUid(owner, before, after, wav, saved);
 }
 
 // Text scenes/resources have embedded identities. Script/shader sidecar

@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import {OneThing} from "@earendil-works/pi-roam/v1/server";
-import {ThisDevice} from "@earendil-works/pi-roam/v1/environments";
-import {until,withTicks} from "@earendil-works/pi-roam/v1";
-import {thingsStore} from "@earendil-works/pi-roam/v1/testing";
-import {FrameKind} from "../roam/frame-access.ts";
+import {mediaTrial} from "./media-trial.mjs";
 import { encodePictures } from "../roam/pictures.ts";
 
 // RGB, not the regenerated RGBA preview. Applying must preserve the upload.
@@ -347,60 +343,7 @@ export async function checkPng({ page, dir, find, click, open, waitNode, mouse, 
     await waitNode("/root/Bay/Signal");
     const folder=join(dir,name);
     const original=Object.fromEntries(readdirSync(folder).map(file=>[file,readFileSync(join(folder,file))]));
-    await click("Boş oturum aç");
-    await click("Projeyi incele");
-    const chooser=page.getByRole("dialog",{name:"Proje kaynakları"});
-    const pngs=get("project-pngs");
-    await pngs.locator("summary").click();
-    assert((await pngs.textContent()).includes(key));
-    await chooser.getByText("Godot’a aktar",{exact:true}).click();
-    const downloading=page.waitForEvent("download");
-    await click("Godot kaynak ZIP’ini indir");
-    const archive=readFileSync(await (await downloading).path());
-    assert(archive.includes(Buffer.from(key)));
-    for(const marker of [".import","__studio",".ctex"])assert(!archive.includes(Buffer.from(marker)));
-    await chooser.getByRole("checkbox").check();
-    await click("Proje Review’ı başlat · 15 dk");
-    await chooser.getByText("Agent ile oyun testi · kapalı",{exact:true}).click();
-    const tests=chooser.getByRole("button",{name:"3 oyun testine izin ver",exact:true});
-    const consent=get("png-test-consent").getByRole("checkbox");
-    assert(!(await consent.isChecked())&&await tests.isDisabled());
-    await consent.check();
-    await tests.click();
-    await chooser.getByText("Agent ile oyun testi · izin açık",{exact:true}).waitFor();
-    await page.keyboard.press("Escape");
-    await chooser.waitFor({state:"hidden"});
-    const sid=await session.inputValue();
-    assert(sid);
-    await pi.host.root(async c=>{
-        const store=await thingsStore(pi.host,c);
-        const thing=(await store.placesIn(sid,c)).find(row=>row.kind===FrameKind.name)?.thing;
-        assert(thing);
-        const one=await c.get(OneThing,{kind:ThisDevice.name});
-        const at={folder,machine:await until(one.thing,v=>!!v,c)};
-        const ref=withTicks(await c.get(FrameKind.contract,{workspace:sid,thing}),"use");
-        const parse=result=>{assert(result.available);return JSON.parse(result.data)};
-        const info=parse(await ref.project({at,query:{}},c));
-        assert(!JSON.stringify(info).includes(picture.image.data));
-        assert(parse(await ref.project({at,query:{key}},c)).error,"binary readable as source");
-        const plan=JSON.stringify([
-            {op:"check",path:"Signal",property:"x",cmp:"eq",value:416.5,ms:350},
-            {op:"press",key:"ArrowRight",ms:550},
-            {op:"check",path:"Pilot",property:"x",cmp:"gte",value:340,ms:450},
-        ]);
-        const edit={revision:info.revision,plan};
-        const frames=parse(await ref.playtest({at,edit:{...edit,frames:[0]}},c));
-        assert.match(frames.error,/separate/i);
-        const {id}=parse(await ref.playtest({at,edit},c));assert(id);
-        let report;
-        for(let n=0;n<15;n++){
-            report=parse(await ref.report({at,id},c));
-            if(!["queued","running"].includes(report.state))break;
-        }
-        assert.equal(report.state,"passed",JSON.stringify(report).slice(0,600));
-        assert(!report.pictures);
-        assert.equal(report.observations.length,3);
-    },ctx,{principal:{kind:'worker',session:sid}});
+    await mediaTrial({page,click,pi,ctx,folder,keys:{png:key}});
     checkFiles(folder,original);
     console.log("PASS owner ZIP, explicit PNG-in-test consent, no binary or visual grant, real isolated ArrowRight trial");
 	assert.deepEqual(errors, []);
