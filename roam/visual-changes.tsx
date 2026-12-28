@@ -205,6 +205,7 @@ export function VisualTray({
 							disabled={locked || !selected.length}
 							onClick={() => {
 								if (!dialog.current?.open) return;
+								setOpen(false);
 								dialog.current.close();
 								quote(selected);
 							}}

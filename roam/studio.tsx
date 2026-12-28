@@ -556,9 +556,12 @@ export function Studio({
 			} else msg = decode(data, token);
 			if (!msg) return;
 			if (msg.type === "scene") {
+				receiveChanges(msg, rev);
+				// Demo acknowledgements don't have the Lens feed's sequence
+				// numbers. Never replay a delayed check as a scene update.
+				if (msg.run === undefined && msg.changeRequest !== undefined) return;
 				loaded = true;
 				setError("");
-				receiveChanges(msg, rev);
 				if (msg.run === undefined) {
 					if (msg.structure) structure = msg.structure;
 					const active = new Map(msg.items.map((n) => [n.id, n]));

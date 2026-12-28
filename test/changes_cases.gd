@@ -306,6 +306,29 @@ func revert_move(lens: Lens, move: Dictionary) -> void:
     send(lens, {"op":"revert", "run":lens.run, "rev":lens.outline.revision, "key":move.key, "stamp":move.stamp})
     check(lens.last.status == "", "Guard refused a restored move on " + move.path)
 
+func rounded_position(parent: Node, child: Node) -> void:
+    var tool := Tool.new()
+    root.add_child(parent)
+    parent.add_child(child)
+    parent.position.x = 1000000
+    parent.scale.x = 0.01
+    tool.set_axis(child, 0, 999999, 1000000)
+    tool.set_axis(parent, 0, 0, 1000000)
+    edit(tool, parent, "scale", 100)
+    tool.set_axis(child, 0, 300, child.global_position.x)
+    check(child.position.x == 3, "Expected a real local offset before restoring the parent")
+    for group in ["pose", "position"]:
+        var change := row(tool.changes(parent), parent, group)
+        check(tool.revert(parent, change.key, change.stamp) == parent, "Failed parent " + group + " revert")
+    var snapshot := tool.changes(parent)
+    check(child.position.x == 3 and child.global_position.x == 1000000, "Fixture did not round in world space")
+    check(snapshot.rows.size() == 1, "Lost a real child move to world rounding: " + child.get_class())
+    if snapshot.rows.size() == 1:
+        var stale := row(snapshot, child, "position", true)
+        check(stale.before == stale.after, "World projection unexpectedly distinguishable")
+        refuse(tool, parent, stale)
+    parent.free()
+
 func position_chain(parent: Node, child: Node, scenario: String) -> void:
     root.add_child(parent)
     current_scene = parent
@@ -443,6 +466,8 @@ func verify() -> void:
     guards()
     retirement()
     capacity()
+    rounded_position(Node2D.new(), Node2D.new())
+    rounded_position(Node3D.new(), Node3D.new())
     for scenario in ["revert parent", "same local", "redo", "branch", "external"]:
         position_chain(Node2D.new(), Node2D.new(), scenario)
         position_chain(Node3D.new(), Node3D.new(), scenario)

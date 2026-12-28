@@ -28,9 +28,17 @@ export async function checkPendingPreview(page) {
     }
     await delay();
     await page.waitForFunction(()=>document.querySelector("[data-add-quote]")?.matches(":enabled"),null,{timeout:5500});
+    await page.getByTestId("undo-move").click();
+    const trigger=page.getByTestId("changes-open");
+    await trigger.filter({hasText:"2"}).waitFor();
     await frame.evaluate(()=>window.pendingReply());
-    await page.getByTestId("changes-open").click();
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     assert.equal(await preview.textContent(),nodeQuote,"late result resumed an expired request");
+    assert(await page.getByTestId("redo-move").isEnabled(),"old check packet undid the history UI");
+    assert.match(await trigger.textContent(),/2/,"old check packet restored the edited tint");
+    await page.getByTestId("redo-move").click();
+    await trigger.filter({hasText:"3"}).click();
+    assert.equal(await preview.textContent(),nodeQuote);
     await delay();
     await frame.evaluate(()=>window.pendingReply());
     await preview.filter({hasText:"Görsel değişiklikler"}).waitFor();

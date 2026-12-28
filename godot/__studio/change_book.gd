@@ -139,7 +139,11 @@ func verify(record: Dictionary, root: Node, node: Node, space: Variant) -> Strin
         reason = "gone"
     else:
         record.root = root.get_instance_id()
-        if record.broken or record.scope!=scope(node,space) or not _matches(record,node):
+        # Projecting two different local endpoints through a distant,
+        # small parent may yield the same real_t. Keep the row visible
+        # but never quote or revert an indistinguishable world-space diff.
+        var rounded: bool = record.group=="position" and record.values.before==record.values.after
+        if rounded or record.broken or record.scope!=scope(node,space) or not _matches(record,node):
             reason = "conflict"
     var stale := not reason.is_empty()
     if record.values.stale!=stale:
@@ -150,7 +154,9 @@ func verify(record: Dictionary, root: Node, node: Node, space: Variant) -> Strin
 # Equal displayed colors may still refer to different overrides. Retain
 # their exact baseline privately for a subsequent edit, never quote a no-op.
 static func changed(record: Dictionary) -> bool:
-    return record.values.stamp>0 and record.values.before!=record.values.after
+    if record.group=="position":
+        return record.before.local!=record.after.local
+    return record.values.before!=record.values.after
 
 func lookup(key: int, stamp: int) -> Dictionary:
     for record in records:
