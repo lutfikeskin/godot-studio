@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { PictureResult } from "./frame-access.ts";
+import { PictureStrip } from "./picture-view.tsx";
 import s from "./studio.module.css";
 import type { Preview } from "./studio.tsx";
 import { assess, type Observation, type Step } from "./test-plan.ts";
-import { isGodotError, type Trial } from "./trial.ts";
+import { isGodotError, type Trial, validRgb } from "./trial.ts";
 
 const titles: Record<Trial["state"], string> = {
 	queued: "Sırada",
@@ -25,7 +27,15 @@ function instruction(step: Step) {
 			return `${step.path} · ${step.property} ${compare[step.cmp]} ${JSON.stringify(step.value)}`;
 	}
 }
-export function Evidence({ test, previous = false }: { test: Trial; previous?: boolean }) {
+export function Evidence({
+	test,
+	previous = false,
+	load,
+}: {
+	test: Trial;
+	previous?: boolean;
+	load?: (id: string, index: number) => Promise<PictureResult | undefined>;
+}) {
 	return (
 		<details className={s.evidence} data-trial-state={test.state}>
 			<summary>
@@ -36,6 +46,16 @@ export function Evidence({ test, previous = false }: { test: Trial; previous?: b
 			<small>
 				{test.scene} · sürüm {test.revision.slice(0, 8)} · {test.steps.length} adım
 			</small>
+			{test.pictures?.length ? (
+				load ? (
+					<PictureStrip test={test} load={(index) => load(test.id, index)} />
+				) : (
+					<small>
+						Bu testte {test.pictures.length} görüntü alındı. İzin açıkken agent panelindeki testten
+						inceleyebilirsin.
+					</small>
+				)
+			) : null}
 			<ol>
 				{test.steps.map((step, i) => {
 					const seen = test.observations[i];
@@ -60,14 +80,40 @@ export function Evidence({ test, previous = false }: { test: Trial; previous?: b
 // A separate iframe; never borrow the running game, its input or its port.
 export function TrialRunner({
 	job,
+	viewport,
 	begin,
 	complete,
 }: {
 	job: Trial;
+	viewport: { width: number; height: number };
 	begin: () => Promise<Preview | undefined>;
-	complete: (token: string, observations: string, error: string) => Promise<void>;
+	complete: (token: string, observations: string, error: string, captures?: string[]) => Promise<void>;
 }) {
 	const frame = useRef<HTMLIFrameElement>(null);
+	const container = useRef<HTMLDivElement>(null);
+	// A picture should preserve the game aspect ratio, not that of the narrow
+	// side panel. Render at a bounded logical resolution and scale the iframe.
+	const [factor, setFactor] = useState(0.4);
+	const ratio = Math.min(
+		1,
+		640 / Math.max(viewport.width, viewport.height),
+		Math.sqrt(230400 / (viewport.width * viewport.height)),
+	);
+	const width = Math.max(1, Math.floor(viewport.width * ratio)),
+		height = Math.max(1, Math.floor(viewport.height * ratio));
+	const visual = !!job.frames;
+	useEffect(() => {
+		// Keep the currently running, cross-origin iframe in view. Chromium
+		// suspends animation frames when it is clipped by scrolled history.
+		const strip = container.current?.parentElement;
+		if (strip) strip.scrollTop = 0;
+		if (!visual || !container.current) return;
+		const observer = new ResizeObserver(([entry]) =>
+			setFactor(Math.min(1, entry.contentRect.width / width, 210 / height)),
+		);
+		observer.observe(container.current);
+		return () => observer.disconnect();
+	}, [visual, width, height]);
 	const [url, load] = useState("");
 	const [progress, show] = useState("Godot hazırlanıyor…");
 	const launch = useEffectEvent(begin),
@@ -85,6 +131,7 @@ export function TrialRunner({
 		let channel: MessagePort | undefined, settle: ReturnType<typeof setTimeout> | undefined;
 		const run = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 		const observations: Observation[] = [];
+		const captures: Array<{ index: number; width: number; height: number; rgb: string }> = [];
 		const diagnostics: string[] = [];
 		const abort = new AbortController();
 		function stop(error = "") {
@@ -96,7 +143,12 @@ export function TrialRunner({
 			load("");
 			const reason = diagnostics.length ? `${error} ${diagnostics.join(" ")}`.trim() : error;
 			if (secret)
-				void send(secret, JSON.stringify(observations), reason.slice(0, 1450)).catch(() => {
+				void send(
+					secret,
+					JSON.stringify(observations),
+					reason.slice(0, 1450),
+					test.frames && !reason ? captures.map((c) => JSON.stringify(c)) : undefined,
+				).catch(() => {
 					if (!dead) show("Sonuç iletilemedi.");
 				});
 			else show("Test isteği alınamadı.");
@@ -121,12 +173,31 @@ export function TrialRunner({
 			if (data.type === "ready" && !ready) {
 				ready = true;
 				show(instruction(test.steps[0]));
-				channel?.postMessage({ channel: "host.1", op: "start", run, steps: test.steps });
+				channel?.postMessage({
+					channel: "host.1",
+					op: "start",
+					run,
+					steps: test.steps,
+					...(test.frames ? { frames: test.frames } : {}),
+				});
 				return;
 			}
 			if (!ready) return;
+			if (data.type === "capture") {
+				const { index, width, height, rgb } = data;
+				if (
+					!test.frames ||
+					test.frames[captures.length] !== index ||
+					index !== observations.length ||
+					!validRgb(width, height, rgb)
+				)
+					return stop("Geçersiz veya beklenmeyen oyun görüntüsü.");
+				captures.push({ index, width, height, rgb });
+				return;
+			}
 			if (data.type === "step") {
 				const { index, elapsed } = data;
+				if (test.frames?.[captures.length] === index) return stop("İstenen oyun görüntüsü alınamadı.");
 				const sample = { index, elapsed, ...(Object.hasOwn(data, "actual") ? { actual: data.actual } : {}) };
 				try {
 					const result = assess(test.steps, [...observations, sample]);
@@ -194,17 +265,24 @@ export function TrialRunner({
 		};
 	}, [test]);
 	return (
-		<div className={s.testing} data-testid="live-test">
-			{url && (
-				<iframe
-					title="Godot oyun testi"
-					sandbox="allow-scripts"
-					src={url}
-					referrerPolicy="no-referrer"
-					ref={frame}
-					tabIndex={-1}
-				/>
-			)}
+		<div className={s.testing} data-testid="live-test" ref={container}>
+			<div style={visual ? { height: height * factor, overflow: "hidden" } : undefined}>
+				{url && (
+					<iframe
+						title="Godot oyun testi"
+						style={
+							visual
+								? { width, height, maxWidth: "none", transformOrigin: "0 0", transform: `scale(${factor})` }
+								: undefined
+						}
+						sandbox="allow-scripts"
+						src={url}
+						referrerPolicy="no-referrer"
+						ref={frame}
+						tabIndex={-1}
+					/>
+				)}
+			</div>
 			<small>{progress}</small>
 		</div>
 	);

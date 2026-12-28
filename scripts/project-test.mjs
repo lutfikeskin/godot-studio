@@ -10,6 +10,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { testServer, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {mission as beacon,summary as beaconSummary} from "../test/beacon.mjs";
+import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
 import { launch } from "./browser.mjs";
 import { withReviewFixtures, verifyMismatch, verifyExport } from "../test/review-play.mjs";
 
@@ -105,7 +106,9 @@ const makeSession = async (id, name, input = {}) =>
 	}, ctx);
 async function buildGame(){
     const orbit=!!process.env.STUDIO_ORBIT;
-    const testDrive=!!process.env.STUDIO_TRIAL;
+    const visual=!!process.env.STUDIO_VISUALS;
+    const leave=visual&&process.env.STUDIO_LEAVE==="1";
+    const testDrive=visual||!!process.env.STUDIO_TRIAL;
     const review=!!process.env.STUDIO_REVIEW_FIXES;
     if(review)assert(testDrive&&!orbit,"Review fixture needs STUDIO_TRIAL=1, no orbit");
     const mission=orbit?JSON.parse(readFileSync("test/orbit-post.json","utf8")):review?withReviewFixtures(beacon):beacon;
@@ -150,6 +153,8 @@ async function buildGame(){
         const ref=withTicks(await c.get(FrameKind.contract,{workspace:session,thing}),"use");
         const parse=res=>{assert(res.available);const data=JSON.parse(res.data);assert(!data.error||data.state==="error",data.error);return data;};
         let {revision}=parse(await ref.project({at,query:{}},c));
+        let pictureTrial;
+        if(visual)await enablePictures({page,click,ref,c,at,parse,revision});
         for(const edit of mission){
             revision=parse(await ref.stage({at,edit:{...edit,revision}},c)).revision;
         }
@@ -164,7 +169,8 @@ async function buildGame(){
             ]);
             if(review)revision=await verifyMismatch({at,ref,c,revision,plan,summary,parse});
             const run=async()=>{
-                const res=parse(await ref.playtest({at,edit:{revision,plan}},c));
+                const frames=orbit?[0,3,5]:[0,2,4];
+                const res=parse(await ref.playtest({at,edit:{revision,plan,...(visual?{frames}:{})}},c));
                 assert(res.id);
                 const blocked=JSON.parse((await ref.stage({at,edit:{...mission[0],revision}},c)).data);
                 assert.match(blocked.error,/in progress/);
@@ -172,10 +178,12 @@ async function buildGame(){
                 assert.match(premature.error,/in progress/);
                 let report;
                 for(let i=0;i<15;i++){
+                    assert((await page.getByTestId("live-test").count())<=1,"stale test runner still mounted");
                     report=parse(await ref.report({at,id:res.id},c));
                     if(!["queued","running"].includes(report.state))break;
                 }
                 console.log("TRIAL",report.state,JSON.stringify(report.observations),report.error??"");
+                if(visual)await inspectPictures({ref,at,c,report,frames,orbit});
                 assert.equal(report.revision,revision);
                 assert.deepEqual(read(),initial);
                 return report;
@@ -200,14 +208,31 @@ async function buildGame(){
                 assert.match(noMore.error,/permission/);
             }
             await find('[data-trial-state="passed"] summary').click();
+            assert.equal(await page.getByTestId("live-test").count(),0,"orphan test runner after report");
             await page.screenshot({path:".cache/trial-pass.png"});
+            if(visual){pictureTrial=correct.id;await inspectThumbnails(page);}
             console.log("PASS isolated trial on draft(s), input and evidence, disk unchanged");
+        }
+        if(leave){
+            const req={at,id:pictureTrial,index:0};
+            assert((await ref.picture(req,c)).available);
+            await click("Play");
+            await find("[data-project-access]").waitFor({state:"detached",timeout:2400});
+            for(let i=0;i<20 && (await ref.picture(req,c)).available;i++)await page.waitForTimeout(50);
+            assert(!(await ref.picture(req,c)).available,"image access survived Play");
+            assert(!(await ref.project({at,query:{}},c)).available,"project grant survived Play");
+            assert.deepEqual(read(),initial);
+            assert.deepEqual(errors,[]);
+            console.log("PASS leaving Inspect releases Project Review and visual reads without waiting for Pi idle timeout");
+            return;
         }
         const pilot=parse(await ref.project({at,query:{key:"pilot.gd"}},c));
         assert.deepEqual(pilot.usedBy,["pilot.tscn"]);
         assert.equal(parse(await ref.submit({at,edit:{revision,summary}},c)).files.length,mission.length);
+        if(visual)await verifyRevoke({click,ref,at,id:pictureTrial,c,page});
     },ctx,{principal:{kind:"worker",session}});
     await send();
+    if(leave)return;
     await click("Farkı incele");
     const dialog=page.getByRole("dialog",{name:"Godot Studio Review"});
     if(testDrive)await dialog.locator('[data-trial-state="passed"]').waitFor();

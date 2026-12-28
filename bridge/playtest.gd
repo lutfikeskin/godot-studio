@@ -6,6 +6,9 @@ const KEYS := {
     "ArrowDown": KEY_DOWN, "Space": KEY_SPACE, "Enter": KEY_ENTER,
 }
 
+const FRAME_SIDE := 640
+const FRAME_PIXELS := 230400
+
 var transport
 var callback: JavaScriptObject
 var run := ""
@@ -43,10 +46,15 @@ func receive(args: Array) -> void:
     if not valid_steps(msg.get("steps")):
         emit({"type":"error", "message":"Unsupported playtest steps."})
         return
+    if msg.has("frames") and not valid_frames(msg.frames, msg.steps):
+        emit({"type":"error", "message":"Unsupported playtest frames."})
+        return
+    # JSON numbers are floats. Normalize only after checking every index.
+    var frames := PackedInt32Array(msg.get("frames", []))
     var start := Time.get_ticks_msec()
     # Never dispatch input on the JavaScript callback stack.
     await get_tree().process_frame
-    play(msg.steps, start)
+    play(msg.steps, start, frames)
 
 func key_code(key: String) -> int:
     if key.length() == 1 and key in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
@@ -104,7 +112,17 @@ func valid_steps(steps: Variant) -> bool:
         budget += int(step.ms)
     return budget <= 15000 and steps.back().op == "check"
 
-func play(steps: Array, start: int) -> void:
+func valid_frames(frames: Variant, steps: Array) -> bool:
+    if not frames is Array or frames.is_empty() or frames.size() > 3:
+        return false
+    var previous := -1
+    for index in frames:
+        if not integer_in(index, previous + 1, steps.size() - 1) or steps[int(index)].op != "check":
+            return false
+        previous = int(index)
+    return true
+
+func play(steps: Array, start: int, frames: PackedInt32Array) -> void:
     for index in steps.size():
         var step: Dictionary = steps[index]
         var packet := {"type":"step", "index":index}
@@ -132,18 +150,69 @@ func play(steps: Array, start: int) -> void:
             "check":
                 var deadline := Time.get_ticks_msec() + int(step.ms)
                 while true:
+                    # Observe on the same completed draw as the requested pixels,
+                    # not before the game updates its idle-loop transforms.
+                    if index in frames and not await draw_boundary():
+                        emit({"type":"error", "message":"Playtest frame unavailable."})
+                        return
                     packet.actual = observe(step.path, step.property)
                     matched = matches_check(packet.actual, step)
                     if matched or Time.get_ticks_msec() >= deadline:
                         break
-                    await get_tree().process_frame
-                    if Time.get_ticks_msec() > deadline:
-                        break
+                    if index not in frames:
+                        await get_tree().process_frame
+                        if Time.get_ticks_msec() > deadline:
+                            break
         packet.elapsed = Time.get_ticks_msec() - start
+        if index in frames:
+            var image := rendered_frame()
+            if not emit_capture(index, image):
+                emit({"type":"error", "message":"Playtest frame unavailable."})
+                return
         emit(packet)
         if not matched:
             break
+        # Never dispatch the next key or click from frame_post_draw. The
+        # idle loop must see just_pressed as well as the physics loop.
+        if index in frames and index + 1 < steps.size():
+            await get_tree().process_frame
     emit({"type":"done"})
+
+func draw_boundary() -> bool:
+    # Only the transient Web game. The headless renderer has no draw signal.
+    if not OS.has_feature("web"):
+        return false
+    await RenderingServer.frame_post_draw
+    return true
+
+func rendered_frame() -> Image:
+    var texture := get_viewport().get_texture()
+    return texture.get_image() if texture else null
+
+func emit_capture(index: int, image: Image) -> bool:
+    if not image or image.is_empty() or image.is_compressed():
+        return false
+    # Work only on the readback copy, never resize or reconfigure the viewport.
+    var width := image.get_width()
+    var height := image.get_height()
+    var scale := minf(float(FRAME_SIDE) / maxi(width, height), sqrt(float(FRAME_PIXELS) / (width * height)))
+    if scale < 1.0:
+        width = maxi(1, floori(width * scale))
+        height = maxi(1, floori(height * scale))
+        image.resize(width, height, Image.INTERPOLATE_BILINEAR)
+    if image.has_mipmaps():
+        image.clear_mipmaps()
+    image.convert(Image.FORMAT_RGB8)
+    if image.get_size() != Vector2i(width, height) or image.get_format() != Image.FORMAT_RGB8:
+        return false
+    var data := image.get_data()
+    if data.size() != width * height * 3:
+        return false
+    var rgb := Marshalls.raw_to_base64(data)
+    if rgb.length() != width * height * 4:
+        return false
+    emit({"type":"capture", "index":index, "width":width, "height":height, "rgb":rgb})
+    return true
 
 func wait_until(deadline: int) -> void:
     while Time.get_ticks_msec() < deadline:

@@ -24,6 +24,12 @@ If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Buil
 
 **Sample:** [Orbit Post — Yörünge Postası](examples/orbit-post/project.godot) · [Download the Godot source ZIP](examples/orbit-post.zip). Three scenes, three scripts and a standard project file. No Studio bridge required to open it in Godot.
 
+### Compare real playtest frames
+
+![Orbit Post before delivery, at the station and after restart, from one isolated Godot playtest](docs/gallery/compare.png)
+
+Image sharing is a separate, optional permission. Pick up to three checks per run and inspect the actual game viewport beside the agent. No desktop capture. A passing check does not mean the layout looks right.
+
 ## Run the standalone demo
 
 Use Godot **4.7.2 stable**, Node.js **26.15.1** and npm. Set `GODOT_BIN` if the engine is not at the expected path. Set `CHROMIUM_BIN` for browser checks if necessary.
@@ -40,7 +46,7 @@ The build exports a temporary copy of the demo. It downloads only the matching s
 
 ## Trust and limits
 
-Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
+Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts, sharing game images and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
 
 The current scope is small, text-based Godot 4 projects. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, external asset imports, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
 
@@ -49,7 +55,7 @@ The current scope is small, text-based Godot 4 projects. The Web target uses Web
 - [Development workflow, test commands and gallery refresh](CONTRIBUTING.md) · [Decision log](docs/decisions.md)
 - [Projects](docs/projects.md) · [Scene tree and performance](docs/scene-engine.md) · [Rendering experiments](lab/README.md)
 - [Frame sharing](docs/agent-frame.md) · [Script access](docs/source-review.md) · [Single-file Review](docs/review-editing.md)
-- [Multi-file projects](docs/project-review.md) · [Agent playtests](docs/playtest.md)
+- [Multi-file projects](docs/project-review.md) · [Agent playtests](docs/playtest.md) · [Visual evidence](docs/visual-tests.md)
 - [Initial code review](docs/review-0.2.md) · [Regression fixes R01–R12](docs/review-4.3.md)
 
 Built with [Godot Engine](https://godotengine.org/). See [Godot’s MIT license and third-party notices](https://godotengine.org/license/) for the engine included in generated builds.

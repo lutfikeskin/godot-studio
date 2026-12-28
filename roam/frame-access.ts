@@ -3,6 +3,7 @@ import {
 	bool,
 	editor,
 	int,
+	lit,
 	method,
 	obj,
 	opt,
@@ -113,7 +114,25 @@ const manifest = obj({
 	rows: arr(obj({ key: fileKey, bytes: int(), editable: bool(), hash: sha })),
 });
 export type Manifest = Static<typeof manifest>;
-export const PlayRequest = obj({ revision: grant, scene: opt(fileKey), plan: str({ min: 2, max: 12000 }) });
+const index = int({ min: 0, max: 23 });
+export const PictureRequest = obj({ id: grant, index });
+export const PictureResult = obj({
+	available: bool(),
+	id: opt(grant),
+	revision: opt(grant),
+	index: opt(index),
+	width: opt(int({ min: 1, max: 640 })),
+	height: opt(int({ min: 1, max: 640 })),
+	sha256: opt(sha),
+	image: opt(obj({ type: lit("image"), mimeType: lit("image/png"), data: str({ min: 1, max: 1048576 }) })),
+});
+export type PictureResult = Static<typeof PictureResult>;
+export const PlayRequest = obj({
+	revision: grant,
+	scene: opt(fileKey),
+	plan: str({ min: 2, max: 12000 }),
+	frames: opt(arr(index, { min: 1, max: 3 })),
+});
 export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
@@ -125,9 +144,17 @@ export const ProjectScope = studioPlugin.remote("project-scope", {
 	state: { trial: str() },
 	methods: {
 		testing: method(obj({ ticket: grant, enable: bool() }), bool()),
+		visuals: method(obj({ ticket: grant, enable: bool() }), bool()),
+		picture: method(obj({ ...job, index }), PictureResult),
 		begin: method(obj(job), obj({ frame: opt(obj({ url: str(), wasm: str(), zip: str(), token: grant })) })),
+		upload: method(obj({ ...job, token: grant, capture: str({ min: 1, max: 922000 }) }), bool()),
 		finishTest: method(
-			obj({ ...job, token: grant, observations: str({ max: 24000 }), error: str({ max: 1500 }) }),
+			obj({
+				...job,
+				token: grant,
+				observations: str({ max: 24000 }),
+				error: str({ max: 1500 }),
+			}),
 			bool(),
 		),
 		preview: method(obj({ at: Location, run }), obj({ manifest: opt(manifest), error: opt(str()) })),
@@ -155,6 +182,7 @@ export const FrameKind = studioPlugin.thing("frame", {
 		project: method(obj({ at: Location, query: ProjectQuery }), ReadResult),
 		playtest: method(obj({ at: Location, edit: PlayRequest }), ReadResult),
 		report: method(obj({ at: Location, id: grant }), ReadResult),
+		picture: method(obj({ at: Location, id: grant, index }), PictureResult),
 		stage: method(obj({ at: Location, edit: StageFile }), ReadResult),
 		submit: method(obj({ at: Location, edit: SubmitProject }), ReadResult),
 		reviewing: method(obj({}), bool()),
@@ -178,6 +206,7 @@ export const FrameKind = studioPlugin.thing("frame", {
 				"submit",
 				"playtest",
 				"report",
+				"picture",
 			],
 		},
 	},

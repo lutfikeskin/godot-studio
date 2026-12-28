@@ -614,3 +614,24 @@
 .evidence:not([data-trial-state=passed]) summary{color:var(--text)}
 .testConsent{padding:9px 12px;font-size:13px;line-height:1.5;border-radius:8px;background:var(--well)}
 .testConsent p{padding-block:7px}
+
+/* Opt-in playtest pictures: a compact strip in Evidence, full review in the top layer. */
+.pictureStrip{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-block:8px;font-variant-numeric:tabular-nums}
+.pictureBar,.pictureTabs{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.pictureBar{justify-content:space-between}
+.pictureStrip :is(output,small){color:var(--muted);font-size:12px}
+.pictureStrip [role=alert]{border-inline-start:3px solid #db8b4d;padding-inline-start:8px;color:var(--text)}
+.pictureStrip button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pictureThumbs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;padding:3px}
+.pictureStrip .pictureThumbs button{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:4px;min-width:0;padding:4px;font-size:12px;background:var(--well);cursor:zoom-in}
+.pictureThumbs img{display:block;width:100%;height:auto;max-height:clamp(48px,10vh,96px);object-fit:scale-down;border-radius:4px}
+.pictureDialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(94vw,680px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--edge);border-radius:14px;background:var(--paper);color:var(--text);font-size:14px;box-shadow:0 12px 60px #0004}
+.pictureDialog::backdrop{background:#10141bc4}
+.pictureDialog[open]{display:flex;flex-direction:column;gap:10px}
+.pictureDialog[data-compare=true]{width:min(96vw,1420px)}
+.pictureDialog .pictureBar{position:sticky;top:-16px;padding-block:4px;background:var(--paper)}
+.pictureGrid{display:flex;align-items:center;gap:12px}
+.pictureGrid figure{flex:1;min-width:0;margin:0;text-align:center}
+.pictureGrid img{display:block;margin:auto;max-width:100%;max-height:60dvh;object-fit:contain}
+.pictureGrid figcaption{margin-top:7px;font-size:13px}
+@media(max-width:700px){.pictureGrid{flex-direction:column}.pictureGrid figure{width:100%}}

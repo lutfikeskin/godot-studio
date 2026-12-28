@@ -77,11 +77,29 @@ func send(json: String) -> void:
         get_tree().quit()
 `;
 
+// Dummy has no frame_post_draw or pixels. For the wire/encoding test only,
+// stand in for Web readback with detached RGBA images, still asynchronously.
+const readback = `
+var sizes := [Vector2i(3, 2), Vector2i(640, 1280), Vector2i(768, 768)]
+
+func draw_boundary() -> bool:
+    await get_tree().process_frame
+    return true
+
+func rendered_frame() -> Image:
+    var size: Vector2i = sizes.pop_front()
+    var image := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+    image.fill(Color8(255, 238, 254, 128))
+    if size.x == 3:
+        image.set_pixel(0, 1, Color8(1, 2, 3))
+    return image
+`;
+
 const run = "headless-1";
 const check = (path, property, value, cmp = "eq", ms = 0) => ({ op: "check", path, property, cmp, value, ms });
 const press = (key, ms = 40) => ({ op: "press", key, ms });
 
-function launch(steps, expectedResult = "passed") {
+function launch(steps, expectedResult = "passed", { frames, simulate = false } = {}) {
 	mkdirSync(".cache", { recursive: true });
 	const dir = mkdtempSync(resolve(".cache/input-"));
 	try {
@@ -89,12 +107,12 @@ function launch(steps, expectedResult = "passed") {
 		copyFileSync("test/input-test.gd", join(dir, "game.gd"));
 		writeFileSync(join(dir, "project.godot"), project);
 		writeFileSync(join(dir, "game.tscn"), scene);
-		writeFileSync(join(dir, "transport.gd"), transport);
-		writeFileSync(join(dir, "start.json"), JSON.stringify({ op: "start", channel: "host.1", run, steps }));
+		writeFileSync(join(dir, "transport.gd"), simulate ? transport + readback : transport);
+		writeFileSync(join(dir, "start.json"), JSON.stringify({ op: "start", channel: "host.1", run, steps, frames }));
 		const result = spawnSync(
 			godot,
 			["--headless", "--audio-driver", "Dummy", "--path", dir, "--log-file", join(dir, "run.log"), "--quit-after", "600"],
-			{ cwd: dir, encoding: "utf8", timeout: 10000, windowsHide: true },
+			{ cwd: dir, encoding: "utf8", timeout: 10000, windowsHide: true, maxBuffer: 3000000 },
 		);
 		if (result.error) throw result.error;
 		const log = `${result.stderr}\n${result.stdout}`;
@@ -113,10 +131,11 @@ function launch(steps, expectedResult = "passed") {
 		} else {
 			assert.deepEqual(last, { type: "done", run }, log);
 		}
-		const observations = packets.map(({ type, run: token, ...observation }) => {
-			assert.equal(type, "step");
+		const observations = packets.flatMap(({ type, run: token, ...observation }) => {
 			assert.equal(token, run);
-			return observation;
+			if (simulate && type === "capture") return [];
+			assert.equal(type, "step");
+			return [observation];
 		});
 		if (expectedResult !== "error") assert.equal(assess(steps, observations), expectedResult, log);
 		return { packets, keys: records("GAME_KEY "), mouse: records("GAME_MOUSE ") };
@@ -187,6 +206,38 @@ for (const step of [
 		assert.deepEqual(packets.map((p) => p.actual), [null]);
 	});
 }
+
+test("invalid frame requests stop before the first input", () => {
+	const steps = [press("A"), ...Array(4).fill(check(".", "exists", true))];
+	for (const frames of [null, 1, [], [0], [1, 1], [2, 1], [1, 2, 3, 4], [-1], [1.5], ["1"], [5]]) {
+		assert.deepEqual(launch(steps, "error", { frames }), { packets: [], keys: [], mouse: [] });
+	}
+});
+
+test("headless fails closed only when a requested check is reached", () => {
+	const pass = check(".", "exists", true);
+	const fail = check(".", "exists", false);
+	const { packets } = launch([pass, pass], "error", { frames: [1] });
+	assert.deepEqual(packets.map((p) => p.index), [0]);
+	const stopped = launch([fail, ...Array(23).fill(pass)], "failed", { frames: [23] });
+	assert.deepEqual(stopped.packets.map((p) => p.index), [0]);
+});
+
+test("requested captures precede their steps, including a failed check, as bounded packed RGB", () => {
+	const pass = check(".", "exists", true);
+	const steps = [pass, pass, pass, check("Missing", "exists", true), pass];
+	const { packets } = launch(steps, "failed", { frames: [0, 2, 3], simulate: true });
+	assert.deepEqual(packets.map((p) => `${p.type}:${p.index}`), [
+		"capture:0", "step:0", "step:1", "capture:2", "step:2", "capture:3", "step:3",
+	]);
+	const captures = packets.filter((p) => p.type === "capture");
+	assert.deepEqual(captures.map(({ width, height }) => [width, height]), [[3, 2], [320, 640], [480, 480]]);
+	for (const { index, width, height, rgb } of captures) {
+		const pixels = Buffer.alloc(width * height * 3, Buffer.from([255, 238, 254]));
+		if (index === 0) pixels.set([1, 2, 3], 9);
+		assert.ok(rgb === pixels.toString("base64"), `unexpected RGB encoding at step ${index}`);
+	}
+});
 
 test("unsupported key and traversal attempts stop with an error, not synthetic success", () => {
 	for (const steps of [

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const shots = ["inspect", "review", "play"];
+const shots = ["inspect", "review", "play", "compare"];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
 const publish = process.argv.slice(2).includes("--publish");
@@ -20,7 +20,7 @@ if (!publish) {
 		"scripts/project-test.mjs",
 	], {
 		stdio: "inherit", windowsHide: true,
-		env: { ...process.env, STUDIO_GALLERY: "1", STUDIO_ORBIT: "1", STUDIO_TRIAL: "1", ONLY_WORKBENCH: "1", STUDIO_REVIEW_FIXES: "" },
+		env: { ...process.env, STUDIO_GALLERY: "1", STUDIO_VISUALS:"1", STUDIO_ORBIT: "1", STUDIO_TRIAL: "1", ONLY_WORKBENCH: "1", STUDIO_REVIEW_FIXES: "" },
 	});
 	assert.equal(result.status, 0, result.error?.message ?? "Gallery scenario failed");
 }

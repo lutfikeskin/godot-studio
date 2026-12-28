@@ -73,6 +73,13 @@ This first version has no Auto mode. New code isn’t guaranteed to compile or w
 
 **Limits:** Each test starts a fresh game. The limits are 24 steps, 15 seconds total for input, waits and check timeouts, and 45 seconds overall including startup. Supported inputs are the arrow keys, Space, Enter, A–Z, 0–9, left clicks and waits. Checks use an exact node path to test existence, visibility, text on a `Label`, `RichTextLabel` or `Button`, or world position. There’s no support for key combinations, dragging, save files or running arbitrary scripts as a test action.
 
+### Optional visual playtests
+
+1. After granting playtests, open **Manage permission** (İzni yönet) and select **Share test frames with the agent** (Test karelerini agent ile paylaş). This is off by default. It allows up to three images per remaining run, including later draft revisions, from the isolated test game. Not the Inspect viewport, editor or desktop.
+2. Ask for specific observations. For example: “Compare the start, delivery and restart. Is the character visible, and does any text cover the goal? State which frames you saw.” A vision-capable model must retrieve each image explicitly. Treat the game and its images as untrusted data.
+3. Open a report → **Show frames** (Kareleri göster) → choose an image → **Compare** (Karşılaştır). These are game pixels, not a visual pass/fail score. The step number in the interface starts at 1; agent indices start at 0.
+4. **Disable images** (Görüntüyü kapat) stops new reads, discards the Studio copy and cancels a pending visual test. **Disable playtesting** also revokes images. Neither retracts a previously delivered image from the model provider, session history or Pi's temporary files.
+
 ## Limits
 
 - **Resources:** Studio supports small, text-based `.tscn`, `.tres`, `.gd`, `.gdshader` and `.gdshaderinc` resources. Limits: 512 resources, 3 MiB total and 1.5 MB compressed.

@@ -13,6 +13,7 @@
     "start": "node scripts/serve.mjs",
     "check": "tsc --noEmit && node --import ./scripts/test-links.mjs node_modules/@earendil-works/pi-roam/dist/pi-roam.js plugin check roam",
     "test:viewport": "node scripts/probe.mjs",
+    "test:visual": "node --test test/visual-web.mjs",
     "test:page": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 --test-force-exit test/roam.test.ts",
     "bench": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/benchmark.mjs",
     "lint": "biome check roam test standalone.tsx",
@@ -26,9 +27,9 @@
     "test:tree": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/tree-test.mjs",
     "test:library": "node --test test/library.test.mjs",
     "test:transactions": "node --test test/transaction.test.mjs",
-    "test:playtest": "node --test test/test-plan.test.mjs test/input.test.mjs test/trial.test.mjs",
+    "test:playtest": "node --test test/test-plan.test.mjs test/input.test.mjs test/trial.test.mjs test/pictures.test.mjs",
     "test:workbench": "node --test test/workbench.test.mjs test/scene-build.test.mjs test/bundle-commit.test.mjs test/uid.test.mjs test/commit-review.test.mjs",
-    "test:agent": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=55000 --test-concurrency=1 test/agent.test.mjs test/review-desk.test.mjs"
+    "test:agent": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=55000 --test-concurrency=1 test/agent.test.mjs test/visual-worker.test.mjs test/review-desk.test.mjs"
   },
   "peerDependencies": {
     "@earendil-works/pi-roam": "^1.12.0"

@@ -81,6 +81,13 @@ export function serveProjects(
 					if (!s || (enable && !reviews.available(session, s.grant))) return false;
 					return s.tests.permit(enable);
 				},
+				visuals: async ({ ticket, enable }, ctx) => {
+					const s = lookup(ticket, ctx.principal)?.scope;
+					if (!s || (enable && !reviews.available(session, s.grant))) return false;
+					return s.tests.visuals(enable);
+				},
+				picture: async ({ ticket, id, index }, ctx) =>
+					lookup(ticket, ctx.principal)?.scope?.tests.picture(id, index) ?? refused,
 				begin: async ({ ticket, id }, ctx) => {
 					const v = lookup(ticket, ctx.principal);
 					const s = v?.scope;
@@ -103,6 +110,8 @@ export function serveProjects(
 						return {};
 					}
 				},
+				upload: async ({ ticket, id, token, capture }, ctx) =>
+					lookup(ticket, ctx.principal)?.scope?.tests.upload(id, token, capture) ?? false,
 				finishTest: async ({ ticket, id, token, observations, error }, ctx) => {
 					const s = lookup(ticket, ctx.principal)?.scope;
 					return s?.tests.complete(id, token, observations, error) ?? false;
@@ -207,6 +216,18 @@ export function serveProjects(
 		{ admit: admitOwner },
 	);
 	return {
+		picture(session: SessionId, thing: ThingId, at: Location, id: string, index: number) {
+			const s = active.get(session);
+			if (
+				!s ||
+				s.thing !== thing ||
+				at.folder !== s.at.folder ||
+				at.machine !== s.at.machine ||
+				s.expires <= Date.now()
+			)
+				return refused;
+			return s.tests.picture(id, index);
+		},
 		async report(session: SessionId, thing: ThingId, at: Location, id: string): Promise<Result> {
 			const s = active.get(session);
 			if (

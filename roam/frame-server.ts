@@ -211,6 +211,10 @@ export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) 
 					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
 					return projects.call(caller.session, thing, at, (w, _, tests) => tests.start(w, edit), true);
 				},
+				picture: async ({ at, id, index }) => {
+					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
+					return projects.picture(caller.session, thing, at, id, index);
+				},
 				report: async ({ at, id }) => {
 					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
 					return projects.report(caller.session, thing, at, id);

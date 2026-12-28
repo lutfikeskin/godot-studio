@@ -102,3 +102,93 @@ test("R06: classify Godot errors by diagnostic level, not words inside warning t
   assert.equal(isGodotError(line),true,line);
  }
 });
+const pixel = index=>({index,width:1,height:1,rgb:"AP9/"});
+const visual = {...request,frames:[1]};
+test("visual consent is per grant; metadata only on watch, report and receipt",t=>{
+ const {s,events}=timed(t);
+ assert(!s.visuals(true));
+ s.permit(true);
+ assert(s.start(workshop,visual).error);
+ assert(s.visuals(true));
+ for (const frames of [[],[0],[2],[1,1],[0,1],[1.5],[1,2,3,4],[-1]]){
+  assert(s.start(workshop,{...request,frames}).error);
+ }
+ assert.equal(s.info().remaining,3);
+ const id=s.start(workshop,visual).id;
+ assert(!s.visuals(true));
+ const {token}=s.begin(id);
+ assert(!s.upload(id,"bad",JSON.stringify(pixel(1))));
+ assert(s.upload(id,token,JSON.stringify(pixel(1))));
+ assert(!s.picture(id,1).available);
+ assert(s.complete(id,token,sample(true),""));
+ const pic=s.picture(id,1);
+ assert.equal(pic.available,true);
+ assert.equal(pic.revision,"a");
+ assert.equal(pic.sha256,s.current(id).pictures[0].sha256);
+ for(const text of [s.evidence("a"),JSON.stringify(s.current(id)),JSON.stringify(events)]){
+  assert(!text.includes("iVBOR"));
+  assert(!text.includes("AP9/"));
+  assert(!text.includes(token));
+ }
+ assert(!s.picture(id,0).available);
+ assert(!s.picture("wrong",1).available);
+ s.changed();
+ assert.equal(s.evidence("b"),undefined);
+ assert.equal(s.picture(id,1).revision,"a");
+ const again=s.start(workshop,visual).id;
+ assert(s.picture(id,1).available);
+ const another=s.begin(again);
+ assert(s.visuals(false));
+ assert(!s.picture(id,1).available);
+ assert(!s.upload(again,another.token,JSON.stringify(pixel(1))));
+ assert(!s.complete(again,another.token,sample(true),""));
+ assert.equal(s.current(again).state,"error");
+ assert(!s.busy());
+ assert(s.visuals(true));
+ assert(!s.picture(id,1).available);
+ s.cancel();
+ assert(!s.info().visuals);
+});
+test("missing or injected frames fail closed without corrupting later runs",t=>{
+ const {s}=timed(t);s.permit(true);s.visuals(true);
+ for(const [edit,data] of [[visual,undefined],[visual,JSON.stringify(pixel(0))],[visual,JSON.stringify({...pixel(1),rgb:"%"})]]){
+  const {id}=s.start(workshop,edit),{token}=s.begin(id);
+  if(data)assert(!s.upload(id,token,data));
+  else assert(s.complete(id,token,sample(true),""));
+  assert.equal(s.current(id).state,"error");
+  assert(!s.picture(id,1).available);
+ }
+ assert(s.permit(true));
+ assert(!s.info().visuals);
+});
+test("failed checks retain only reached frames; expiry makes pixels inaccessible",t=>{
+ const {s,advance}=timed(t);
+ s.permit(true);s.visuals(true);
+ const {id}=s.start(workshop,{...visual,plan:JSON.stringify([step,step,step]),frames:[0,2]});
+ const {token}=s.begin(id);
+ assert(s.upload(id,token,JSON.stringify(pixel(0))));
+ assert(s.complete(id,token,JSON.stringify([{index:0,elapsed:34,actual:false}]),""));
+ assert.equal(s.current(id).state,"failed");
+ assert(s.picture(id,0).available);
+ assert(!s.picture(id,2).available);
+ advance(510000);
+ assert(!s.picture(id,0).available);
+});
+
+test("revocation while awaiting an upload prevents all subsequent transfers and finish",async()=>{
+ const {deliver,validRgb}=await import("../roam/trial.ts");
+ for(const c of ["ş", "\\", '"', "\u0000", "=", "\n"]){
+  assert(!validRgb(640,360,c.repeat(921600)));
+ }
+ assert(validRgb(640,360,"a+/5".repeat(230400)));
+ for(const stop of [0,1,2,3,4]){
+  const ctrl=new AbortController(),events=[];
+  if(!stop)ctrl.abort();
+  await deliver(ctrl.signal,["a","b","c"],async s=>{
+   events.push(s);
+   await Promise.resolve();
+   if(events.length===stop)ctrl.abort();
+  },async()=>{events.push("finish");});
+  assert.deepEqual(events,["a","b","c","finish"].slice(0,stop));
+ }
+});
