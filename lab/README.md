@@ -8,3 +8,24 @@ Before any test that opens a visible window, `scripts/display.mjs` checks which 
 - `npm run lab:web` provides a direct WebGL 2 comparison. Run it after `npm run build`. Only the temporary browser profile uses the custom test package.
 
 Godot draws a small square in the upper-right corner to indicate the actual selection. The test measures the time from a click until it can first read the square’s new color. This excludes physical display scanout. The two methods use different renderers and pixel readback paths. The browser runs headless. The experimental code was not included in the running Pi plugin.
+
+## PNG import experiment · Phase 6.3 research
+
+Run `npm run lab:texture` from the repository root after the documented build. This experiment uses Godot 4.7.2 and Chromium, both headless. It makes no changes to the installed plugin. The command takes no project path or asset as input. Set `GODOT_BIN` and `CHROMIUM_BIN` to local executables if needed.
+
+[The probe](texture-import.mjs) generates a solid 32 × 32 RGB PNG. It runs the native importer once against a blank throwaway project containing only that PNG and a generated `project.godot`. It redirects conventional profile, cache and temporary directories for the child, verifies that the source image did not change, reads the generated remap and compressed texture into memory, then removes the temporary project. This is **not** OS sandboxing or a recommendation to run the importer on an untrusted project.
+
+Next it builds six small archives in memory and serves them individually to the real Godot Web runtime through the [isolated test harness](../test/web-trial.mjs). All variants try to draw a Sprite2D centered on (64, 64). The test checks the game’s resource-loading result, Godot diagnostics and the actual RGB value of that pixel after rendering. It doesn’t rely on a successful import exit code alone.
+
+| Archive resources | Lookup | Observed result on Windows |
+| --- | --- | --- |
+| Original PNG only | `load()` | No loader; background (77, 77, 77) |
+| PNG and generated texture, no remap | `load()` | No loader; background (77, 77, 77) |
+| PNG and remap, no generated texture | `load()` | Missing texture; background (77, 77, 77) |
+| PNG, remap and generated texture | `load()` | Loaded; (47, 189, 134) |
+| Remap and generated texture only | `load()` | Loaded; (47, 189, 134) |
+| Remap and generated texture only | Authored scene `ExtResource` | Loaded; (47, 189, 134) |
+
+The test PNG was 124 bytes, `tile.png.import` was 916 bytes and the corresponding `.ctex` was 94 bytes. Those sizes and the background color are observations, not portable requirements. All positive cases require the exact generated color and no diagnostics.
+
+**Decision for future work:** Keep the original PNG as project source. Investigate generating a private, bounded preview remap and texture separately rather than trusting or copying a project’s `.godot` cache. The normal project reader still rejects unsupported imports. This experiment uses manually assembled packages; it does not implement a file picker, collision handling, asset permissions, editing, exporting or reimporting user textures. It does not cover transparency, custom import settings, different engine versions, full-image fidelity or macOS.
