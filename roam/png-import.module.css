@@ -62,6 +62,7 @@
 	background: var(--semantic-color-background-fill-secondary-hover);
 }
 .file input:focus-visible,
+.mesh canvas:focus-visible,
 .dialog summary:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--focus);
 	outline-offset: var(--semantic-dimension-space-gap-xx-small);
@@ -90,11 +91,40 @@
 	object-fit: contain;
 	background: repeating-conic-gradient(var(--well) 0 25%, var(--edge) 0 50%) 0 0 / 16px 16px;
 }
-.sound {
+.sound,
+.mesh {
 	flex: none;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--gap);
+}
+.mesh {
+	width: min(38%, 192px);
+	text-align: center;
+}
+.mesh canvas {
+	box-sizing: border-box;
+	width: 100%;
+	height: auto;
+	object-fit: contain;
+	background: radial-gradient(var(--edge) 1px, transparent 1px) center / 14px 14px var(--well);
+	cursor: grab;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.mesh canvas:active {
+	cursor: grabbing;
+}
+.meshButtons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--xs);
+}
+.meshButtons button[data-icon-button] {
+	min-inline-size: var(--semantic-dimension-size-medium);
+	min-block-size: var(--semantic-dimension-size-medium);
 }
 .sound canvas {
 	box-sizing: border-box;
@@ -140,8 +170,22 @@
 		gap: var(--gap);
 	}
 	.preview > canvas,
+	.mesh,
 	.sound {
 		width: 100%;
+	}
+	.mesh {
+		gap: var(--xs);
+	}
+	.mesh canvas {
+		max-height: 138px;
+	}
+	.meshButtons {
+		gap: var(--gap);
+	}
+	.meshButtons button[data-icon-button] {
+		min-inline-size: var(--semantic-dimension-size-large);
+		min-block-size: var(--semantic-dimension-size-large);
 	}
 	.preview > canvas {
 		height: 96px;

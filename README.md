@@ -56,6 +56,12 @@ Choose a PCM16 WAV instead of an image. Review the waveform and stream details. 
 
 ![A two-second synthetic test effect under review, with local folder masked](docs/gallery/wav-review.png)
 
+### Add a static 3D mesh
+
+In a supported 3D scene, choose **Import asset** and select a small, triangulated OBJ. Drag the preview or use the arrow keys to examine its shape. Apply adds a `MeshInstance3D` at the reviewed local coordinates. The [supported OBJ subset](roam/README.md#static-obj-files) excludes textures, materials, animation and external files.
+
+![Reviewing an original faceted crystal before placing it in a 3D scene, with the local path masked](docs/gallery/obj-review.png)
+
 ### Combine references in one task
 
 Drag a card onto the agent panel or use **Quote** (Alıntıla). Add a second asset and quote a node in the Inspector. **Edit** (Düzenle) lets you check the destination and the exact text, reorder references or remove them. **Add to draft** (Taslağa ekle) inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
@@ -92,7 +98,7 @@ The build exports a temporary copy of the demo. It downloads only the matching s
 
 Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts, sharing game images and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
 
-The current scope is small Godot 4 text projects with static PNGs and short PCM16 WAV effects. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, general asset import, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
+The current scope is small Godot 4 text projects with static PNGs, short PCM16 WAV effects and small static OBJ meshes. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, general asset import, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
 
 ## Engineering notes
 

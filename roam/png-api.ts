@@ -1,3 +1,4 @@
+import type { ObjInfo } from "./obj.ts";
 // A game can replace its current scene without replacing its mounted ZIP.
 // Keep the full run for draft scope but compare the launch for stale writes.
 export function stalePackage(run: string | undefined, written: readonly (string | undefined)[]) {
@@ -16,7 +17,8 @@ export type PngProposal = {
 	ticket: string;
 	key: string;
 	scene: string;
-	kind: "Sprite2D" | "Sprite3D" | "AudioStreamPlayer2D" | "AudioStreamPlayer3D";
+	kind: "Sprite2D" | "Sprite3D" | "AudioStreamPlayer2D" | "AudioStreamPlayer3D" | "MeshInstance3D";
+	model?: ObjInfo;
 	width?: number;
 	height?: number;
 	wave?: { sampleRate: number; channels: number; frames: number; offset: number };

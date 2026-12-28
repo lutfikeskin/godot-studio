@@ -39,3 +39,9 @@ Run `node --test --test-name-pattern=inspector test/handles.test.mjs`. This disp
 - A direct change to one box's active material changed the second box as well. A private duplicate as a per-instance surface override preserved the other box and allowed restoring the original resource identity (including a missing override). An instance-wide material takes precedence. Start narrowly: one compatible surface with a known built-in material, no scripts or shaders, and no conflicting override.
 
 These assertions cover engine-side values and resource identities, not rendered colors, UI input, history conflict handling or disk persistence. The production probes test actual game pixels, input, history and byte-identical project sources separately. Inspector changes are still temporary.
+
+## Static OBJ: native control vs generated Web mesh
+
+Run `npm run test:obj-web` after building the pinned runtime. The test imports an original tetrahedron in a temporary native Godot project with a redirected home and a muted driver. It uses the resulting ArrayMesh as a control, not as a production dependency. Both variants run separately in opaque WebGL frames with the same camera, light and material.
+
+A raw OBJ without a remap failed with “No loader found for resource” in the Web template. With a private remap, both the native control and the regenerated mesh reported one surface, four faces and size (2, 1.75, 0.75). A local run produced 17,500 lit silhouette pixels, zero differing mask pixels and a maximum one-level RGB difference inside the mask. The assertion allows small renderer differences and checks the center pixel to reject empty frames. This is one fixture, not a promise of identical shading or import behavior for all models.

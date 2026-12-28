@@ -114,6 +114,7 @@ const manifest = obj({
 	rows: arr(obj({ key: fileKey, bytes: int(), editable: bool(), hash: sha })),
 	pngs: opt(arr(fileKey, { min: 1, max: 16 })),
 	wavs: opt(arr(fileKey, { min: 1, max: 8 })),
+	objs: opt(arr(fileKey, { min: 1, max: 4 })),
 });
 export type Manifest = Static<typeof manifest>;
 const index = int({ min: 0, max: 23 });
@@ -139,13 +140,16 @@ export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
 export const ProjectScope = studioPlugin.remote("project-scope", {
-	version: 4,
+	version: 5,
 	params: { session: SessionId, view: grant },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { trial: str() },
 	methods: {
-		testing: method(obj({ ticket: grant, enable: bool(), allowPng: opt(bool()), allowWav: opt(bool()) }), bool()),
+		testing: method(
+			obj({ ticket: grant, enable: bool(), allowPng: opt(bool()), allowWav: opt(bool()), allowObj: opt(bool()) }),
+			bool(),
+		),
 		visuals: method(obj({ ticket: grant, enable: bool() }), bool()),
 		picture: method(obj({ ...job, index }), PictureResult),
 		begin: method(

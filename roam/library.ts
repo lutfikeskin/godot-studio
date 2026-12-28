@@ -2,9 +2,11 @@ import { lstat, mkdir, open, opendir, realpath, writeFile } from "node:fs/promis
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import { pack } from "./archive.ts";
+import { validateObj } from "./obj.ts";
+import { mountMesh } from "./obj-mesh.ts";
 import { validatePng } from "./png.ts";
 import { mountTexture } from "./png-texture.ts";
-import { checkResources, headerUid, references, resourceKey } from "./resource-ids.ts";
+import { checkResources, headerUid, references, resourceKey, uidIdentity } from "./resource-ids.ts";
 import { scriptDependencies } from "./script-paths.ts";
 import { starter } from "./starters.ts";
 import { validateWav } from "./wav.ts";
@@ -14,6 +16,8 @@ const MAX_FILES = 512,
 	MAX_BYTES = 3 * 1024 * 1024;
 export const isPng = (key: string) => /\.png$/i.test(key);
 export const isWav = (key: string) => /\.wav$/i.test(key);
+export const isObj = (key: string) => /\.obj$/i.test(key);
+const isMedia = (key: string) => isPng(key) || isWav(key) || isObj(key);
 const extension = /\.(tscn|gd|tres|gdshader|gdshaderinc)$/i;
 const bad = /[\p{Cc}<>:"|?*\\/\u202a-\u202e\u2066-\u2069]/u;
 const systemName = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
@@ -72,7 +76,7 @@ export async function binaryFile(folder: string, name: string, budget: number) {
 	const before = await lstat(path);
 	if (!before.isFile() || before.nlink !== 1 || relative(path, await realpath(path)) !== "")
 		fail("Bağlantılı dosyalar önizlenemez.");
-	if (before.size > 131072 && (isPng(name) || isWav(name))) fail("PNG ve WAV dosyaları en çok 128 KiB olabilir.");
+	if (before.size > 131072 && isMedia(name)) fail("PNG, WAV ve OBJ dosyaları en çok 128 KiB olabilir.");
 	if (before.size > budget) fail("Önizleme boyutu aşıldı (3 MB).");
 	const file = await open(path, "r");
 	try {
@@ -145,6 +149,7 @@ export async function readProject(input: string, staging?: ReadonlySet<string>) 
 	const files: string[] = [];
 	const images: string[] = [];
 	const sounds: string[] = [];
+	const models: string[] = [];
 	let count = 0;
 	async function walk(prefix: string, depth: number) {
 		if (depth > 12) fail("Klasör ağacı çok derin.");
@@ -170,6 +175,7 @@ export async function readProject(input: string, staging?: ReadonlySet<string>) 
 			else if (extension.test(name) && entry.isFile()) files.push(name);
 			else if (isPng(name) && entry.isFile()) images.push(name);
 			else if (isWav(name) && entry.isFile()) sounds.push(name);
+			else if (isObj(name) && entry.isFile()) models.push(name);
 			if (files.length > MAX_FILES) fail("Önizleme en çok 512 kaynak dosyasını destekler.");
 		}
 	}
@@ -181,8 +187,10 @@ export async function readProject(input: string, staging?: ReadonlySet<string>) 
 	let preferred = main.replace(/^res:\/\//, "");
 	if (mainUid) {
 		let match: string | undefined;
+		const expected = uidIdentity(mainUid);
 		for (const s of scenes) {
-			if (headerUid(await openHeader(folder, s)) !== mainUid) continue;
+			const header = headerUid(await openHeader(folder, s));
+			if (!header || uidIdentity(header) !== expected) continue;
 			if (match) fail("Ana sahne UID’si birden çok sahneye ait.");
 			match = s;
 		}
@@ -204,6 +212,7 @@ export async function readProject(input: string, staging?: ReadonlySet<string>) 
 		mainUid,
 		entries: count,
 		sounds,
+		models,
 		images,
 		files,
 	};
@@ -279,7 +288,7 @@ export function* dependencies(path: string, input: string) {
 		);
 		for (const match of code.matchAll(/^[ \t]*#include\s+"([^"\r\n]+)"/gm)) {
 			const dep = resolveKey(match[1]);
-			if (!isPng(dep) && !isWav(dep)) yield dep;
+			if (!isMedia(dep)) yield dep;
 		}
 	}
 }
@@ -336,6 +345,26 @@ export function validateSounds(sounds: ReadonlyMap<string, Buffer>, web?: Map<st
 		}
 	}
 }
+const objLimit = "OBJ sınırı aşıldı: 4 dosya, toplam 256 KiB ve 4.096 üçgen.";
+export function validateModels(models: ReadonlyMap<string, Buffer>, web?: Map<string, Buffer>) {
+	if (models.size > 4) fail(objLimit);
+	let bytes = 0,
+		triangles = 0;
+	for (const [key, data] of models) {
+		bytes += data.length;
+		if (bytes > 262144) fail(objLimit);
+		try {
+			if (!isObj(key)) throw Error();
+			const model = validateObj(data);
+			triangles += model.info.triangles;
+			if (triangles > 4096) fail(objLimit);
+			if (web) mountMesh(web, key, model);
+		} catch (error) {
+			if (error instanceof ProjectError) throw error;
+			fail("Desteklenmeyen OBJ. Malzemesiz, dokusuz tek bir model kullan: en çok 2.048 üçgen ve 128 KiB.");
+		}
+	}
+}
 export function mountWeb(
 	files: Map<string, Buffer>,
 	scene: string,
@@ -344,6 +373,7 @@ export function mountWeb(
 	entry: "lens" | "playtest",
 	images: ReadonlyMap<string, Buffer> = new Map(),
 	sounds: ReadonlyMap<string, Buffer> = new Map(),
+	models: ReadonlyMap<string, Buffer> = new Map(),
 ) {
 	// No editor plugins, native imports, credentials, URL settings or other project
 	// configuration in the preview. Only the display size, stretch and input map.
@@ -372,9 +402,10 @@ export function mountWeb(
 	files.set("project.godot", Buffer.from(preview));
 	files.set(".godot/global_script_class_cache.cfg", Buffer.from("list=Array[Dictionary]([])\n"));
 	for (const [key, data] of bridge) files.set(`__studio/${key}`, data);
-	const web = images.size || sounds.size ? new Map(files) : files;
+	const web = images.size || sounds.size || models.size ? new Map(files) : files;
 	textures(images, web);
 	validateSounds(sounds, web);
+	validateModels(models, web);
 	const body = pack(web);
 	if (body.length > 1_500_000) fail("Sıkıştırılmış önizleme 1,5 MB sınırını aşıyor.");
 	return body;
@@ -402,15 +433,15 @@ export async function projectPack(
 		if (sizeLeft < 0) fail("Önizleme boyutu aşıldı (3 MB).");
 	}
 	const allowed = new Set(p.files);
-	const mediaKeys = new Set([...p.images, ...p.sounds]);
+	const mediaKeys = new Set([...p.images, ...p.sounds, ...p.models]);
 	if (draft) {
 		if (p.entries >= 2048) fail("Bu sürüm küçük projeleri destekliyor (en çok 2048 giriş).");
-		if ((!isPng(draft.key) && !isWav(draft.key)) || mediaKeys.has(draft.key))
-			fail("Dosyalar değişti. Projeyi yeniden açın.");
+		if (!isMedia(draft.key) || mediaKeys.has(draft.key)) fail("Dosyalar değişti. Projeyi yeniden açın.");
 		mediaKeys.add(draft.key);
 	}
 	const images = new Map<string, Buffer>();
 	const sounds = new Map<string, Buffer>();
+	const models = new Map<string, Buffer>();
 	const files = new Map<string, Buffer>();
 	const requested = new Set([scene]);
 	let budget = MAX_BYTES;
@@ -418,15 +449,17 @@ export async function projectPack(
 	for (const path of requested) {
 		if (mediaKeys.has(path)) {
 			const wav = isWav(path);
+			const model = isObj(path);
+			if (model && models.size >= 4) fail(objLimit);
 			if (wav && sounds.size >= 8) fail(wavLimit);
-			if (!wav && images.size >= 16) fail("PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.");
-			if (p.files.length + images.size + sounds.size >= MAX_FILES)
+			if (!wav && !model && images.size >= 16) fail("PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.");
+			if (p.files.length + images.size + sounds.size + models.size >= MAX_FILES)
 				fail("Önizleme en çok 512 kaynak dosyasını destekler.");
 			const bytes = draft && path === draft.key ? draft.media : await binaryFile(p.info.folder, path, 131072);
 			sizeLeft -= bytes.length;
 			budget -= bytes.length;
 			if (sizeLeft < 0 || budget < 0) fail("Önizleme boyutu aşıldı (3 MB).");
-			(wav ? sounds : images).set(path, bytes);
+			(model ? models : wav ? sounds : images).set(path, bytes);
 			continue;
 		}
 		const data = draft && path === scene ? draft.source : await textFile(p.info.folder, path, budget);
@@ -463,12 +496,14 @@ export async function projectPack(
 		otherHeaders,
 	);
 	if (issue) fail(issue);
-	if (draft && !images.has(draft.key) && !sounds.has(draft.key)) fail("Dosyalar değişti. Projeyi yeniden açın.");
-	const body = mountWeb(files, scene, p.config, bridge, "lens", images, sounds);
+	if (draft && !images.has(draft.key) && !sounds.has(draft.key) && !models.has(draft.key))
+		fail("Dosyalar değişti. Projeyi yeniden açın.");
+	const body = mountWeb(files, scene, p.config, bridge, "lens", images, sounds, models);
 	// Include originals only in the local identity map for optimistic
 	// concurrency and inert resource metadata, not in the Web archive.
 	for (const [key, data] of images) files.set(key, data);
 	for (const [key, data] of sounds) files.set(key, data);
+	for (const [key, data] of models) files.set(key, data);
 	onPacked?.(p.info.folder, files);
 	return body;
 }

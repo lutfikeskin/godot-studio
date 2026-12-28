@@ -78,13 +78,18 @@ export function serveProjects(
 			}
 			return {
 				trial: self.derive([events], ([value]) => value),
-				testing: async ({ ticket, enable, allowPng, allowWav }, ctx) => {
+				testing: async ({ ticket, enable, allowPng, allowWav, allowObj }, ctx) => {
 					const v = lookup(ticket, ctx.principal);
 					if (!v?.scope) return false;
 					const { tests, grant } = v.scope;
 					// Every trial grant covers one fixed snapshot. A stale client cannot
-					// start or keep a trial that could read pixels or audio samples.
-					if (enable && ((v.s.images.size && allowPng !== true) || (v.s.sounds.size && allowWav !== true))) {
+					// start or keep a trial that could read pixels, samples or geometry.
+					if (
+						enable &&
+						((v.s.images.size && allowPng !== true) ||
+							(v.s.sounds.size && allowWav !== true) ||
+							(v.s.models.size && allowObj !== true))
+					) {
 						tests.cancel();
 						return false;
 					}
@@ -157,7 +162,7 @@ export function serveProjects(
 						// server's packaged, canonical path may reach disk or a bundle.
 						const s = await capture(root.folder, root.scene);
 						if (reservation !== ticket || s.rootId !== root.rootId) throw Error();
-						const launchBridge = s.images.size || s.sounds.size ? await lensFiles() : undefined;
+						const launchBridge = s.images.size || s.sounds.size || s.models.size ? await lensFiles() : undefined;
 						if (reservation !== ticket) throw Error();
 						stored = { s, launchBridge, signIn: p.signIn, ticket, at, until: Date.now() + 300000 };
 						timer = setTimeout(cancel, 300000);
@@ -165,7 +170,7 @@ export function serveProjects(
 					} catch {
 						if (reservation === ticket) clear();
 						return {
-							error: "Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
+							error: "Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV/OBJ, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
 						};
 					}
 				},

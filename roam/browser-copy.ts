@@ -1,5 +1,6 @@
 import type { Language } from "./language.ts";
-import { sound } from "./png-copy.ts";
+import type { ObjInfo } from "./obj.ts";
+import { model, sound } from "./png-copy.ts";
 import type { ResourceCard } from "./resource-cards.ts";
 
 const tr = {
@@ -31,8 +32,10 @@ const tr = {
 		shader: "Gölgelendirici",
 		image: "Görsel",
 		sound: "Ses",
+		model: "Statik model",
 	} satisfies Record<ResourceCard["kind"], string>,
 	audio: (rate: number, channels: number, frames: number) => sound("tr", rate, channels, frames),
+	model: (info: ObjInfo) => model("tr", info),
 	results: (count: number) => `${count} sonuç`,
 	previousPage: "Önceki sayfa",
 	nextPage: "Sonraki sayfa",
@@ -101,8 +104,10 @@ export const browserCopy = {
 			shader: "Shader",
 			image: "Image",
 			sound: "Sound",
+			model: "Static model",
 		},
 		audio: (rate: number, channels: number, frames: number) => sound("en", rate, channels, frames),
+		model: (info: ObjInfo) => model("en", info),
 		results: (count: number) => `${count} ${count === 1 ? "result" : "results"}`,
 		previousPage: "Previous page",
 		nextPage: "Next page",
@@ -139,3 +144,22 @@ export const browserCopy = {
 		textOnly: "Only text is added. No message is sent and no access is granted.",
 	},
 } satisfies Record<Language, BrowserCopy>;
+
+// Match dotted and dotless I in Turkish labels and ASCII Godot identifiers.
+function fold(text: string, language: Language) {
+	return text.normalize("NFC").toLocaleLowerCase(language).replaceAll("ı", "i").replaceAll("\u0307", "");
+}
+
+export function filterCards(cards: readonly ResourceCard[], kind: string, query: string, language: Language) {
+	const term = fold(query.trim(), language);
+	return cards.filter((card) => {
+		if (kind && kind !== card.kind) return false;
+		if (!term) return true;
+		// Both labels stay searchable so switching languages keeps the current page and selection.
+		const prefix = `${card.key} ${card.root ?? ""} `;
+		return (
+			fold(prefix + browserCopy.tr.kinds[card.kind], language).includes(term) ||
+			fold(prefix + browserCopy.en.kinds[card.kind], language).includes(term)
+		);
+	});
+}

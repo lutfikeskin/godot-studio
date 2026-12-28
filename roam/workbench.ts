@@ -6,16 +6,18 @@ import type { Manifest, ProjectQuery, ReviewPreview, StageFile, SubmitProject } 
 import {
 	binaryFile,
 	dependencies,
+	isObj,
 	isPng,
 	isWav,
 	mountWeb,
 	previewSize,
 	readProject,
 	textFile,
+	validateModels,
 	validateSounds,
 	validateTextures,
 } from "./library.ts";
-import { changedPngUid, changedWavUid, checkResources, importedUids } from "./resource-ids.ts";
+import { changedObjUid, changedPngUid, changedWavUid, checkResources, importedUids } from "./resource-ids.ts";
 import { buildScene, sceneGuide } from "./scene-build.ts";
 import { hash } from "./transaction.ts";
 
@@ -42,11 +44,19 @@ type Snapshot = ProjectRoot & {
 	files: Map<string, File>;
 	images: Map<string, Buffer>;
 	sounds: Map<string, Buffer>;
+	models: Map<string, Buffer>;
 	settings: Buffer;
 	config: Map<string, string[]>;
 	viewport: { width: number; height: number };
 };
 export type Bundle = ProjectRoot & { stamp: string; scene: string; changes: Change[]; view: ReviewPreview };
+
+function mediaGroup<T>(key: string, images: T, sounds: T, models: T) {
+	if (isPng(key)) return images;
+	if (isWav(key)) return sounds;
+	if (isObj(key)) return models;
+	throw Error();
+}
 
 // The server is the only authority for existing paths. Config is included in
 // the conflict stamp and owner download, never in tool results or draft edits.
@@ -56,9 +66,10 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 	const { info, config, settings, mainUid, files: keys } = project;
 	if (info.folder !== folder || !info.scenes.includes(scene)) throw Error();
 	const files = new Map<string, File>();
-	const allowed = new Set([...project.images, ...project.sounds]);
+	const allowed = new Set([...project.images, ...project.sounds, ...project.models]);
 	const pngs = new Set<string>(),
-		wavs = new Set<string>();
+		wavs = new Set<string>(),
+		objs = new Set<string>();
 	let remaining = totalLimit;
 	for (const key of keys.sort()) {
 		if (!clean(key)) throw Error();
@@ -72,8 +83,9 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 		if (allowed.size) {
 			for (const dep of dependencies(key, text)) {
 				if (!allowed.has(dep)) continue;
-				(isWav(dep) ? wavs : pngs).add(dep);
-				if (pngs.size > 16 || wavs.size > 8 || keys.length + pngs.size + wavs.size > resourceLimit) throw Error();
+				mediaGroup(dep, pngs, wavs, objs).add(dep);
+				if (pngs.size > 16 || wavs.size > 8 || objs.size > 4) throw Error();
+				if (keys.length + pngs.size + wavs.size + objs.size > resourceLimit) throw Error();
 			}
 		}
 	}
@@ -93,13 +105,15 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 	validateTextures(images);
 	const sounds = await readMedia(wavs);
 	validateSounds(sounds);
+	const models = await readMedia(objs);
+	validateModels(models);
 	if ((await directoryId(folder)) !== rootId) throw Error();
 	const stamp = hash(
 		JSON.stringify([
 			rootId,
 			hash(settings),
 			...[...files].map(([key, f]) => [key, f.digest]),
-			...[...images, ...sounds].map(([key, bytes]) => [key, hash(bytes)]),
+			...[...images, ...sounds, ...models].map(([key, bytes]) => [key, hash(bytes)]),
 		]),
 	);
 	return {
@@ -114,17 +128,18 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 		files,
 		images,
 		sounds,
+		models,
 		stamp,
 	};
 }
 function hasMedia(s: Snapshot, key: string) {
-	return s.images.has(key) || s.sounds.has(key);
+	return s.images.has(key) || s.sounds.has(key) || s.models.has(key);
 }
 function fits(s: Snapshot, data: ReadonlyMap<string, string>) {
-	if (data.size + s.images.size + s.sounds.size > resourceLimit) return false;
+	if (data.size + s.images.size + s.sounds.size + s.models.size > resourceLimit) return false;
 	let bytes = 0;
 	for (const text of data.values()) bytes += Buffer.byteLength(text);
-	for (const media of [s.images, s.sounds]) for (const file of media.values()) bytes += file.length;
+	for (const media of [s.images, s.sounds, s.models]) for (const file of media.values()) bytes += file.length;
 	return bytes <= totalLimit;
 }
 function mountDraft(
@@ -138,11 +153,12 @@ function mountDraft(
 	const needed = new Set([scene]),
 		pack = new Map<string, Buffer>(),
 		images = new Map<string, Buffer>(),
-		sounds = new Map<string, Buffer>();
+		sounds = new Map<string, Buffer>(),
+		models = new Map<string, Buffer>();
 	for (const key of needed) {
-		const media = s.images.get(key) ?? s.sounds.get(key);
+		const media = s.images.get(key) ?? s.sounds.get(key) ?? s.models.get(key);
 		if (media) {
-			(isWav(key) ? sounds : images).set(key, media);
+			mediaGroup(key, images, sounds, models).set(key, media);
 			continue;
 		}
 		const body = data.get(key);
@@ -150,7 +166,7 @@ function mountDraft(
 		pack.set(key, Buffer.from(body));
 		for (const dep of dependencies(key, body)) needed.add(dep);
 	}
-	const zip = mountWeb(pack, scene, s.config, bridge, entry, images, sounds);
+	const zip = mountWeb(pack, scene, s.config, bridge, entry, images, sounds, models);
 	onMix?.(sounds.size > 0);
 	return zip;
 }
@@ -164,14 +180,15 @@ export function checkMediaCapacity(
 	data: Buffer,
 	bridge: ReadonlyMap<string, Buffer>,
 ) {
-	if (source.length > fileLimit || (!isPng(key) && !isWav(key))) throw Error();
-	const draft = { ...s, images: new Map(s.images), sounds: new Map(s.sounds) };
-	(isWav(key) ? draft.sounds : draft.images).set(key, data);
+	if (source.length > fileLimit || data.length > fileLimit) throw Error();
+	const draft = { ...s, images: new Map(s.images), sounds: new Map(s.sounds), models: new Map(s.models) };
+	mediaGroup(key, draft.images, draft.sounds, draft.models).set(key, data);
 	const files = new Map([...s.files].map(([name, f]) => [name, f.text]));
 	files.set(s.scene, source.toString("utf8"));
 	if (!fits(draft, files)) throw Error();
 	validateTextures(draft.images);
 	validateSounds(draft.sounds);
+	validateModels(draft.models);
 	if (s.main !== s.scene) mountDraft(draft, files, s.main, bridge, "lens");
 }
 export function inventory(s: Snapshot, ticket: string): Manifest {
@@ -182,6 +199,7 @@ export function inventory(s: Snapshot, ticket: string): Manifest {
 		scene: s.scene,
 		...(s.images.size ? { pngs: [...s.images.keys()] } : {}),
 		...(s.sounds.size ? { wavs: [...s.sounds.keys()] } : {}),
+		...(s.models.size ? { objs: [...s.models.keys()] } : {}),
 		rows: [...s.files].map(([key, f]) => ({
 			key,
 			editable: !!f.version,
@@ -198,7 +216,7 @@ export function archive(s: Snapshot) {
 		for (const dep of dependencies(key, f.text)) if (!s.files.has(dep) && !hasMedia(s, dep)) throw Error();
 		entries.set(key, Buffer.from(f.text));
 	}
-	for (const [key, bytes] of [...s.images, ...s.sounds]) entries.set(key, bytes);
+	for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) entries.set(key, bytes);
 	return pack(entries).toString("base64");
 }
 export async function saveBundle(bundle: Bundle, valid: () => boolean, version?: string) {
@@ -213,7 +231,7 @@ export async function saveBundle(bundle: Bundle, valid: () => boolean, version?:
 }
 
 const rules =
-	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. You can reuse resolved PNG and WAV paths from saved sources, not read, edit or add PNG or WAV files. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
+	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. You can reuse resolved PNG, WAV and OBJ paths from saved sources, not read, edit or add these files. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
 export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer> = new Map()) {
 	const draft = new Map<string, Change>();
 	const savedImports = importedUids(s.files);
@@ -367,10 +385,13 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 					return { error: "Unverified PNG UID. Remove the texture UID when changing PNG paths." };
 				if (changedWavUid(key, f?.text ?? "", after, savedImports))
 					return { error: "Unverified WAV UID. Remove the stream UID when changing WAV paths." };
+				if (changedObjUid(key, f?.text ?? "", after, savedImports))
+					return { error: "Unverified OBJ UID. Remove the mesh UID when changing OBJ paths." };
 			}
 			for (const dep of dependencies(key, after)) {
 				if (isPng(dep) && !s.images.has(dep)) return { error: "PNG dependency outside this project snapshot." };
 				if (isWav(dep) && !s.sounds.has(dep)) return { error: "WAV dependency outside this project snapshot." };
+				if (isObj(dep) && !s.models.has(dep)) return { error: "OBJ dependency outside this project snapshot." };
 			}
 			const change = { key, before: f?.text ?? null, after, version: f?.version ?? "" };
 			const proposed = [...draft.values()].filter((c) => c.key !== key);
@@ -427,7 +448,7 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 		if ([...scenes.keys()].some(cyclic)) return { error: "Circular scene dependency." };
 		// The compressed limit applies to each launch, not to the entire
 		// snapshot. Regenerated media and the Inspect bridge both count.
-		if (s.images.size || s.sounds.size) {
+		if (s.images.size || s.sounds.size || s.models.size) {
 			for (const key of new Set([s.main, s.scene])) {
 				try {
 					mountDraft(s, data, key, launchBridge, "lens");

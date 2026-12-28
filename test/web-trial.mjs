@@ -26,13 +26,14 @@ export async function openTrial(page, zip) {
 	await page.goto(`${origin}/`);
 }
 
-export async function play(plan) {
+export async function play({ includePixels = false, ...plan }) {
 	const [wasm, zip] = await Promise.all(
 		["/stage.wasm", "/game.zip"].map(async (url) => (await fetch(url)).arrayBuffer()),
 	);
 	const frame = document.createElement("iframe");
 	frame.setAttribute("sandbox", "allow-scripts");
-	frame.style.cssText = "width:640px;height:360px;border:0;transform:scale(0.4);transform-origin:0 0;pointer-events:none";
+	frame.style.cssText =
+		"width:640px;height:360px;border:0;transform:scale(0.4);transform-origin:0 0;pointer-events:none";
 	frame.src = "/sandbox";
 	const run = crypto.randomUUID();
 	const observations = [];
@@ -62,15 +63,20 @@ export async function play(plan) {
 				else if (type === "step") {
 					observations.push({ index, elapsed, ...(Object.hasOwn(data, "actual") ? { actual } : {}) });
 				} else if (type === "capture") {
-					if (index !== observations.length || width !== 640 || height !== 360 || rgb?.length !== width * height * 4)
+					if (
+						index !== observations.length ||
+						width !== 640 ||
+						height !== 360 ||
+						rgb?.length !== width * height * 4
+					)
 						return finish(`Unexpected capture at step ${index}: ${width}x${height}`);
 					// RGB8 uses exactly four base64 characters per pixel. Sample (64,64) inside the reference patch.
 					const offset = 4 * (64 * width + 64);
-					captures.push({ index, sample: rgb.slice(offset, offset + 4) });
+					captures.push({ index, sample: rgb.slice(offset, offset + 4), ...(includePixels ? { rgb } : {}) });
 				} else if (type === "done") finish();
 				else finish(`Unexpected packet: ${type}`);
 			};
-			port.postMessage({ op: "load", trial: true, mix:plan.mix===true, wasm, zip, token: run }, [wasm, zip]);
+			port.postMessage({ op: "load", trial: true, mix: plan.mix === true, wasm, zip, token: run }, [wasm, zip]);
 		}
 		window.addEventListener("message", connect);
 		document.body.appendChild(frame);

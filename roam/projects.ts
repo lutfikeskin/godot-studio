@@ -1,4 +1,18 @@
-import { arr, bool, int, lit, method, obj, opt, Server, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	int,
+	lit,
+	method,
+	num,
+	obj,
+	opt,
+	Server,
+	type Static,
+	str,
+	tuple,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { studioPlugin } from "./plugin.ts";
 
 const meta = obj({ name: str(), folder: str(), scenes: arr(str()), main: str() });
@@ -6,11 +20,18 @@ export type ProjectInfo = Static<typeof meta>;
 const answer = obj({ project: opt(meta), error: opt(str()) });
 const path = str({ min: 1, max: 1024 });
 // Owner-only metadata from the selected preview, never from a project-supplied packet.
+const extent = num({ min: 0, max: 200000 });
+const geometry = obj({
+	vertices: int({ min: 3, max: 4096 }),
+	triangles: int({ min: 1, max: 2048 }),
+	size: tuple([extent, extent, extent]),
+});
 const resource = obj({
 	key: path,
 	bytes: int({ min: 0, max: 3 * 1024 * 1024 }),
 	sha256: str({ min: 64, max: 64 }),
-	kind: union([lit("scene"), lit("script"), lit("resource"), lit("shader"), lit("image"), lit("sound")]),
+	kind: union([lit("scene"), lit("script"), lit("resource"), lit("shader"), lit("image"), lit("sound"), lit("model")]),
+	model: opt(geometry),
 	root: opt(str({ max: 48 })),
 	nodes: opt(int({ min: 0 })),
 	width: opt(int({ min: 1, max: 512 })),
@@ -36,7 +57,14 @@ const importResult = obj({
 			ticket,
 			key: path,
 			scene: path,
-			kind: union([lit("Sprite2D"), lit("Sprite3D"), lit("AudioStreamPlayer2D"), lit("AudioStreamPlayer3D")]),
+			kind: union([
+				lit("Sprite2D"),
+				lit("Sprite3D"),
+				lit("AudioStreamPlayer2D"),
+				lit("AudioStreamPlayer3D"),
+				lit("MeshInstance3D"),
+			]),
+			model: opt(geometry),
 			width: opt(int()),
 			height: opt(int()),
 			wave: opt(obj({ sampleRate: int(), channels: int(), frames: int(), offset: int() })),
@@ -49,7 +77,7 @@ const importResult = obj({
 	),
 });
 export const Library = studioPlugin.remote("library", {
-	version: 4,
+	version: 5,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),

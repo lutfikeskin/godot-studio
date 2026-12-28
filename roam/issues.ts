@@ -20,7 +20,15 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 		// Library: scan, create and package.
 		["Ses için Sample değil Stream oynatmayı seçin.", "Choose Stream rather than Sample playback for game audio."],
 		["Sessiz ses çıkışı kullanılamıyor.", "The muted game audio backend is unavailable."],
-		["PNG ve WAV dosyaları en çok 128 KiB olabilir.", "PNG and WAV files must not exceed 128 KiB each."],
+		["PNG, WAV ve OBJ dosyaları en çok 128 KiB olabilir.", "PNG, WAV and OBJ files must not exceed 128 KiB each."],
+		[
+			"OBJ sınırı aşıldı: 4 dosya, toplam 256 KiB ve 4.096 üçgen.",
+			"OBJ limit exceeded: 4 files, 256 KiB and 4,096 triangles in total.",
+		],
+		[
+			"Desteklenmeyen OBJ. Malzemesiz, dokusuz tek bir model kullan: en çok 2.048 üçgen ve 128 KiB.",
+			"Unsupported OBJ. Use one mesh without materials or textures, up to 2,048 triangles and 128 KiB.",
+		],
 		["WAV sınırı aşıldı: 8 dosya, toplam 512 KiB.", "WAV limit exceeded: 8 files, 512 KiB in total."],
 		[
 			"Desteklenmeyen WAV. 8–48 kHz, 16 bit PCM, mono veya stereo, en çok 5 saniye ve 128 KiB kullan.",
@@ -120,8 +128,8 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 		["Önizleme şu anda kullanılamıyor.", "The preview is currently unavailable."],
 		["Açılış izni bulunamadı. Sahneyi yeniden aç.", "Launch permission not found. Reopen the scene."],
 		[
-			"Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
-			"Could not read the project. Use valid UTF-8 text or supported PNG/WAV files without links, up to 128 KiB per file and 3 MiB in total.",
+			"Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV/OBJ, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
+			"Could not read the project. Use valid UTF-8 text or supported PNG/WAV/OBJ files without links, up to 128 KiB per file and 3 MiB in total.",
 		],
 		["Önizleme süresi doldu.", "The preview expired."],
 		["Paketlenemeyen bağımlılık var. Kaynakları kontrol et.", "Could not package a dependency. Check the resources."],
@@ -190,7 +198,7 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 // Only match the bounded templates emitted by library.ts and resource-ids.ts.
 // Treat every captured path as opaque text, even if it contains another message.
 const resource = /^(?![./])[^<>:"|?*\\]+\.(?:tscn|tres)$/i;
-const packed = /^(?![./])[^<>:"|?*\\]+\.(?:tscn|tres|gd|gdshader(?:inc)?)$/i;
+const packed = /^(?![./])[^<>:"|?*\\]+\.(?:tscn|tres|gd|gdshader(?:inc)?|png|wav|obj)$/i;
 function uidIssue(value: string) {
 	const duplicate = /^Duplicate resource UID: (.{1,230}) \/ (.{1,230})\.$/.exec(value);
 	if (duplicate && resource.test(duplicate[1]) && resource.test(duplicate[2]))

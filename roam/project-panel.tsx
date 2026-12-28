@@ -76,10 +76,12 @@ export function ProjectPanel({
 	const [consent, agree] = useState(false);
 	const [pngConsent, agreePng] = useState(false);
 	const [wavConsent, agreeWav] = useState(false);
+	const [objConsent, agreeObj] = useState(false);
 	const hasPng = !!manifest?.pngs?.length;
 	const hasWav = !!manifest?.wavs?.length;
-	const hasMedia = hasPng || hasWav;
-	const needsConsent = (hasPng && !pngConsent) || (hasWav && !wavConsent);
+	const hasObj = !!manifest?.objs?.length;
+	const hasMedia = hasPng || hasWav || hasObj;
+	const needsConsent = (hasPng && !pngConsent) || (hasWav && !wavConsent) || (hasObj && !objConsent);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const sharing = active && status?.project === active.grant;
 	// Pi caches idle held references. Close this specific ticket explicitly
@@ -124,6 +126,7 @@ export function ProjectPanel({
 		say(undefined);
 		agreePng(false);
 		agreeWav(false);
+		agreeObj(false);
 		if (!held || sharing) return;
 		agree(false);
 		set(undefined);
@@ -186,9 +189,11 @@ export function ProjectPanel({
 			enable,
 			...(enable && hasPng ? { allowPng: pngConsent } : {}),
 			...(enable && hasWav ? { allowWav: wavConsent } : {}),
+			...(enable && hasObj ? { allowObj: objConsent } : {}),
 		};
 		agreePng(false);
 		agreeWav(false);
+		agreeObj(false);
 		void runTask("testing", async () => {
 			const reply = await action.overlap((c) => held.plain.testing(input, c));
 			if (reply.kind !== "done" || !reply.value) throw Error();
@@ -373,6 +378,12 @@ export function ProjectPanel({
 								{pathList(manifest.wavs)}
 							</details>
 						)}
+						{manifest.objs && (
+							<details data-testid="project-objs">
+								<summary>{t.objs(manifest.objs.length)}</summary>
+								{pathList(manifest.objs)}
+							</details>
+						)}
 						<div className={s.sourceGrid}>
 							<div className={s.inventory}>
 								{manifest.rows.map((row) => (
@@ -425,6 +436,12 @@ export function ProjectPanel({
 										<div data-testid="wav-test-consent">
 											<p data-selectable="">{t.wavTests}</p>
 											{testCheckbox(t.wavTestConsent, wavConsent, agreeWav)}
+										</div>
+									)}
+									{hasObj && (
+										<div data-testid="obj-test-consent">
+											<p data-selectable="">{t.objTests}</p>
+											{testCheckbox(t.objTestConsent, objConsent, agreeObj)}
 										</div>
 									)}
 									{tests.enabled ? (
@@ -498,6 +515,7 @@ export function ProjectPanel({
 									<p data-selectable="">{t.zipContents}</p>
 									{hasPng && <p data-selectable="">{t.pngZip}</p>}
 									{hasWav && <p data-selectable="">{t.wavZip}</p>}
+									{hasObj && <p data-selectable="">{t.objZip}</p>}
 									<Button hierarchy="secondary" onClick={zip} disabled={busy} pending={pending === "zip"}>
 										{t.download}
 									</Button>
