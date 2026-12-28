@@ -136,8 +136,12 @@ function field(config: string, name: string) {
 		return "";
 	}
 }
-export async function readProject(input: string, staging?: ReadonlySet<string>) {
+export async function readProject(input: string, staging?: ReadonlySet<string>, expectedRoot?: string) {
 	const folder = await folderAt(input);
+	const root = await lstat(folder, { bigint: true });
+	if (!root.isDirectory() || root.ino === 0n) fail("Bağlantılı klasör açılamaz.");
+	const rootId = `${root.dev}:${root.ino}`;
+	if (expectedRoot !== undefined && rootId !== expectedRoot) fail("Dosyalar değişti. Projeyi yeniden açın.");
 	if (!(await exists(join(folder, "project.godot")))) fail("Bu klasörde project.godot bulunamadı.");
 	const settings = await textFile(folder, "project.godot", 131072);
 	const config = sections(settings.toString("utf8"));
@@ -208,6 +212,7 @@ export async function readProject(input: string, staging?: ReadonlySet<string>) 
 			main: scenes.includes(preferred) ? preferred : scenes[0],
 		},
 		config,
+		rootId,
 		settings,
 		mainUid,
 		entries: count,
@@ -414,12 +419,17 @@ export async function projectPack(
 	folder: string,
 	scene: string,
 	bridge: ReadonlyMap<string, Buffer>,
-	onPacked?: (canonical: string, files: ReadonlyMap<string, Buffer>) => void,
+	onPacked?: (
+		canonical: string,
+		files: ReadonlyMap<string, Buffer>,
+		project: Awaited<ReturnType<typeof readProject>>,
+	) => void,
 	// Owner-only preflight. The reviewed bytes are already in memory; a
 	// placement reuses an existing dependency without consuming a new entry.
 	draft?: { source: Buffer; key: string; media: Buffer; existing?: boolean },
+	expectedRoot?: string,
 ) {
-	const p = await readProject(folder);
+	const p = await readProject(folder, undefined, expectedRoot);
 	if (!p.info.scenes.includes(scene)) fail("Sahne bu projeye ait değil. Listeyi yenileyin.");
 	// Keep the project's hard file/size/link limits. Don't give the preview
 	// unrelated scripts, or make an unrelated missing import block this scene.
@@ -506,6 +516,6 @@ export async function projectPack(
 	for (const [key, data] of images) files.set(key, data);
 	for (const [key, data] of sounds) files.set(key, data);
 	for (const [key, data] of models) files.set(key, data);
-	onPacked?.(p.info.folder, files);
+	onPacked?.(p.info.folder, files, p);
 	return body;
 }

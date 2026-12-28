@@ -38,6 +38,27 @@ A version is a named copy of a supported project's **saved source files** on you
 
 **Storage and permissions.** Versions use private Pi server tables keyed by your Pi account, not browser storage, a chat session, or files added to your game. People who administer the server and its backups may have access to its storage. Version history is not exposed by Studio's agent tools. Review tickets are temporary and bound to a single sign-in. They cannot be recovered after a server restart. Signing out or losing owner access doesn’t erase saved versions. Permanent Pi account removal clears that person’s stored copies when Studio is active. As with other plugins, removals while the plugin is off aren't replayed later.
 
+## Open in Godot
+
+Use **Open in Godot or reload from disk** (Godot’ta aç veya diskten yeniden yükle) in Inspect. This is an owner action, not an agent permission.
+
+1. **Save in the editor you are leaving.** Studio’s temporary edits and in-memory proposals are not changes to the project. If you need a checkpoint, save a version of the current disk sources first.
+2. **Use one native editor.** If Godot is already open, switch to it. Otherwise import the displayed `project.godot` into Godot 4.7.2 on the Pi host, or choose **Open in Godot** and confirm if provisioned. A submitted request does not prove a window opened. Studio tracks only processes it started since the current plugin service began. It cannot find all external editors or bring a window to the front.
+3. **Save in Godot.** Check again in Studio, or enable checks when you return to this window. This opt-in lasts only for the current Inspect preview. There is no background polling. A notification does not change the scene, grant access, or run new code.
+4. **Review the differences.** The comparison covers the active scene, its static dependencies (including original referenced media), the saved settings and the scene list. Added and removed files are relative to this preview’s dependencies, not the entire disk. Studio does not track unrelated scripts, caches or unsaved work. If the active scene moved or no longer loads, use Projects to rescan and select a supported scene.
+5. **Reload from disk** only if you trust the saved changes. Confirming replaces the preview, including temporary edits and Undo history, and runs project code. If the source check fails, Studio keeps the running preview. A new game may still fail to run after a successful check. The separate **Restart preview** control still opens the current saved scene directly, without this comparison. Use it only when ready to discard temporary edits and run the latest project. A disk review expires after three minutes and is used once, for either action. If the preview identity has expired, reopen the project.
+
+**Studio → Godot:** Both editors use the same folder. After Studio applies a reviewed file change, switch to Godot and check its external-change prompt or reopen the saved scene. Resolve conflicts there. Save or set aside any native edits before applying changes in Studio. Studio does not control Godot’s own auto-reload settings.
+
+### Optional native launch configuration
+
+Launch is **off by default**. A Pi administrator may provision the Pi server process with both environment variables below and restart it:
+
+- `GODOT_STUDIO_EDITOR`: the canonical absolute path of a trusted Godot 4.7.2 desktop **binary** (on Windows, the GUI `.exe`; on macOS, the binary inside the app bundle). Use a dedicated, protected installation outside any project tree. No shell wrapper, shortcut, symlink or PATH lookup.
+- `GODOT_STUDIO_EDITOR_SHA256`: 64 hex digits for that **extracted executable**, not the distribution ZIP. Verify the official release independently before computing the local pin. Update both after an intentional replacement. Provisioning is not verification: the full digest is checked before each launch.
+
+This enables **Pi owners** to request native execution on the server’s desktop. Leave it off on shared or unattended hosts. Recovery mode disables common trouble sources such as tool scripts, but is **not a sandbox**. Open only folders you trust in full. The editor can import additional files, write caches and other files, and run code outside the Web preview. No bridge is added to the project. Paths with ambiguous or special components such as `%20` are not eligible for native launch.
+
 ## Asset Browser · Varlıklar
 
 Open a local project and choose **Assets** (Varlıklar) below the Inspect viewport. This first version shows resources already included in the **current scene’s launch package**. It does not scan the whole disk. Choosing a different launch scene or reopening the preview refreshes the snapshot. An in-game transition does not change the launch package. The **Launch scene** (Açılış sahnesi) badge always marks the original entry point. Play hides the drawer.

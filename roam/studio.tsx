@@ -25,6 +25,8 @@ import { hierarchy } from "./hierarchy.ts";
 import { localizeIssue } from "./issues.ts";
 import type { Language } from "./language.ts";
 import { useLanguage } from "./locale.tsx";
+import type { DiskIssue, NativeActions } from "./native.ts";
+import { NativePanel } from "./native-panel.tsx";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
 import type { PngActions, PngTarget } from "./png-api.ts";
@@ -51,6 +53,7 @@ import { type Feedback, studioCopy } from "./studio-copy.ts";
 import { type ChangeRow, changeReference } from "./visual.ts";
 import { VisualTray } from "./visual-changes.tsx";
 export type Preview = {
+	accept?: () => void;
 	url: string;
 	wasm: string;
 	token: string;
@@ -62,6 +65,9 @@ export type Preview = {
 export type Game = {
 	destination: string;
 	png?: PngActions;
+	native?: NativeActions & {
+		replacement: (ticket: string) => Promise<{ issue?: DiskIssue; frame?: Preview; accept?: () => void }>;
+	};
 	versions?: (locked: boolean) => ReactNode;
 	createBound?: () => Promise<string | undefined>;
 	folder: string;
@@ -479,10 +485,18 @@ export function Studio({
 	const cameraHome = useRef<HTMLButtonElement>(null);
 	const undoButton = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
-	const request = useEffectEvent(
-		async (): Promise<Preview | string> =>
-			game ? game.open() : typeof frameUrl === "string" ? frameUrl : frameUrl(),
-	);
+	const replacement = useRef<{ folder: string; scene: string; cycle: number; frame: Preview } | undefined>(undefined);
+	const request = useEffectEvent(async (): Promise<Preview | string> => {
+		const reviewed = replacement.current;
+		if (reviewed) {
+			replacement.current = undefined;
+			// A confirmed reload must never fall back to an unreviewed read.
+			if (reviewed.cycle === cycle && game?.folder === reviewed.folder && game.scene === reviewed.scene)
+				return reviewed.frame;
+			throw Error("Sahne yüklenemedi.");
+		}
+		return game ? game.open() : typeof frameUrl === "string" ? frameUrl : frameUrl();
+	});
 	const [source, setSource] = useState<{
 		cycle: number;
 		scene?: string;
@@ -670,6 +684,7 @@ export function Studio({
 			if (!response.ok) throw Error("Godot motoru yüklenemedi.");
 			wasm = await response.arrayBuffer();
 			if (!current) return;
+			result.accept?.();
 			token = result.token;
 			mix = result.mix === true;
 			zip = Uint8Array.from(atob(result.zip), (c) => c.charCodeAt(0));
@@ -747,6 +762,29 @@ export function Studio({
 		placement.drop,
 		placement.eligible,
 	);
+	const nativeLocked = playing || moving || binding || !!checking || drag.dragging;
+	// Leaving and returning to Inspect can keep the same runtime ID.
+	// Authorize this interval only, not a future panel for that run.
+	const guardReload = useRef<{ run: string } | undefined>(undefined);
+	useLayoutEffect(() => {
+		guardReload.current = nativeLocked || !importRun ? undefined : { run: importRun };
+		return () => {
+			guardReload.current = undefined;
+		};
+	}, [importRun, nativeLocked]);
+	async function reviewedReload(ticket: string): Promise<DiskIssue | undefined> {
+		const guard = guardReload.current;
+		if (!game?.native || !guard || guard.run !== importRun) return "expired";
+		// Keep the live game until the replacement itself has been checked,
+		// not just until the owner clicks the confirmation button.
+		const { issue, frame, accept } = await game.native.replacement(ticket);
+		if (issue || !frame || !accept) return issue ?? "failed";
+		if (guardReload.current !== guard) return "expired";
+		guardReload.current = undefined;
+		replacement.current = { folder: game.folder, scene: game.scene, cycle: cycle + 1, frame };
+		accept();
+		reload(cycle + 1);
+	}
 	function quoteChanges(rows: ChangeRow[]) {
 		if (
 			!scene ||
@@ -817,7 +855,7 @@ export function Studio({
 	}, [covered, overlay]);
 	return (
 		<section className={s.studio} lang={lang} dir="ltr" data-lifting={drag.dragging} aria-labelledby={titleId}>
-			<header className={s.top}>
+			<header className={s.top} data-project={!!game}>
 				{onBack && (
 					<IconButton type="button" title={t.projects} aria-label={t.projects} onClick={onBack}>
 						<FolderOpenIcon />
@@ -846,7 +884,18 @@ export function Studio({
 				<span className={s.slash}>/</span>
 				<span className={s.projectName}>{game?.title ?? "Relay Point"}</span>
 				{!game && <small className={s.tag}>DEMO</small>}
-				{game?.versions?.(playing || moving || binding || !!checking || drag.dragging)}
+				{game?.versions?.(nativeLocked)}
+				{game?.native && importRun && (
+					<NativePanel
+						key={importRun}
+						api={game.native}
+						folder={game.folder}
+						scene={game.scene}
+						run={importRun}
+						locked={nativeLocked}
+						reload={reviewedReload}
+					/>
+				)}
 				<SegmentedControl.Root
 					density="compact"
 					className={s.modes}

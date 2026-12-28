@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { directoryId } from "./bundle-commit.ts";
 import type { readFrame } from "./context.ts";
 import { packedScript } from "./library.ts";
+import type { DiskIndex } from "./native-index.ts";
 import { type Proof, projectStamp, writeProof } from "./transaction.ts";
 
 type Frame = NonNullable<ReturnType<typeof readFrame>>;
@@ -11,6 +12,7 @@ type Launch = {
 	rootId: Promise<string | undefined>;
 	until: number;
 	stamp: string;
+	disk?: DiskIndex;
 	scene: string;
 	scenes: Set<string>;
 	scripts: Map<string, { key: string; hash: string }>;
@@ -30,7 +32,13 @@ export function sourceCatalog() {
 	function prune() {
 		for (const [key, item] of launches) if (item.until <= Date.now()) launches.delete(key);
 	}
-	function record(token: string, signIn: string, folder: string, files: ReadonlyMap<string, Buffer>) {
+	function record(
+		token: string,
+		signIn: string,
+		folder: string,
+		files: ReadonlyMap<string, Buffer>,
+		disk?: DiskIndex,
+	) {
 		prune();
 		const scenes = new Set<string>();
 		const scripts: Launch["scripts"] = new Map();
@@ -43,7 +51,8 @@ export function sourceCatalog() {
 		launches.set(token, {
 			signIn,
 			folder,
-			rootId: directoryId(folder).catch(() => undefined),
+			disk,
+			rootId: disk ? Promise.resolve(disk.rootId) : directoryId(folder).catch(() => undefined),
 			scenes,
 			scripts,
 			stamp: projectStamp(files),
@@ -124,5 +133,11 @@ export function sourceCatalog() {
 				live: found.live,
 			};
 	}
-	return { record, preview, proof, entry };
+	// Not part of the agent frame, project grant or source proof.
+	async function disk(signIn: string, folder: string, run: string) {
+		const found = await lookup(signIn, folder, run);
+		if (found?.launch.folder === folder && found.launch.disk)
+			return { folder, scene: found.launch.scene, index: found.launch.disk, live: found.live };
+	}
+	return { record, preview, proof, entry, disk };
 }

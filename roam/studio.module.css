@@ -584,6 +584,12 @@
 		gap: var(--xs);
 	}
 }
+@container (max-width: 425px) {
+    .top[data-project="true"] {
+        gap: 0;
+        padding-inline: var(--xs);
+    }
+}
 @container (max-width: 380px) {
 	.modes svg {
 		display: none;
