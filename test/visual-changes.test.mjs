@@ -31,12 +31,19 @@ test("bounded local changes require consistent before/after shapes and live Insp
     for(const bad of [{mode:"play"},{changeRequest:-1},{changeRequest:1.1}]){
         assert.equal(decode({...packet,...bad},"test"),undefined);
     }
-    const feed=sceneFeed("test");
     const row=["1","/root/Main","Node","","other",0,0];
     const outline={kind:"state",seq:1,rev:1,rows:[row],total:1,prune:[],reset:true,indexed:false};
-    assert.deepEqual(feed({...packet,outline}).state.changes,projection);
-    const injected={...packet,request:1,outline:{...outline,kind:"quote",seq:2,reset:false,rows:[]}};
-    assert(!feed(injected)?.quote);
+    const item={id:"1",path:"/root/Main",type:"Node",name:"Main",layer:"other",parent:"",source:"",script:"",controller:"",links:[],owner:"",origin:"",relative:""};
+    const state={...packet,outline,selected:"1",items:[item]};
+    const request={...state,request:1,childCount:0,changes:undefined,outline:{...outline,kind:"quote",seq:2,reset:false,rows:[]}};
+    function feedQuote(extra){
+        const feed=sceneFeed("test");
+        assert.deepEqual(feed(state).state.changes,projection);
+        return feed({...request,...extra});
+    }
+    assert(feedQuote({}).quote,"control: a valid quote must be accepted");
+    assert.deepEqual(feedQuote({changes:projection}),{sync:run});
+    assert.deepEqual(feedQuote({changeRequest:2}),{sync:run});
 });
 
 test("a stale, missing, replaced or partly changed selection cannot become a quote",()=>{

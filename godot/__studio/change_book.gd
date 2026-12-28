@@ -64,6 +64,13 @@ func record_edit(node: Node, entry: Dictionary, forward: bool) -> void:
         # the first. Reserve the known slots even if undone, for redo.
         _overflow = true
         return
+    if record.is_empty() and not forward and entry.has("cleared_change"):
+        # A later parent-space edit can zero the local delta. Undo must
+        # recover the original basis, not start a new diff in that later space.
+        record = entry.cleared_change.duplicate(true)
+        record.values.stamp = _next()
+        records.append(record)
+        return
     if group=="position":
         receipt = {"before":{"world":entry.before,"local":entry.local_before},
             "after":{"world":entry.after,"local":entry.local_after}}
@@ -80,13 +87,29 @@ func record_edit(node: Node, entry: Dictionary, forward: bool) -> void:
         record = {"id":entry.id,"path":entry.path,"parent":entry.parent,"scope":entry.scope.duplicate(),
             "root":entry.scope.scene,"group":group,"before":start.duplicate(true),"broken":false,"values":values}
         records.append(record)
-    elif record.path!=entry.path or record.parent!=entry.parent or record.scope!=entry.scope or record.after!=start:
-        # The next user action can itself be valid even if a script wrote
-        # between edits. It doesn't grant ownership of that intervening write.
-        record.broken = true
+    else:
+        # A parent can move between two child edits. Compare their local
+        # endpoints in one basis, not two unrelated world spaces. The row
+        # remains stale until that original space is restored and verified.
+        var basis: Dictionary = entry.scope.duplicate()
+        basis.space = record.scope.space
+        if group=="position" and entry.scope.space!=basis.space:
+            start = {"local":start.local,"world":basis.space*start.local}
+            end = {"local":end.local,"world":basis.space*end.local}
+        if not forward and entry.has("interrupted") and record.after==start and record.values.key==entry.interrupted.key:
+            # Undo only this discontinuity. An intervening script write is
+            # still not ours: verify() must match the prior endpoint anew.
+            end = entry.interrupted.after
+            record.broken = entry.interrupted.broken
+        elif record.path!=entry.path or record.parent!=entry.parent or record.scope!=basis or record.after!=start:
+            if forward:
+                entry.interrupted = {"after":record.after,"broken":record.broken,"key":record.values.key}
+            record.broken = true
     # A broken chain that happens to reach the original value must stay
     # guarded: undoing that action could expose another writer's values.
     if not record.broken and not _overflow and record.before==end:
+        if forward and record.scope!=entry.scope:
+            entry.cleared_change = record
         records.erase(record)
         return
     record.after = end.duplicate(true)

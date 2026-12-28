@@ -2,6 +2,46 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// Delay the real Relay response at the host boundary. The existing node
+// reference must not become a moving target for an Add-to-draft gesture.
+export async function checkPendingPreview(page) {
+    const list = page.getByTestId("reference-list");
+    const preview = page.getByTestId("quote-preview");
+    const add=page.locator("[data-add-quote]");
+    const nodeQuote = await preview.textContent();
+    const canvas=page.frameLocator("iframe").locator("canvas");
+    const frame=await (await canvas.elementHandle()).ownerFrame();
+    async function delay(){
+        await frame.evaluate(()=>{
+            const send=window.StudioTransport.send;
+            window.pendingReply=null;
+            window.StudioTransport.send=json=>{
+                if(!JSON.parse(json).changeRequest)return send(json);
+                window.StudioTransport.send=send;
+                window.pendingReply=()=>send(json);
+            };
+        });
+        await page.getByTestId("changes-quote").click();
+        await frame.waitForFunction(()=>!!window.pendingReply);
+        assert(await add.isDisabled(),"wait for the engine before allowing a draft action");
+        assert.equal(await preview.textContent(),nodeQuote);
+    }
+    await delay();
+    await page.waitForFunction(()=>document.querySelector("[data-add-quote]")?.matches(":enabled"),null,{timeout:5500});
+    await frame.evaluate(()=>window.pendingReply());
+    await page.getByTestId("changes-open").click();
+    assert.equal(await preview.textContent(),nodeQuote,"late result resumed an expired request");
+    await delay();
+    await frame.evaluate(()=>window.pendingReply());
+    await preview.filter({hasText:"Görsel değişiklikler"}).waitFor();
+    const quoted = await preview.textContent();
+    assert(quoted.startsWith(nodeQuote+"\n\n"),"an existing quote must survive a visual preview");
+    assert(quoted.includes('"field": "surface"'));
+    assert.equal(await list.locator("output").count(),0,"a fresh Relay Point preview is not from a previous run");
+    assert(await add.isEnabled());
+    console.log("PASS demo preview preserves the node, blocks insertion while checking, rejects late results and shows no stale-run warning");
+}
+
 // The caller owns the disposable Pi, isolated browser and temporary library.
 export async function checkChanges({ page, dir, find, click, open, waitNode, mouse, errors }) {
 	const inspector = page.getByTestId("inspector");

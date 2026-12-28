@@ -71,12 +71,14 @@ function Values({ row }: { row: ChangeRow }) {
 }
 
 export function VisualTray({
-	changes: { rows, overflow },
+	changes: { rows, overflow } = { rows: [], overflow: false },
+	onEmpty,
 	locked,
 	revert,
 	quote,
 }: {
-	changes: VisualChanges;
+	changes?: VisualChanges;
+	onEmpty: () => void;
 	locked: boolean;
 	revert: (row: ChangeRow) => void;
 	quote: (rows: ChangeRow[]) => void;
@@ -88,9 +90,12 @@ export function VisualTray({
 	const [checks, setChecks] = useState(() => new Map<string, boolean>());
 	const available = !!rows.length || overflow;
 	useLayoutEffect(() => {
-		if (!available) setOpen(false);
-		else if (open) dialog.current?.showModal();
-	}, [open, available]);
+		if (!open) return;
+		if (!available) {
+			setOpen(false);
+			onEmpty();
+		} else if (!dialog.current?.open) dialog.current?.showModal();
+	}, [open, available, onEmpty]);
 	if (!available) return null;
 	const count = `${rows.length}${overflow ? "+" : ""}`;
 	const isChecked = (row: ChangeRow) => !row.stale && !!checks.get(version(row));

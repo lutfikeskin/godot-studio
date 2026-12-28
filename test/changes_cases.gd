@@ -296,6 +296,74 @@ func capacity() -> void:
 func send(lens: Lens, msg: Dictionary) -> void:
     lens.receive([JSON.stringify(msg)])
 
+func move_x(lens: Lens, item: Node, expected: int, value: int) -> void:
+    lens.selected = str(item.get_instance_id())
+    lens.publish()
+    lens.command("set", expected, value, lens.run)
+    check(lens.last.status == "" and item.global_position.x == value, "Failed X edit on " + str(item.get_path()))
+
+func revert_move(lens: Lens, move: Dictionary) -> void:
+    send(lens, {"op":"revert", "run":lens.run, "rev":lens.outline.revision, "key":move.key, "stamp":move.stamp})
+    check(lens.last.status == "", "Guard refused a restored move on " + move.path)
+
+func position_chain(parent: Node, child: Node, scenario: String) -> void:
+    root.add_child(parent)
+    current_scene = parent
+    parent.add_child(child)
+    var lens := Lens.new()
+    root.add_child(lens)
+    lens.begin_scene(parent, "test")
+    move_x(lens, child, 0, 10)
+    if scenario == "external":
+        child.position.x = 30 # Same world X as the parent move, but not owned by Inspect.
+    else:
+        move_x(lens, parent, 0, 20)
+    var destination := 20 if scenario == "same local" else 40
+    move_x(lens, child, 30, 0 if scenario == "revert parent" else destination)
+
+    if scenario == "revert parent":
+        # World X matched the baseline, but local X never did.
+        revert_move(lens, row(lens.last.changes, parent, "position"))
+        check(parent.position.x == 0 and child.position.x == -20 and child.global_position.x == -20,
+            "Parent revert rewrote the child's local move")
+        var rows: Array = lens.last.get("changes", {}).get("rows", [])
+        check(rows.size() == 1 and rows[0].id == str(child.get_instance_id()) and rows[0].field == "position"
+            and (rows[0].stale or (rows[0].before[0] == 0 and rows[0].after[0] == -20)),
+            "Parent revert dropped or misreported the child move: " + child.get_class())
+    elif scenario == "external":
+        lens.command("undo", 0, 0, lens.run)
+        var stale := row(lens.last.changes, child, "position", true)
+        refuse(lens.moves, parent, stale)
+        check(child.position.x == 30 and lens.last.redo, "Undo or Revert claimed an external child move")
+    else:
+        if scenario == "redo":
+            for step in [["undo", 30], ["undo", 10], ["redo", 30], ["redo", 40]]:
+                lens.command(step[0], 0, 0, lens.run)
+                check(lens.last.status == "" and child.global_position.x == step[1],
+                    "Wrong child world X after %s, expected %d" % step)
+        lens.command("undo", 0, 0, lens.run)
+        lens.command("undo", 0, 0, lens.run)
+        var move := row(lens.last.changes, child, "position")
+        check(parent.position.x == 0 and child.position.x == 10 and move.before[0] == 0 and move.after[0] == 10,
+            "Undo did not recover the first child move")
+        if scenario == "branch":
+            lens.command("undo", 0, 0, lens.run)
+            check(child.position.x == 0 and not lens.last.has("changes"), "Undo left a child diff at baseline")
+            var retired: int = move.stamp
+            move_x(lens, child, 0, 7)
+            move = row(lens.last.changes, child, "position")
+            check(not lens.last.redo and move.stamp != retired and move.before[0] == 0 and move.after[0] == 7,
+                "Wrong child diff on new branch")
+        # A quote requires the exact fresh receipt to survive a new engine check.
+        send(lens, {"op":"check_changes", "run":lens.run, "rev":lens.outline.revision, "request":1})
+        check(lens.last.changeRequest == 1 and lens.last.changes.rows == [move] and not move.stale,
+            "Child move cannot be quoted after " + scenario)
+        revert_move(lens, move)
+        check(child.position.x == 0 and not lens.last.has("changes"), "Child revert failed after " + scenario)
+    lens.free()
+    paused = false
+    parent.free()
+
 func commands() -> void:
     var world := Node2D.new()
     var item := Node2D.new()
@@ -375,6 +443,9 @@ func verify() -> void:
     guards()
     retirement()
     capacity()
+    for scenario in ["revert parent", "same local", "redo", "branch", "external"]:
+        position_chain(Node2D.new(), Node2D.new(), scenario)
+        position_chain(Node3D.new(), Node3D.new(), scenario)
     commands()
     if not failed:
         print("CHANGES_OK")

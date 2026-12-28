@@ -534,11 +534,14 @@ func pick(point: Vector2) -> void:
     publish(false,true)
 
 func _process(delta: float) -> void:
-    clock += delta
+    # Inspect must keep the crystal's child transform space stable for
+    # guarded edits (including the tip's private surface override).
+    if mode=="play":
+        clock += delta
+        spin.rotation.y += delta
+        spin.position.y = 1.94 + 0.1*sin(clock*2.5)
     if marker.visible:
         marker.queue_redraw()
-    spin.rotation.y += delta
-    spin.position.y = 1.94 + 0.1*sin(clock*2.5)
     var v := Vector3(float(manual.has(KEY_D))-float(manual.has(KEY_A)),0,float(manual.has(KEY_S))-float(manual.has(KEY_W))).normalized()
     var dt := minf(delta,0.05)
     if mode=="inspect":

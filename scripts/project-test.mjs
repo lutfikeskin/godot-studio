@@ -112,7 +112,8 @@ async function galleryDemo() {
     await page.getByTestId("changes-open").click();
     await page.getByTestId("change-row").nth(2).waitFor();
     await page.getByTestId("changes-dialog").screenshot({path:".cache/gallery/changes.png",animations:"disabled"});
-    await page.getByTestId("changes-close").click();
+    const {checkPendingPreview}=await import("../test/changes-probe.mjs");
+    await checkPendingPreview(page);
     await click("Projeler");
     await find("#game-folder").waitFor();
 }
