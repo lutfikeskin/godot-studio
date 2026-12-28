@@ -1,6 +1,6 @@
 # Development workflow
 
-This is a private development repository. Use English for changesets, documentation, internal comments and review notes. Keep Studio controls and accessibility text in both English and Turkish. Preserve real game text, identifiers, code, engine output and frozen quotes. Use `useLanguage()` for display, not as an effect dependency or a React key for a game, grant or playtest. No worker or global language state. Work on one independently verifiable increment at a time.
+This repository is public. Use disposable examples in issues, screenshots and test logs. Check for credentials, personal paths and private project data before publishing. Use English for changesets, documentation, internal comments and review notes. Keep Studio controls and accessibility text in both English and Turkish. Preserve real game text, identifiers, code, engine output and frozen quotes. Use `useLanguage()` for display, not as an effect dependency or a React key for a game, grant or playtest. No worker or global language state. Work on one independently verifiable increment at a time.
 
 ## The phase loop
 
@@ -11,7 +11,7 @@ This is a private development repository. Use English for changesets, documentat
 5. **Fix and recheck.** Add regression cases for confirmed issues. Rerun failed and affected checks; compare the new behavior with the original acceptance scenario. Performance changes need measurements. Do not skip a failed gate or claim a visual check based solely on node values.
 6. **Refresh the gallery** for a visible milestone. Keep dated or phase-specific test evidence separate from the current gallery. Update the scope and limits in the docs.
 7. **Open a pull request.** Use a feature branch, never a direct push to main. Inspect `git diff --check`, the staged file list and the diff. No secrets, local configuration, downloaded engines or caches. Commit a coherent change; when authorized, push without force and verify the remote hash. Wait for CI and independent review on that exact head; a missing check or review is not a pass. Address findings, rerun checks and wait for review of the new head. An installation is a separate operation: stage a candidate, verify its file list and hashes, back up the prior release, reload only Studio, then verify health. Never interrupt unrelated sessions.
-8. **Continue or stop.** Record the revision, checks, known gaps and next step. Respect the active goal's time/turn limits. Do not expand permissions, make a repository public, purchase anything or silently discard uncommitted work.
+8. **Continue or stop.** Record the revision, checks, known gaps and next step. Respect the active goal's time/turn limits. Do not expand permissions, change repository visibility, purchase anything or silently discard uncommitted work.
 
 ## Test matrix
 
