@@ -1078,7 +1078,7 @@
 }
 .assetCards,
 .assetDetails,
-.assetDetails > div {
+.assetDetails > [data-selectable] {
 	overflow: auto;
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
@@ -1149,6 +1149,8 @@
 }
 .assetHint {
 	flex: 1;
+	overflow: auto;
+	overflow-wrap: anywhere;
 	display: grid;
 	place-items: center;
 	text-align: center;
@@ -1160,7 +1162,7 @@
 	gap: var(--xs);
 	overflow-wrap: anywhere;
 }
-.assetDetails > div {
+.assetDetails > [data-selectable] {
 	flex: 1;
 	min-height: 32px;
 	user-select: text;
@@ -1169,8 +1171,15 @@
 .assetDetails output {
 	color: var(--text);
 }
-.assetDetails button {
-	flex: none;
+.assetActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--gap);
+}
+.assetActions button {
+	flex: auto;
+	min-width: 0;
+	white-space: normal;
 }
 @container (max-width: 425px) {
 	.assetTools {
@@ -1187,6 +1196,10 @@
 	.assetCards,
 	.assetDetails {
 		padding: var(--xs);
+	}
+	.assetActions button[data-density] {
+		padding-inline: var(--xs);
+		font: var(--small);
 	}
 }
 /* Local references and drag feedback stay outside the native conversation. */

@@ -26,6 +26,8 @@
     "lab:gl": "node lab/probe.mjs gl",
     "test:projects": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs",
     "test:tree": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/tree-test.mjs",
+    "test:drop-files": "node --test test/drop*.test.mjs",
+    "test:drop": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --drop",
     "test:obj-files": "node --test test/obj*.test.mjs",
     "test:obj-web": "node --test test/obj-web.mjs",
     "test:obj": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --obj",

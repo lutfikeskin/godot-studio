@@ -51,3 +51,4 @@ jobs:
           npm run test:png-files
           npm run test:wav-files
           npm run test:obj-files
+          npm run test:drop-files

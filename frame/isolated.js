@@ -1,6 +1,15 @@
 // Built-in bootstrap only. The port is returned by the opaque sandbox, not
 // sent with wildcard-target project data from the signed-in parent.
 (() => {
+	// The stock Web loader otherwise imports dropped OS files into the
+	// game's virtual filesystem. Only Studio's owner UI may receive files.
+	for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+		window.addEventListener(type, (event) => {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+		}, true);
+	}
 	// The single-threaded Web build's Dummy backend does not advance its
 	// audio clock. Drive the real Godot stream mixer at buffer cadence. No
 	// real-time browser AudioContext, media device, output or PCM message.

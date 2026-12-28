@@ -1,11 +1,18 @@
 import { Button, Field, IconButton, Input, Stack } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
 import { validateObj } from "./obj.ts";
 import { ObjPreview } from "./obj-preview.tsx";
-import { type PngActions, type PngProposal, type PngResponse, type PngTarget, stalePackage } from "./png-api.ts";
+import {
+	type PlacementDraft,
+	type PngActions,
+	type PngProposal,
+	type PngResponse,
+	type PngTarget,
+	stalePackage,
+} from "./png-api.ts";
 import { pngCopy } from "./png-copy.ts";
 import s from "./png-import.module.css";
 import studio from "./studio.module.css";
@@ -19,9 +26,11 @@ type Props = {
 	folder: string;
 	locked: boolean;
 	reload: () => void;
+	placement?: PlacementDraft;
+	onPlacementReady?: (ready: boolean) => void;
 };
 type Notice = Pick<PngResponse, "issue" | "warning">;
-type Write = Pick<PngProposal, "scene" | "key" | "kind" | "node"> &
+type Write = Pick<PngProposal, "scene" | "key" | "kind" | "node" | "existing"> &
 	Notice & {
 		pending?: boolean;
 		receipt?: string;
@@ -34,16 +43,51 @@ function suffix(name: string) {
 	if (ext === ".png" || ext === ".wav" || ext === ".obj") return ext;
 }
 
-function placement(target: PngTarget, ext: ReturnType<typeof suffix>) {
+function nodeKind(target: PngTarget, ext: ReturnType<typeof suffix>) {
 	if (ext === ".obj") return target.kind === "Sprite3D" ? "MeshInstance3D" : undefined;
 	if (ext === ".wav") return target.kind === "Sprite3D" ? "AudioStreamPlayer3D" : "AudioStreamPlayer2D";
 	return target.kind;
 }
 
-function matchesTarget(edit: PngProposal, target: PngTarget) {
+// Only accept project-relative shelf keys. A drop is a position hint, not a
+// file picker or a way to switch between 2D and 3D.
+function validPlacement({ key, sha256, point }: PlacementDraft, target: PngTarget) {
+	if (typeof key !== "string" || key.length > 230 || /\p{Default_Ignorable_Code_Point}/u.test(key)) return false;
+	const blocked =
+		/^[. ]|[. ]$|^(?:__studio|addons|node_modules|build|dist)$|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
+	if (!key.split("/").every((p) => p.length <= 180 && /^[\p{L}\p{M}\p{N}_. -]+$/u.test(p) && !blocked.test(p)))
+		return false;
+	const ext = suffix(key);
+	if (!ext || !nodeKind(target, ext) || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) return false;
+	if (point === undefined) return true;
+	const valid = (n?: number) => n !== undefined && Number.isFinite(n) && Math.abs(n) <= 1_000_000;
+	return (
+		!!point &&
+		!Array.isArray(point) &&
+		valid(point.x) &&
+		(target.kind === "Sprite3D" ? point.y === 0 && valid(point.z) : valid(point.y) && point.z === undefined)
+	);
+}
+
+function matchesTarget(edit: PngProposal, target: PngTarget, existing?: PlacementDraft) {
 	const ext = suffix(edit.key);
-	const kind = placement(target, ext);
-	return !!ext && !!kind && edit.key === edit.node + ext && edit.kind === kind;
+	const kind = nodeKind(target, ext);
+	if (!ext || !kind || edit.kind !== kind) return false;
+	if (!existing) return (edit.existing === undefined || edit.existing === false) && edit.key === edit.node + ext;
+	// An existing asset can be nested, have mixed case or already be used.
+	// The server picks the new node name; the card's exact identity is fixed.
+	return (
+		edit.existing === true &&
+		edit.key === existing.key &&
+		edit.sha256 === existing.sha256 &&
+		typeof edit.node === "string" &&
+		!!edit.node.trim() &&
+		typeof edit.before === "string" &&
+		!!edit.before &&
+		typeof edit.after === "string" &&
+		!!edit.after &&
+		edit.before !== edit.after
+	);
 }
 
 function suggest(name: string) {
@@ -71,15 +115,23 @@ function preventRepeat(event: KeyboardEvent<HTMLElement>) {
 	}
 }
 
-function Notices({ issue, warning, undo, obj }: Notice & { undo?: boolean; obj?: boolean }) {
+function Notices({
+	issue,
+	warning,
+	undo,
+	obj,
+	existing,
+}: Notice & { undo?: boolean; obj?: boolean; existing?: boolean }) {
 	const lang = useLanguage();
 	const t = pngCopy[lang];
-	const code = undo && issue === "expired" ? "undoExpired" : obj && issue === "invalid" ? "invalidObj" : issue;
+	const issues = existing ? { ...t.issues, ...t.placement.issues } : t.issues;
+	const code =
+		undo && issue === "expired" ? "undoExpired" : !existing && obj && issue === "invalid" ? "invalidObj" : issue;
 	return (
 		<>
 			{code && (
 				<p role="alert" className={s.error} data-testid="png-error">
-					{Object.hasOwn(t.issues, code) ? t.issues[code as keyof typeof t.issues] : t.issues.failed}
+					{Object.hasOwn(issues, code) ? issues[code as keyof typeof issues] : issues.failed}
 				</p>
 			)}
 			{warning && (
@@ -146,19 +198,21 @@ async function checkedAsset(data: ArrayBuffer, proposal: PngProposal) {
 	return { image: new Blob([data], { type: "image/png" }) };
 }
 
-type ReviewData = { proposal: PngProposal; asset: Awaited<ReturnType<typeof checkedAsset>>; position: string };
+type ReviewData = { proposal: PngProposal; asset?: Awaited<ReturnType<typeof checkedAsset>>; position: string };
 
 function Review({
 	proposal,
-	asset: { image, wave, model },
+	asset,
 	position,
 	discard,
 	apply,
 }: ReviewData & { discard: () => void; apply: () => void }) {
 	const t = pngCopy[useLanguage()];
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
-	const { width, height, key, scene, kind, node, bytes, sha256, before, after } = proposal;
+	const { width, height, key, scene, kind, node, bytes, sha256, before, after, existing } = proposal;
+	const copy = existing ? t.placement : t;
+	const [status, setStatus] = useState<"loading" | "ready" | "failed">(existing ? "ready" : "loading");
+	const { image, wave, model } = asset ?? {};
 	const facts = model
 		? t.model(model.info)
 		: wave
@@ -188,36 +242,42 @@ function Review({
 	}, [image, width, height]);
 	return (
 		<>
-			<strong aria-live="polite">{t.review}</strong>
+			<strong aria-live="polite">{copy.review}</strong>
 			<div className={s.preview} data-selectable="">
-				{model ? (
-					<ObjPreview model={model} name={key} onPaint={setStatus} />
-				) : wave ? (
-					<WavPreview wave={wave} name={key} ready={status === "ready"} onPaint={setStatus} />
-				) : (
-					<canvas
-						ref={canvas}
-						data-testid="png-preview"
-						width={width}
-						height={height}
-						role="img"
-						aria-label={key}
-					/>
-				)}
+				{asset &&
+					(model ? (
+						<ObjPreview model={model} name={key} onPaint={setStatus} />
+					) : wave ? (
+						<WavPreview wave={wave} name={key} ready={status === "ready"} onPaint={setStatus} />
+					) : (
+						<canvas
+							ref={canvas}
+							data-testid="png-preview"
+							width={width}
+							height={height}
+							role="img"
+							aria-label={key}
+						/>
+					))}
 				<div className={s.facts}>
-					<div>
-						{model ? t.createObj : wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
-					</div>
-					<small data-testid={model ? "obj-facts" : undefined}>
-						{facts} · {t.bytes(bytes)}
-					</small>
-					<small>
-						SHA-256 · <bdi dir="ltr">{sha256}</bdi>
-					</small>
+					{asset && (
+						<>
+							<div>
+								{model ? t.createObj : wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
+							</div>
+							<small data-testid={model ? "obj-facts" : undefined}>
+								{facts} · {t.bytes(bytes)}
+							</small>
+							<small>
+								SHA-256 · <bdi dir="ltr">{sha256}</bdi>
+							</small>
+						</>
+					)}
 					<div>
 						{t.update}: <bdi dir="ltr">{scene}</bdi>
 					</div>
 					<small>
+						{existing && `${t.placement.node}: `}
 						{kind} · <bdi dir="ltr">{node}</bdi>
 					</small>
 					<small>
@@ -226,7 +286,7 @@ function Review({
 				</div>
 			</div>
 			{wave && <p className={s.audioNote}>{t.muted}</p>}
-			<details data-testid="png-diff">
+			<details data-testid="png-diff" open={existing}>
 				<summary>{t.diff}</summary>
 				<div className={studio.diff}>
 					<pre data-selectable="" data-part="before">
@@ -237,8 +297,8 @@ function Review({
 					</pre>
 				</div>
 			</details>
-			<p>{t.terms}</p>
-			<small>{t.undoTerms}</small>
+			<p>{copy.terms}</p>
+			<small>{copy.undoTerms}</small>
 			{status === "failed" && <Notices issue="invalid" obj={!!model} />}
 			<Stack className={studio.reviewButtons} direction="row" wrap="wrap" gap="small">
 				<Button type="button" hierarchy="secondary" data-testid="png-discard" onClick={discard}>
@@ -251,7 +311,7 @@ function Review({
 					disabled={status !== "ready"}
 					onClick={apply}
 				>
-					{t.apply}
+					{copy.apply}
 				</Button>
 			</Stack>
 		</>
@@ -263,6 +323,7 @@ function Draft({
 	run,
 	target,
 	scene,
+	existing,
 	apply,
 	focus,
 }: {
@@ -270,6 +331,7 @@ function Draft({
 	run: string;
 	target: PngTarget;
 	scene: string;
+	existing?: PlacementDraft;
 	apply: (edit: PngProposal) => void;
 	focus: () => void;
 }) {
@@ -278,17 +340,22 @@ function Draft({
 	const form = useRef<HTMLDivElement>(null);
 	const [file, choose] = useState<File>();
 	const [stem, rename] = useState("");
-	const [location, move] = useState({ x: String(target.x), y: String(target.y), z: String(target.z ?? 0) });
+	const copy = existing ? t.placement : t;
+	const [location, move] = useState(() => {
+		const point = existing?.point ?? target;
+		const initial = (value: number) => String(existing?.point ? Math.round(value * 1000) / 1000 : value);
+		return { x: initial(point.x), y: initial(point.y), z: initial(point.z ?? 0) };
+	});
 	const is3D = target.kind === "Sprite3D";
 	const axes = is3D ? (["x", "y", "z"] as const) : (["x", "y"] as const);
 	const values = axes.map((axis) => coordinate(location[axis]));
-	const ext = file && suffix(file.name);
-	const kind = file && !ext ? undefined : placement(target, ext);
+	const ext = existing ? suffix(existing.key) : file && suffix(file.name);
+	const kind = file && !ext ? undefined : nodeKind(target, ext);
 	const formatIssue = ext === ".obj" ? "objRoot" : is3D ? "format3D" : "format2D";
 	const validFile = file && ext && kind && file.size > 0 && file.size <= maxBytes;
 	const validName = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/.test(stem) && !reserved.test(stem);
 	const validPosition = !values.includes(undefined);
-	const valid = validFile && validName && validPosition;
+	const valid = (existing ? !!kind : validFile && validName) && validPosition;
 	const [review, show] = useState<ReviewData>();
 	const [notice, say] = useState<Notice>();
 	const [pending, setPending] = useState(false);
@@ -301,17 +368,25 @@ function Draft({
 		return form.current?.closest("dialog")?.open;
 	}
 	async function prepare() {
-		if (!current() || !valid || !file || preparing.current || release.current) return;
+		if (!current() || !valid || preparing.current || release.current) return;
 		preparing.current = true;
 		setPending(true);
 		say(undefined);
-		const key = stem + ext;
+		const key = existing?.key ?? stem + ext;
 		try {
-			const data = await file.arrayBuffer();
-			if (!current()) return;
-			if (data.byteLength !== file.size) throw Error();
 			const [x, y, z] = values;
-			const { proposal, issue, warning } = await api.prepare(run, key, base64(new Uint8Array(data)), x!, y!, z);
+			let reply: PngResponse;
+			let data: ArrayBuffer | undefined;
+			if (existing) {
+				reply = await api.preparePlacement(run, key, existing.sha256, x!, y!, z);
+			} else {
+				if (!file) return;
+				data = await file.arrayBuffer();
+				if (!current()) return;
+				if (data.byteLength !== file.size) throw Error();
+				reply = await api.prepare(run, key, base64(new Uint8Array(data)), x!, y!, z);
+			}
+			const { proposal, issue, warning } = reply;
 			const discard = () => {
 				if (proposal?.ticket) releaseTicket(api, proposal.ticket);
 			};
@@ -320,16 +395,16 @@ function Draft({
 				issue ||
 				!proposal?.ticket ||
 				proposal.key !== key ||
-				proposal.node !== stem ||
+				(!existing && proposal.node !== stem) ||
 				proposal.scene !== scene ||
-				!matchesTarget(proposal, target)
+				!matchesTarget(proposal, target, existing)
 			) {
 				discard();
 				say({ issue: issue || "stale", warning });
 				return;
 			}
 			release.current = discard;
-			const asset = await checkedAsset(data, proposal);
+			const asset = data ? await checkedAsset(data, proposal) : undefined;
 			if (!current()) return;
 			say({ warning });
 			focus();
@@ -348,48 +423,63 @@ function Draft({
 	}
 	return (
 		<>
+			{existing && (
+				<div className={s.facts} data-testid="placement-asset" data-selectable="">
+					<div>
+						{t.placement.asset}: <bdi dir="ltr">{existing.key}</bdi>
+					</div>
+					<small>
+						SHA-256 · <bdi dir="ltr">{existing.sha256}</bdi>
+					</small>
+				</div>
+			)}
 			<div ref={form} className={s.fields} hidden={!!review}>
 				<div data-selectable="">
 					{t.scene}: <bdi dir="ltr">{scene}</bdi> {kind && `· ${kind}`}
 				</div>
-				<label className={s.file}>
-					{is3D ? t.file3D : t.file}
-					<input
-						type="file"
-						data-testid="png-file"
-						accept={is3D ? ".png,.wav,.obj" : ".png,.wav"}
-						disabled={pending}
-						aria-invalid={!!file && !validFile}
-						onChange={(e) => {
-							const picked = e.currentTarget.files?.[0];
-							choose(picked);
-							rename(picked && suffix(picked.name) ? suggest(picked.name) : "");
-							say(undefined);
-						}}
-					/>
-					<small>{t.limits}</small>
-					<small>{t.wavLimits}</small>
-					{is3D && <small>{t.objLimits}</small>}
-					{is3D && ext === ".obj" && <small>{t.objFormat}</small>}
-				</label>
-				<Field.Root>
-					<Field.Label>{t.stem}</Field.Label>
-					<Input
-						data-testid="png-stem"
-						type="text"
-						value={stem}
-						autoComplete="off"
-						spellCheck={false}
-						disabled={pending}
-						aria-invalid={!!validFile && !validName}
-						aria-describedby={hint}
-						onValueChange={(text) => {
-							rename(text);
-							say(undefined);
-						}}
-					/>
-					<small id={hint}>{t.nameHint}</small>
-				</Field.Root>
+				{!existing && (
+					<>
+						<label className={s.file}>
+							{is3D ? t.file3D : t.file}
+							<input
+								type="file"
+								data-testid="png-file"
+								accept={is3D ? ".png,.wav,.obj" : ".png,.wav"}
+								disabled={pending}
+								aria-invalid={!!file && !validFile}
+								onChange={(e) => {
+									const picked = e.currentTarget.files?.[0];
+									choose(picked);
+									rename(picked && suffix(picked.name) ? suggest(picked.name) : "");
+									say(undefined);
+								}}
+							/>
+							<small>{t.limits}</small>
+							<small>{t.wavLimits}</small>
+							{is3D && <small>{t.objLimits}</small>}
+							{is3D && ext === ".obj" && <small>{t.objFormat}</small>}
+						</label>
+						<Field.Root>
+							<Field.Label>{t.stem}</Field.Label>
+							<Input
+								data-testid="png-stem"
+								type="text"
+								value={stem}
+								autoComplete="off"
+								spellCheck={false}
+								disabled={pending}
+								aria-invalid={!!validFile && !validName}
+								aria-describedby={hint}
+								onValueChange={(text) => {
+									rename(text);
+									say(undefined);
+								}}
+							/>
+							<small id={hint}>{t.nameHint}</small>
+						</Field.Root>
+					</>
+				)}
+				{existing?.point && is3D && <small>{t.placement.projected}</small>}
 				<fieldset className={studio.axes}>
 					<legend>{t.position}</legend>
 					{axes.map((axis, i) => (
@@ -415,8 +505,9 @@ function Draft({
 				<small id={`${hint}-axes`} className={validPosition ? undefined : s.error}>
 					{t.axisHint}
 				</small>
-				<p>{t.consent}</p>
+				<p>{copy.consent}</p>
 				<Notices
+					existing={!!existing}
 					obj={ext === ".obj"}
 					issue={
 						!kind
@@ -438,7 +529,7 @@ function Draft({
 					pending={pending}
 					onClick={prepare}
 				>
-					{t.prepare}
+					{copy.prepare}
 				</Button>
 			</div>
 			{review && (
@@ -503,8 +594,15 @@ function WriteStatus({
 }) {
 	const t = pngCopy[useLanguage()];
 	const [forget, confirm] = useState(false);
-	const { key, node, kind, receipt, issue, warning, pending } = result;
-	const applied = key.endsWith(".obj") ? t.objApplied : key.endsWith(".wav") ? t.wavApplied : t.applied;
+	const { key, node, kind, receipt, issue, warning, pending, existing } = result;
+	const copy = existing ? t.placement : t;
+	const applied = existing
+		? copy.applied
+		: key.endsWith(".obj")
+			? t.objApplied
+			: key.endsWith(".wav")
+				? t.wavApplied
+				: t.applied;
 	const same = result.scene === scene;
 	function showConfirmation(value: boolean) {
 		focus();
@@ -515,10 +613,10 @@ function WriteStatus({
 			{pending ? (
 				<output data-testid="png-saving">{t.saving}</output>
 			) : issue ? (
-				<strong data-testid="png-write-error">{receipt ? t.undoFailed : t.applyFailed}</strong>
+				<strong data-testid="png-write-error">{receipt ? t.undoFailed : copy.applyFailed}</strong>
 			) : (
 				<strong data-testid={receipt ? "png-receipt" : "png-undone"} aria-live="polite">
-					{receipt ? applied : t.undone}
+					{receipt ? applied : copy.undone}
 				</strong>
 			)}
 			<div className={s.facts} data-selectable="">
@@ -530,8 +628,8 @@ function WriteStatus({
 					{kind} · <bdi dir="ltr">{node}</bdi>
 				</small>
 			</div>
-			{!same && <p>{t.otherScene}</p>}
-			<Notices issue={issue} warning={warning} undo={!!receipt} obj={key.endsWith(".obj")} />
+			{!same && <p>{copy.otherScene}</p>}
+			<Notices issue={issue} warning={warning} undo={!!receipt} obj={key.endsWith(".obj")} existing={existing} />
 			{warning && (
 				<Button type="button" hierarchy="secondary" data-testid="png-acknowledge" onClick={acknowledge}>
 					{t.acknowledge}
@@ -543,7 +641,7 @@ function WriteStatus({
 				receipt &&
 				(forget ? (
 					<>
-						<p>{t.forget}</p>
+						<p>{copy.forget}</p>
 						<Stack key="confirm" direction="row" wrap="wrap" gap="small" className={studio.reviewButtons}>
 							<Button type="button" hierarchy="secondary" onClick={() => showConfirmation(false)}>
 								{t.cancel}
@@ -562,8 +660,8 @@ function WriteStatus({
 				) : (
 					<>
 						<hr />
-						<small>{t.undoTerms}</small>
-						<p>{t.undoEffect}</p>
+						<small>{copy.undoTerms}</small>
+						<p>{copy.undoEffect}</p>
 						<Stack key="manage" direction="row" wrap="wrap" gap="small" className={studio.reviewButtons}>
 							<Button
 								type="button"
@@ -580,7 +678,7 @@ function WriteStatus({
 								disabled={issue === "expired"}
 								onClick={undo}
 							>
-								{t.undo}
+								{copy.undo}
 							</Button>
 						</Stack>
 					</>
@@ -589,13 +687,13 @@ function WriteStatus({
 	);
 }
 
-function ProjectImport({ api, run, target, scene, folder, locked, reload }: Props) {
+function ProjectImport({ api, run, target, scene, folder, locked, reload, placement, onPlacementReady }: Props) {
 	const t = pngCopy[useLanguage()];
 	const dialog = useRef<HTMLDialogElement>(null);
 	const close = useRef<HTMLButtonElement>(null);
 	const [result, setResult] = useState<Write>();
 	const writing = useRef(false);
-	const [opened, view] = useState<{ scene: string; scope: string }>();
+	const [opened, view] = useState<{ scene: string; scope: string; placement?: PlacementDraft }>();
 	const scope = JSON.stringify([run, target?.kind, target?.x, target?.y, target?.z]);
 	// A receipt and a launch have different lifetimes. Neither Finish nor
 	// closing an Undo result makes the already-running package current again.
@@ -608,9 +706,25 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 	const available = !locked && !!((run && target) || result || stale);
 	const open = available && opened?.scene === scene && (opened.scope === scope || !!result);
 	useLayoutEffect(() => {
-		if (!open) view(undefined);
-		else if (!dialog.current?.open) dialog.current?.showModal();
-	}, [open]);
+		if (!open) {
+			if (opened) view(undefined);
+		} else if (!dialog.current?.open) dialog.current?.showModal();
+	}, [open, opened]);
+	const ready = available && !opened && !result && !stale;
+	const notify = useEffectEvent((value: boolean) => onPlacementReady?.(value));
+	useLayoutEffect(() => {
+		notify(ready);
+	}, [ready]);
+	useLayoutEffect(() => () => notify(false), []);
+	// Treat a request as a gesture, not a persistent mode. Consume its ID even
+	// if busy or invalid, so closing, unlocking or reloading cannot replay it.
+	const lastPlacement = useRef<string | undefined>(undefined);
+	useLayoutEffect(() => {
+		if (typeof placement?.id !== "string" || !placement.id.trim() || lastPlacement.current === placement.id) return;
+		lastPlacement.current = placement.id;
+		if (!ready || !run || !target || placement.run !== run || !validPlacement(placement, target)) return;
+		view({ scene, scope, placement: { ...placement } });
+	}, [placement, ready, run, target, scene, scope]);
 	function focus() {
 		close.current?.focus();
 		if (dialog.current) dialog.current.scrollTop = 0;
@@ -636,12 +750,18 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 		if (writing.current || !dialog.current?.open) return;
 		if (
 			edit
-				? result || stale || !run || !target || edit.scene !== scene || !matchesTarget(edit, target)
+				? result ||
+					stale ||
+					!run ||
+					!target ||
+					opened?.scope !== scope ||
+					edit.scene !== scene ||
+					!matchesTarget(edit, target, opened.placement)
 				: !result?.receipt
 		)
 			return;
-		const { key, scene: original, kind, node } = edit ?? result!;
-		const file = { key, scene: original, kind, node };
+		const { key, scene: original, kind, node, existing } = edit ?? result!;
+		const file = { key, scene: original, kind, node, existing };
 		const receipt = result?.receipt;
 		const started = run ?? latestRun.current;
 		writing.current = true;
@@ -667,12 +787,13 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 		writing.current = false;
 	}
 	if (!available) return null;
+	const copy = opened?.placement || result?.existing ? t.placement : t;
 	const status = result?.pending
 		? t.saving
 		: result?.issue || result?.warning
-			? t.attention
+			? copy.attention
 			: result?.receipt
-				? t.undo
+				? copy.undo
 				: stale
 					? t.reload
 					: undefined;
@@ -690,7 +811,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 				title={label}
 				onKeyDownCapture={preventRepeat}
 				onClick={(e) => {
-					if (e.detail > 1) return;
+					if (e.detail > 1 || opened) return;
 					view({ scene, scope });
 				}}
 			>
@@ -702,7 +823,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 					ref={dialog}
 					className={`${studio.reviewDialog} ${s.dialog}`}
 					data-testid="png-dialog"
-					aria-label={t.title}
+					aria-label={copy.title}
 					onClose={(e) => {
 						if (e.currentTarget === dialog.current && !e.currentTarget.open) dismiss();
 					}}
@@ -733,7 +854,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 					}}
 				>
 					<Stack className={studio.reviewTitle} direction="row" align="center" gap="small">
-						<strong>{t.title}</strong>
+						<strong>{copy.title}</strong>
 						<IconButton
 							ref={close}
 							type="button"
@@ -768,7 +889,17 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 						<Refresh reload={refresh} />
 					) : (
 						run &&
-						target && <Draft api={api} run={run} target={target} scene={scene} apply={save} focus={focus} />
+						target && (
+							<Draft
+								api={api}
+								run={run}
+								target={target}
+								scene={scene}
+								existing={opened.placement}
+								apply={save}
+								focus={focus}
+							/>
+						)
 					)}
 				</dialog>
 			)}

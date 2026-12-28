@@ -71,7 +71,7 @@ const en = {
 	undoFailed: "Couldn’t confirm Undo",
 	attention: "Check the last import",
 	refresh:
-		"Reload before importing again. Reload runs project code, resets temporary edits, ends active sharing and discards unfinished Project Review drafts.",
+		"Reload before importing or placing another asset. Reload runs project code, resets temporary edits, ends active sharing and discards unfinished Project Review drafts.",
 	acknowledge: "I’ve noted the recovery details",
 	reload: "Reload preview",
 	otherScene: "This import belongs to another scene. Reopen the indicated scene to see the result.",
@@ -85,6 +85,36 @@ const en = {
 	confirm: "Finish and give up Undo",
 	cancel: "Cancel",
 	warning: "Local warning · check the files on the project machine",
+	placement: {
+		title: "Place asset in scene",
+		asset: "Existing asset",
+		node: "New node",
+		projected: "The drop suggests a point on the scene root’s local Y = 0 plane. You can edit all three coordinates.",
+		consent:
+			"Review checks the saved scene and the existing asset on the project machine. It doesn’t write files, run the project or share anything with the agent.",
+		prepare: "Review placement",
+		review: "Review · scene only",
+		terms: "Apply updates only the scene on disk. The asset stays unchanged. This can make an active Project Review or draft out of date. Apply doesn’t run the project or share anything with the agent. Reload the preview to see the changes. This review expires in 3 minutes.",
+		apply: "Apply to scene",
+		applied: "Node added to the scene · asset unchanged",
+		undone: "Scene restored · asset unchanged",
+		applyFailed: "Couldn’t confirm the placement",
+		attention: "Check the last placement",
+		otherScene: "This placement belongs to another scene. Reopen the indicated scene to see the result.",
+		undoTerms:
+			"Keep this project open. You have 15 minutes to undo this placement from Import asset. Changes to project files can block Undo.",
+		undo: "Undo placement",
+		undoEffect:
+			"Undo restores the previous scene on disk without changing the asset. This can make an active Project Review or draft out of date.",
+		forget: "Finish keeps the scene change and gives up Undo for this placement. Close instead to keep Undo.",
+		issues: {
+			invalid: "Couldn’t verify the existing asset or position. Check the project files and coordinates.",
+			name: "This asset path isn’t supported for placement.",
+			collision: "The scene has a conflicting resource or node. Check the scene before trying again.",
+			limit: "This placement exceeds a project limit. Check the scene size and resource references.",
+			undoExpired: "Undo has expired. Finish to import or place another asset.",
+		},
+	},
 	issues: {
 		format2D: "Unsupported file type. Choose a PNG or WAV file.",
 		format3D: "Unsupported file type. Choose a PNG, WAV or OBJ file.",
@@ -96,6 +126,7 @@ const en = {
 		collision: "A file or node already uses this name. Choose another name.",
 		unsupported: "Use a simple Node2D or Node3D scene. OBJ meshes require a Node3D root.",
 		limit: "This import exceeds a project limit. Check scene references: up to 16 PNGs (1,048,576 pixels total), 8 WAVs (524,288 bytes total) and 4 OBJs (256 KiB and 4,096 triangles total).",
+		sidecar: "This asset has a native .import file. Studio can’t verify its import settings.",
 		stale: "The project or preview changed. Check the files on disk before trying again.",
 		expired: "This review has expired. Prepare a new review.",
 		undoExpired: "Undo has expired. Finish to start a new import.",
@@ -159,7 +190,7 @@ const tr: typeof en = {
 	undoFailed: "Geri alma işlemi doğrulanamadı",
 	attention: "Son ekleme işlemini kontrol et",
 	refresh:
-		"Yeniden eklemeden önce önizlemeyi yenile. Bu işlem proje kodunu çalıştırır, geçici değişiklikleri sıfırlar, etkin paylaşımı sonlandırır ve tamamlanmamış Proje Review taslaklarını siler.",
+		"Başka bir varlık eklemeden veya yerleştirmeden önce önizlemeyi yenile. Bu işlem proje kodunu çalıştırır, geçici değişiklikleri sıfırlar, etkin paylaşımı sonlandırır ve tamamlanmamış Proje Review taslaklarını siler.",
 	acknowledge: "Kurtarma bilgilerini not ettim",
 	reload: "Önizlemeyi yenile",
 	otherScene: "Bu ekleme başka bir sahneye ait. Sonucu kontrol etmek için belirtilen sahneyi yeniden aç.",
@@ -174,6 +205,38 @@ const tr: typeof en = {
 	confirm: "Bitir ve geri almaktan vazgeç",
 	cancel: "Vazgeç",
 	warning: "Yerel uyarı · proje makinesindeki dosyaları kontrol et",
+	placement: {
+		title: "Varlığı sahneye yerleştir",
+		asset: "Mevcut varlık",
+		node: "Yeni düğüm",
+		projected:
+			"Bıraktığın noktaya göre sahne kökünün yerel Y = 0 düzleminde bir konum önerildi. Üç koordinatı da değiştirebilirsin.",
+		consent:
+			"İnceleme sırasında kayıtlı sahne ve mevcut varlık proje makinesinde denetlenir. Dosya yazılmaz, proje çalıştırılmaz, Agent ile hiçbir şey paylaşılmaz.",
+		prepare: "Yerleştirmeyi incele",
+		review: "İnceleme · yalnızca sahne",
+		terms: "Uyguladığında yalnızca diskteki sahne güncellenir. Varlık değişmez. Açık Proje Review veya taslak güncelliğini yitirebilir. Proje çalıştırılmaz, Agent ile paylaşım yapılmaz. Değişiklikleri görmek için önizlemeyi yenile. İnceleme 3 dakika geçerlidir.",
+		apply: "Sahneye uygula",
+		applied: "Sahneye düğüm eklendi · varlık değişmedi",
+		undone: "Sahne önceki hâline döndü · varlık değişmedi",
+		applyFailed: "Yerleştirme işlemi doğrulanamadı",
+		attention: "Son yerleştirme işlemini kontrol et",
+		otherScene: "Bu yerleştirme başka bir sahneye ait. Sonucu kontrol etmek için belirtilen sahneyi yeniden aç.",
+		undoTerms:
+			"Projeyi açık tut. Bu yerleştirmeyi geri almak için 15 dakika içinde Varlık ekle’yi yeniden aç. Proje dosyalarındaki değişiklikler geri almayı engelleyebilir.",
+		undo: "Yerleştirmeyi geri al",
+		undoEffect:
+			"Geri aldığında diskteki sahne önceki hâline döner. Varlık değişmez. Açık Proje Review veya taslak güncelliğini yitirebilir.",
+		forget:
+			"Bitir, sahnedeki değişikliği korur ancak bu yerleştirmeyi geri alma hakkını siler. Geri alma seçeneğini korumak için pencereyi kapat.",
+		issues: {
+			invalid: "Mevcut varlık veya konum doğrulanamadı. Proje dosyalarını ve koordinatları kontrol et.",
+			name: "Bu varlık yolu yerleştirme için desteklenmiyor.",
+			collision: "Sahnede çakışan bir kaynak veya düğüm var. Tekrar denemeden önce sahneyi kontrol et.",
+			limit: "Bu yerleştirme bir proje sınırını aşıyor. Sahne boyutunu ve kaynak bağlantılarını kontrol et.",
+			undoExpired: "Geri alma süresi doldu. Başka bir varlık eklemek veya yerleştirmek için Bitir’i seç.",
+		},
+	},
 	issues: {
 		format2D: "Desteklenmeyen dosya türü. PNG veya WAV dosyası seç.",
 		format3D: "Desteklenmeyen dosya türü. PNG, WAV veya OBJ dosyası seç.",
@@ -185,6 +248,8 @@ const tr: typeof en = {
 		collision: "Bu adı kullanan bir dosya veya düğüm var. Başka bir ad seç.",
 		unsupported: "Basit bir Node2D ya da Node3D sahnesi kullan. OBJ modelleri için sahne kökü Node3D olmalı.",
 		limit: "Proje sınırlarından biri aşılıyor. Sahne bağlantılarını kontrol et: en fazla 16 PNG (toplam 1.048.576 piksel), 8 WAV (toplam 524.288 bayt) ve 4 OBJ (toplam 256 KiB ve 4.096 üçgen).",
+		sidecar:
+			"Bu varlığın Godot tarafından oluşturulmuş bir .import dosyası var. Studio içe aktarma ayarlarını doğrulayamıyor.",
 		stale: "Proje veya önizleme değişti. Tekrar denemeden önce diskteki dosyaları kontrol et.",
 		expired: "İnceleme süresi doldu. Yeni bir inceleme hazırla.",
 		undoExpired: "Geri alma süresi doldu. Yeni bir varlık eklemek için Bitir’i seç.",

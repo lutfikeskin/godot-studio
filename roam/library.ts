@@ -415,8 +415,9 @@ export async function projectPack(
 	scene: string,
 	bridge: ReadonlyMap<string, Buffer>,
 	onPacked?: (canonical: string, files: ReadonlyMap<string, Buffer>) => void,
-	// Owner-only validation of two in-memory changes, never an extra disk read.
-	draft?: { source: Buffer; key: string; media: Buffer },
+	// Owner-only preflight. The reviewed bytes are already in memory; a
+	// placement reuses an existing dependency without consuming a new entry.
+	draft?: { source: Buffer; key: string; media: Buffer; existing?: boolean },
 ) {
 	const p = await readProject(folder);
 	if (!p.info.scenes.includes(scene)) fail("Sahne bu projeye ait değil. Listeyi yenileyin.");
@@ -435,8 +436,9 @@ export async function projectPack(
 	const allowed = new Set(p.files);
 	const mediaKeys = new Set([...p.images, ...p.sounds, ...p.models]);
 	if (draft) {
-		if (p.entries >= 2048) fail("Bu sürüm küçük projeleri destekliyor (en çok 2048 giriş).");
-		if (!isMedia(draft.key) || mediaKeys.has(draft.key)) fail("Dosyalar değişti. Projeyi yeniden açın.");
+		if (!isMedia(draft.key) || mediaKeys.has(draft.key) !== !!draft.existing)
+			fail("Dosyalar değişti. Projeyi yeniden açın.");
+		if (!draft.existing && p.entries >= 2048) fail("Bu sürüm küçük projeleri destekliyor (en çok 2048 giriş).");
 		mediaKeys.add(draft.key);
 	}
 	const images = new Map<string, Buffer>();

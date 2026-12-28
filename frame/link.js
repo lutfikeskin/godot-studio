@@ -1,4 +1,13 @@
 (() => {
+	// The stock Web loader otherwise imports dropped OS files into the
+	// game's virtual filesystem. Only Studio's owner UI may receive files.
+	for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+		window.addEventListener(type, (event) => {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+		}, true);
+	}
 	const canvas = document.querySelector("#scene");
 	const status = document.querySelector("#boot");
 	const post = (data) => window.parent.postMessage({ channel: "studio.1", ...data }, location.origin);

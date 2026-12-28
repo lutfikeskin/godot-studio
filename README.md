@@ -62,6 +62,12 @@ In a supported 3D scene, choose **Import asset** and select a small, triangulate
 
 ![Reviewing an original faceted crystal before placing it in a 3D scene, with the local path masked](docs/gallery/obj-review.png)
 
+### Reuse an asset in the scene
+
+Drag a PNG, WAV or OBJ card from **Assets** onto the Inspect viewport. The position comes from the game camera and canvas in 2D or the local ground plane in 3D. Prefer the keyboard? Select the card and choose **Place in scene**. Adjust the coordinates and review the new node. **Apply to scene** writes just the scene, without copying the asset. [Placement limits and Undo](roam/README.md#place-in-scene--sahneye-yerleştir).
+
+![Dragging an existing crystal from the shelf to the 3D viewport, with the local ground plane indicated](docs/gallery/scene-drop.png)
+
 ### Combine references in one task
 
 Drag a card onto the agent panel or use **Quote** (Alıntıla). Add a second asset and quote a node in the Inspector. **Edit** (Düzenle) lets you check the destination and the exact text, reorder references or remove them. **Add to draft** (Taslağa ekle) inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).

@@ -17,6 +17,9 @@ const formats = {
 	obj: { validate: validateObj, files: "models" },
 } as const;
 type Asset = { format: keyof typeof formats; key: string; data: Buffer };
+type Placement = { key: string; inventory: string };
+type Peers = (staging: ReadonlySet<string>) => Promise<boolean>;
+type OwnerReview = { asset: Asset; peers?: Peers } | { placement: Placement; peers: Peers };
 type Operation = Change | { format: Asset["format"]; key: string; before: null; after: Buffer; version: "" };
 type Image = { data: string | Buffer; version: string };
 type Slot = {
@@ -49,16 +52,17 @@ function requireMatch(ok: boolean, message = conflict): asserts ok {
 }
 
 const stamp = (st: BigIntStats) => [st.dev, st.ino, st.size, st.mtimeNs, st.mode].join(":");
-async function identity(path: string, links = 1n) {
+async function readable(path: string, links = 1n) {
 	const st = await lstat(path, { bigint: true });
+	requireMatch(st.isFile() && st.nlink === links && st.size <= 131072n && relative(path, await realpath(path)) === "");
+	return st;
+}
+async function identity(path: string, links = 1n) {
+	const st = await readable(path, links);
 	requireMatch(
-		st.isFile() &&
-			st.nlink === links &&
-			st.size <= 131072n &&
-			(st.mode & 0o7000n) === 0n &&
+		(st.mode & 0o7000n) === 0n &&
 			(st.mode & 0o200n) !== 0n &&
-			(!process.getuid || st.uid === BigInt(process.getuid())) &&
-			relative(path, await realpath(path)) === "",
+			(!process.getuid || st.uid === BigInt(process.getuid())),
 	);
 	return st;
 }
@@ -68,6 +72,12 @@ export async function fileVersion(path: string): Promise<string> {
 	} catch {
 		return "";
 	}
+}
+
+// Bind an already captured dependency, including its parent. This is not a
+// write proof: a read-only asset can be referenced without replacing it.
+export async function mediaVersion(path: string) {
+	return [await directoryId(dirname(path)), stamp(await readable(path))];
 }
 
 export async function directoryId(path: string) {
@@ -118,23 +128,31 @@ async function verify(path: string, image: Image | null) {
 
 // A native Godot import sidecar is never ours. Check *all* directory entries,
 // including folders and case aliases that aren't in the resource allowlist.
-async function verifyPublic(slot: Slot, image: Image | null) {
-	await guard(slot);
-	if (Buffer.isBuffer(slot.from?.data) || Buffer.isBuffer(slot.to?.data)) {
-		const name = basename(slot.path);
+export async function mediaConflict(folder: string, key: string, existing: boolean) {
+	const parts = key.split("/");
+	for (const [i, name] of parts.entries()) {
+		const leaf = i === parts.length - 1;
 		const folded = mediaName(name);
 		let found = false;
-		for await (const entry of await opendir(slot.root.folder)) {
+		for await (const entry of await opendir(folder)) {
 			// Catch non-ASCII aliases in either direction (e.g. K → k and ſ → S).
 			const other = mediaName(entry.name);
-			requireMatch(other !== `${folded}.IMPORT`);
-			if (other === folded) {
-				requireMatch(entry.name === name && entry.isFile());
-				found = true;
-			}
+			if (leaf && other === `${folded}.IMPORT`) return "sidecar";
+			if (other !== folded) continue;
+			if (entry.name !== name || !(leaf ? entry.isFile() : entry.isDirectory())) return "collision";
+			found = true;
 		}
-		requireMatch(found === !!image);
+		if (found !== (!leaf || existing)) return "collision";
+		if (!leaf) {
+			folder = join(folder, name);
+			await directoryId(folder);
+		}
 	}
+}
+async function verifyPublic(slot: Slot, image: Image | null) {
+	await guard(slot);
+	if (Buffer.isBuffer(slot.from?.data) || Buffer.isBuffer(slot.to?.data))
+		requireMatch(!(await mediaConflict(slot.root.folder, basename(slot.path), !!image)));
 	return verify(slot.path, image);
 }
 
@@ -257,12 +275,26 @@ function ownerCommit(format: Asset["format"]) {
 		valid: () => boolean,
 		check: () => Promise<boolean>,
 		undoVersion?: string,
-		peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
-	): Promise<Outcome> => commit(root, [scene], valid, check, undoVersion, { format, key, data }, peers);
+		peers?: Peers,
+	): Promise<Outcome> => commit(root, [scene], valid, check, undoVersion, { asset: { format, key, data }, peers });
 }
 export const commitPng = ownerCommit("png");
 export const commitWav = ownerCommit("wav");
 export const commitObj = ownerCommit("obj");
+
+// A shelf placement has one writable slot. Its receipt is scoped separately
+// from ordinary text changes, and binds the read-only dependency inventory.
+export function commitPlacement(
+	root: ProjectRoot,
+	scene: Change,
+	placement: Placement,
+	valid: () => boolean,
+	check: () => Promise<boolean>,
+	undoVersion: string | undefined,
+	peers: Peers,
+): Promise<Outcome> {
+	return commit(root, [scene], valid, check, undoVersion, { placement: { ...placement }, peers });
+}
 
 async function commit(
 	{ folder, rootId }: ProjectRoot,
@@ -270,10 +302,11 @@ async function commit(
 	valid: () => boolean,
 	check: () => Promise<boolean>,
 	undoVersion?: string,
-	asset?: Asset,
-	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
+	owner?: OwnerReview,
 ): Promise<Outcome> {
 	const root = { folder, rootId };
+	const asset = owner && "asset" in owner ? owner.asset : undefined;
+	const placement = owner && "placement" in owner ? owner.placement : undefined;
 	const undo = undoVersion !== undefined;
 	const slots: Slot[] = [],
 		locks = new Set<string>();
@@ -298,8 +331,9 @@ async function commit(
 			plan.push({ key, before, after, version });
 		}
 		requireMatch(plan.length > 0);
+		if (owner) requireMatch(plan.length === 1 && plan[0].key.endsWith(".tscn") && plan[0].before !== null);
+		if (placement) requireMatch(!!owner?.peers && /^[a-f0-9]{64}$/.test(placement.inventory));
 		if (asset) {
-			requireMatch(plan.length === 1 && plan[0].key.endsWith(".tscn") && plan[0].before !== null);
 			const { format, key, data } = asset;
 			requireMatch(typeof key === "string" && assetName.exec(key)?.[1] === format && !reserved.test(key));
 			requireMatch(Buffer.isBuffer(data) && data.length <= 131072);
@@ -308,6 +342,7 @@ async function commit(
 			plan.push({ format, key, before: null, after, version: "" });
 		}
 		const paths = [folder, ...plan.map((c) => join(folder, c.key))].map(lockKey);
+		if (placement) paths.push(lockKey(join(folder, placement.key)));
 		requireMatch(new Set(paths).size === paths.length);
 		requireMatch(!paths.some((path) => busy.has(path)), "Dosya başka bir işlemde. Tekrar dene.");
 		for (const path of paths) {
@@ -315,9 +350,10 @@ async function commit(
 			locks.add(path);
 		}
 		await guardRoot(root);
-		if (!undo || asset) {
+		if (!undo || owner) {
 			const project = await readProject(folder);
 			requireMatch(project.info.folder === folder);
+			if (placement) requireMatch([...project.images, ...project.sounds, ...project.models].includes(placement.key));
 			for (const c of plan) {
 				if ("format" in c) requireMatch(project[formats[c.format].files].includes(c.key) === undo);
 				else requireMatch(project.files.includes(c.key) === (c.before !== null));
@@ -325,9 +361,10 @@ async function commit(
 		}
 		// The server keeps this receipt private. Bind both installed identities
 		// and the original asset digest, never a preview encoding or serialized bytes.
-		const sceneParent = asset ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
+		const sceneParent = owner ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
 		const reviewed = plan.map((c) => ("format" in c ? { key: c.key, [c.format]: hash(c.after), sceneParent } : c));
-		const receipt = (versions: string[]) => [hash(JSON.stringify([root, reviewed, versions])), ...versions].join(";");
+		const subject = placement ? { placement, sceneParent, reviewed } : reviewed;
+		const receipt = (versions: string[]) => [hash(JSON.stringify([root, subject, versions])), ...versions].join(";");
 		const versions = undoVersion?.split(";").slice(1) ?? [];
 		if (undo) requireMatch(versions.length === plan.length && receipt(versions) === undoVersion);
 		for (const [i, { key, before, after, version }] of plan.entries()) {
@@ -352,9 +389,10 @@ async function commit(
 			slot.mode = await verifyPublic(slot, from);
 			slots.push(slot);
 		}
-		if (!undo || asset) {
+		if (!undo || owner) {
 			authorize();
 			requireMatch(await check());
+			if (placement) requireMatch(!(await mediaConflict(folder, placement.key, true)));
 		}
 		for (const slot of slots) {
 			authorize();
@@ -364,16 +402,17 @@ async function commit(
 		// Publish the asset before its reference, and undo in the opposite
 		// order. Recheck both slots after the owner's callback and staging.
 		const checkPeers = async () => {
-			if (peers) requireMatch(await peers(new Set(slots.map((slot) => slot.temp))));
+			if (owner?.peers) requireMatch(await owner.peers(new Set(slots.map((slot) => slot.temp))));
+			if (placement) requireMatch(!(await mediaConflict(folder, placement.key, true)));
 		};
-		if (asset) {
+		if (owner) {
 			await checkPeers();
 			for (const slot of slots) await verifyPublic(slot, slot.from);
-			if (!undo) slots.reverse();
+			if (asset && !undo) slots.reverse();
 		}
 		for (const slot of slots) await install(slot, authorize);
 		// Retain every original until the entire installed set passes together.
-		if (asset) await checkPeers();
+		if (owner) await checkPeers();
 		for (const slot of slots) {
 			await verifyPublic(slot, slot.to);
 			if (slot.moved) await verify(join(slot.temp, "original"), slot.from);

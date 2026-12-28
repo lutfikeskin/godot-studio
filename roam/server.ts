@@ -127,6 +127,13 @@ export default defineFacet((host) => {
 		(_params, _principal, _admitted, self) => {
 			const signIns = self.get(SignIns, {});
 			return {
+				preparePlacement: async ({ x, y, z, ...input }, ctx) =>
+					imports.preparePlacement(owner(ctx.principal), {
+						...input,
+						x: x / 1000,
+						y: y / 1000,
+						z: z === undefined ? undefined : z / 1000,
+					}),
 				prepareMedia: async ({ x, y, z, ...input }, ctx) =>
 					imports.prepare(owner(ctx.principal), {
 						...input,

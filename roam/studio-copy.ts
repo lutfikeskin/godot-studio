@@ -58,6 +58,8 @@ export const studioCopy = {
 		demoHelp: "WASD   Move    ·    E   Open gate",
 		closeAgent: "Close agent panel",
 		closeInspector: "Close Inspector panel",
+		sceneDrop2d: "Drop to review a placement · Local position",
+		sceneDrop3d: "Drop to review a placement · Local ground plane (Y = 0)",
 		dropHint: "Drop to preview a quote · No message will be sent",
 		review: "Project Review",
 		openSession: "Start empty session",
@@ -66,6 +68,7 @@ export const studioCopy = {
 		nodes: (count: number) =>
 			`${count === -2 ? "20,000+" : count === -1 ? "…" : count} ${count === 1 ? "node" : "nodes"}`,
 		notices: {
+			noPosition: "No position at this point. Try another spot or use Place in scene to enter coordinates.",
 			changed: "These values have changed. Review the list and quote again.",
 			tooLong: "The quote exceeds 32,000 characters.",
 			kept: "Could not open the session. Your preview is still here.",
@@ -138,6 +141,8 @@ export const studioCopy = {
 		demoHelp: "WASD   Hareket    ·    E   Geçidi aç",
 		closeAgent: "Agent panelini kapat",
 		closeInspector: "Inspector panelini kapat",
+		sceneDrop2d: "Yerleştirmeyi incelemek için bırak · Yerel konum",
+		sceneDrop3d: "Yerleştirmeyi incelemek için bırak · Yerel zemin (Y = 0)",
 		dropHint: "Alıntı önizlemesine bırak · Mesaj gönderilmez",
 		review: "Proje Review",
 		openSession: "Boş oturum aç",
@@ -145,6 +150,8 @@ export const studioCopy = {
 		demoWarning: "Geçici sahne · Değişiklikler kaydedilmez",
 		nodes: (count: number) => `${count === -2 ? "20.000+" : count === -1 ? "…" : count} düğüm`,
 		notices: {
+			noPosition:
+				"Bu noktada konum belirlenemedi. Başka bir noktaya bırak veya Sahneye yerleştir ile koordinat gir.",
 			changed: "Değerler değişti. Listeyi kontrol edip tekrar alıntıla.",
 			tooLong: "Alıntı 32.000 karakteri aşıyor.",
 			kept: "Oturum açılamadı. Önizleme korunuyor.",

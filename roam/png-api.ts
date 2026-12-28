@@ -13,7 +13,15 @@ export type PngTarget = {
 	y: number;
 	z?: number;
 };
+export type PlacementDraft = {
+	id: string;
+	run: string;
+	key: string;
+	sha256: string;
+	point?: { x: number; y: number; z?: number };
+};
 export type PngProposal = {
+	existing?: boolean;
 	ticket: string;
 	key: string;
 	scene: string;
@@ -36,6 +44,14 @@ export type PngResponse = {
 	done?: boolean;
 };
 export type PngActions = {
+	preparePlacement: (
+		run: string,
+		key: string,
+		sha256: string,
+		x: number,
+		y: number,
+		z?: number,
+	) => Promise<PngResponse>;
 	prepare: (run: string, key: string, data: string, x: number, y: number, z?: number) => Promise<PngResponse>;
 	apply: (ticket: string) => Promise<PngResponse>;
 	discard: (ticket: string) => Promise<void>;

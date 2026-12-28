@@ -55,6 +55,7 @@ const importResult = obj({
 	proposal: opt(
 		obj({
 			ticket,
+			existing: opt(bool()),
 			key: path,
 			scene: path,
 			kind: union([
@@ -77,12 +78,24 @@ const importResult = obj({
 	),
 });
 export const Library = studioPlugin.remote("library", {
-	version: 5,
+	version: 6,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
 	methods: {
+		preparePlacement: method(
+			obj({
+				folder: path,
+				run: path,
+				key: path,
+				sha256: str({ min: 64, max: 64 }),
+				x: coord,
+				y: coord,
+				z: opt(coord),
+			}),
+			importResult,
+		),
 		prepareMedia: method(
 			obj({
 				folder: path,
