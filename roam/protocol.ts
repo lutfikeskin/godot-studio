@@ -1,0 +1,202 @@
+import { hierarchy } from "./hierarchy.ts";
+export type Mode = "inspect" | "play";
+export type Vector = [number, number] | [number, number, number];
+export interface SceneItem {
+	id: string;
+	name: string;
+	type: string;
+	source: string;
+	script: string;
+	parent: string;
+	controller: string;
+	rect?: [number, number, number, number];
+	path: string;
+	position?: Vector;
+	local?: Vector;
+	layer?: "2d" | "3d" | "ui" | "other";
+	owner?: string;
+	origin?: string;
+	relative?: string;
+	links?: string[];
+	visible?: boolean;
+	readOnly?: boolean;
+	slot?: number;
+	count?: number;
+	runtimeOnly?: boolean;
+}
+interface BaseScene {
+	type: "scene";
+	frame: number;
+	mode: Mode;
+	selected: string;
+	items: SceneItem[];
+}
+interface Demo extends BaseScene {
+	run?: undefined;
+	structure?: SceneItem[];
+	status?: "hit";
+	powered: boolean;
+	opened: boolean;
+}
+export interface Runtime extends BaseScene {
+	request?: number;
+	childCount?: number;
+	run: string;
+	resource: string;
+	undo: boolean;
+	truncated: boolean;
+	status: string;
+	camera: "2d" | "3d";
+}
+export type Scene = Demo | Runtime;
+export type Message = Scene | { type: "metrics"; fps: number; p95: number } | { type: "failure"; message: string };
+export type Command =
+	| { op: "select"; id: string }
+	| { op: "page"; id: string; offset: number }
+	| { op: "index" }
+	| { op: "quote"; id: string; request: number }
+	| { op: "mode"; id: Mode }
+	| { op: "home" | "reset" | "focus" | "undo" }
+	| { op: "set"; id: string; axis: "x" | "y" | "z"; value: number; expected?: number };
+
+export function field(x: unknown): x is string {
+	return typeof x === "string" && x.length <= 1024 && !/[\r\n\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(x);
+}
+function vector(x: unknown, dim: number) {
+	return Array.isArray(x) && x.length === dim && Array.from(x).every(Number.isFinite);
+}
+function validNode(o: unknown, runtime: boolean): o is SceneItem {
+	if (!o || typeof o !== "object") return false;
+	const n = o as SceneItem;
+	if (
+		!n.id ||
+		![n.id, n.name, n.path, n.type, n.source, n.script, n.parent, n.controller].every(field) ||
+		(n.rect !== undefined && !vector(n.rect, 4))
+	)
+		return false;
+	if (!runtime)
+		return (
+			(n.readOnly === undefined || typeof n.readOnly === "boolean") &&
+			(n.position === undefined || vector(n.position, 3))
+		);
+	const dim = n.layer === "2d" ? 2 : n.layer === "3d" ? 3 : 0;
+	return (
+		/^-?\d{1,21}$/.test(n.id) &&
+		[n.owner, n.origin, n.relative].every(field) &&
+		(n.visible === undefined || typeof n.visible === "boolean") &&
+		(n.runtimeOnly === undefined || typeof n.runtimeOnly === "boolean") &&
+		Array.isArray(n.links) &&
+		n.links.length <= 8 &&
+		n.links.every(field) &&
+		(dim
+			? vector(n.position, dim) && vector(n.local, dim)
+			: n.position === undefined && n.local === undefined && (n.layer === "ui" || n.layer === "other"))
+	);
+}
+export function decode(data: unknown, token?: string): Message | undefined {
+	if (!data || typeof data !== "object" || !("channel" in data) || data.channel !== "studio.1") return;
+	const packet = data as unknown as Message;
+	if (packet.type === "metrics" && Number.isFinite(packet.fps) && Number.isFinite(packet.p95)) return packet;
+	if (packet.type === "failure" && typeof packet.message === "string" && packet.message.length <= 512) return packet;
+	if (
+		packet.type !== "scene" ||
+		!Array.isArray(packet.items) ||
+		packet.items.length > (token ? 2000 : 100) ||
+		!Number.isSafeInteger(packet.frame) ||
+		!field(packet.selected) ||
+		!["play", "inspect"].includes(packet.mode)
+	)
+		return;
+	const ids = new Set<string>();
+	const paths = new Set<string>();
+	for (const item of packet.items) {
+		if (!validNode(item, !!token) || ids.has(item.id) || !item.path || paths.has(item.path)) return;
+		ids.add(item.id);
+		paths.add(item.path);
+	}
+	if (packet.selected && !ids.has(packet.selected)) return;
+	if (packet.run !== undefined) {
+		if (
+			token &&
+			field(packet.run) &&
+			packet.run.startsWith(`${token}:`) &&
+			field(packet.resource) &&
+			field(packet.status) &&
+			typeof packet.undo === "boolean" &&
+			typeof packet.truncated === "boolean" &&
+			(packet.camera === "2d" || packet.camera === "3d")
+		)
+			return packet;
+	} else if (!token && packet.selected && typeof packet.powered === "boolean" && typeof packet.opened === "boolean") {
+		if (packet.structure !== undefined) {
+			if (!Array.isArray(packet.structure) || packet.structure.length > 2000) return;
+			const known = new Set<string>();
+			const byPath = new Set<string>();
+			for (const n of packet.structure) {
+				if (!validNode(n, false) || !n.path || known.has(n.id) || byPath.has(n.path)) return;
+				known.add(n.id);
+				byPath.add(n.path);
+			}
+		}
+		return packet;
+	}
+	return;
+}
+export function quote(scene: Scene, item: SceneItem, project?: string): string {
+	const live = scene.run !== undefined;
+	const tree = hierarchy(scene.items);
+	const children = tree.children.get(item.id) ?? [];
+	const parent = tree.parents.get(item.id);
+	const count = live ? (scene.childCount ?? children.length) : children.length;
+	// Match the same relative child of *other* instantiations of a PackedScene.
+	// Never infer shared identity merely from a node label or class.
+	const peers =
+		live && item.source && item.relative
+			? scene.items.filter(
+					(n) => n.origin !== item.origin && n.source === item.source && n.relative === item.relative,
+				)
+			: [];
+	const controller = tree
+		.trail(item.id)
+		.slice(0, -1)
+		.reverse()
+		.find((n) => n.script);
+	const parts = children.slice(0, 12).map((n) => {
+		const label = n.path.split("/").at(-1);
+		return `${label} (${n.type})${n.script ? ` · ${n.script}` : ""}`;
+	});
+	return [
+		live
+			? `[Godot Studio · ${project} · Inspect · kare ${scene.frame}]`
+			: `[Godot Studio · Relay Point · Demo · çalışma anı · kare ${scene.frame}]`,
+		`${item.name} (${item.type}) · ${item.path}`,
+		live ? `Açık sahne: ${scene.resource} · Çalışma: ${scene.run} · Nesne: ${item.id}` : null,
+		item.runtimeOnly
+			? "Yalnızca bu karede · Kalıcı kaynak doğrulanmadı; çalışma yolunu dosya hedefi olarak kullanma."
+			: `Sahne: ${item.source || "çalışma anında oluşturuldu"}`,
+		item.origin && !item.runtimeOnly ? `Sahne örneği: ${item.origin} · Kaynak yolu: ${item.relative}` : null,
+		item.owner ? `Sahip: ${item.owner}` : null,
+		item.parent ? `Üst düğüm: ${item.parent}${parent ? ` (${parent.type})` : ""}` : null,
+		controller?.script ? `En yakın üst betik: ${controller.path} · ${controller.script}` : null,
+		peers.length
+			? `Aynı kaynakta diğer örnekler (${peers.length}, seçili değil): ${peers
+					.slice(0, 4)
+					.map((n) => n.path)
+					.join("; ")}${peers.length > 4 ? "…" : ""}`
+			: null,
+		children.length
+			? `Doğrudan alt düğümler (${count}): ${parts.join("; ")}${count > parts.length ? `; +${count - parts.length} daha` : ""}`
+			: null,
+		live && scene.truncated ? "Not: kaynak dizini kısmi; diğer örneklerin listesi eksik olabilir." : null,
+		item.controller ? `Sahne kodu: ${item.controller}` : null,
+		item.script ? `Script: ${item.script}` : null,
+		item.rect ? `Arayüz (x, y, genişlik, yükseklik): (${item.rect.join(", ")}) px` : null,
+		item.position ? `Dünya konumu: (${item.position.join(", ")})` : null,
+		item.local ? `Yerel konum: (${item.local.join(", ")})` : null,
+		item.visible !== undefined ? `Görünür: ${item.visible ? "evet" : "hayır"}` : null,
+		item.links?.length ? `Sinyaller: ${item.links.join(" · ")}` : null,
+		!live ? `Kristal: ${scene.powered ? "alındı" : "alınmadı"} · Geçit: ${scene.opened ? "açık" : "kapalı"}` : null,
+	]
+		.filter(Boolean)
+		.join("\n");
+}

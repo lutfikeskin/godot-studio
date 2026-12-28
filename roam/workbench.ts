@@ -1,0 +1,354 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { pack } from "./archive.ts";
+import { type Change, commitBundle, directoryId, fileVersion, type ProjectRoot } from "./bundle-commit.ts";
+import type { Manifest, ProjectQuery, ReviewPreview, StageFile, SubmitProject } from "./frame-access.ts";
+import { dependencies, mountWeb, previewSize, readProject, textFile } from "./library.ts";
+import { checkResources } from "./resource-ids.ts";
+import { buildScene, sceneGuide } from "./scene-build.ts";
+import { hash } from "./transaction.ts";
+
+const totalLimit = 3 * 1024 * 1024,
+	fileLimit = 131072,
+	changeLimit = 192 * 1024;
+const editable = (key: string) => /\.(gd|tscn)$/.test(key);
+const canCreate = (key: string) =>
+	/^[A-Za-z_][A-Za-z0-9_]{0,59}\.(tscn|gd)$/.test(key) && !/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(key);
+const clean = (text: string) =>
+	!/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(
+		text
+			.replace(/^\uFEFF/, "")
+			.replaceAll("\r\n", "\n")
+			.replace(/[\t\n]/g, ""),
+	) && Buffer.from(text).toString() === text;
+type File = { text: string; version: string; digest: string };
+type Snapshot = ProjectRoot & {
+	main: string;
+	mainUid?: string;
+	scene: string;
+	stamp: string;
+	files: Map<string, File>;
+	settings: Buffer;
+	config: Map<string, string[]>;
+	viewport: { width: number; height: number };
+};
+export type Bundle = ProjectRoot & { stamp: string; scene: string; changes: Change[]; view: ReviewPreview };
+
+// The server is the only authority for existing paths. Config is included in
+// the conflict stamp and owner download, never in tool results or draft edits.
+export async function capture(folder: string, scene: string): Promise<Snapshot> {
+	const rootId = await directoryId(folder);
+	const { info, config, settings, mainUid, files: keys } = await readProject(folder);
+	if (info.folder !== folder || !info.scenes.includes(scene)) throw Error();
+	const files = new Map<string, File>();
+	let remaining = totalLimit;
+	for (const key of keys.sort()) {
+		if (!clean(key)) throw Error();
+		const path = join(folder, key);
+		const version = editable(key) ? await fileVersion(path) : "";
+		const bytes = await textFile(folder, key, Math.min(remaining, fileLimit));
+		remaining -= bytes.length;
+		const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+		if (!clean(text) || (version && version !== (await fileVersion(path)))) throw Error();
+		files.set(key, { text, version, digest: hash(bytes) });
+	}
+	if ((await directoryId(folder)) !== rootId) throw Error();
+	const stamp = hash(JSON.stringify([rootId, hash(settings), ...[...files].map(([key, f]) => [key, f.digest])]));
+	return {
+		folder,
+		rootId,
+		scene,
+		main: info.main,
+		mainUid,
+		viewport: previewSize(config),
+		config,
+		settings,
+		files,
+		stamp,
+	};
+}
+export function inventory(s: Snapshot, ticket: string): Manifest {
+	return {
+		ticket,
+		viewport: s.viewport,
+		main: s.main,
+		scene: s.scene,
+		rows: [...s.files].map(([key, f]) => ({
+			key,
+			editable: !!f.version,
+			bytes: Buffer.byteLength(f.text),
+			hash: f.digest,
+		})),
+	};
+}
+export function archive(s: Snapshot) {
+	const { issue } = checkResources(new Map([...s.files].map(([k, v]) => [k, v.text])), s.main, s.mainUid);
+	if (issue) throw Error(issue);
+	const entries = new Map<string, Buffer>([["project.godot", s.settings]]);
+	for (const [key, f] of s.files) {
+		for (const dep of dependencies(key, f.text)) if (!s.files.has(dep)) throw Error();
+		entries.set(key, Buffer.from(f.text));
+	}
+	return pack(entries).toString("base64");
+}
+export async function saveBundle(bundle: Bundle, valid: () => boolean, version?: string) {
+	const { folder, scene, stamp } = bundle;
+	return commitBundle(
+		bundle,
+		bundle.changes,
+		valid,
+		async () => (await capture(folder, scene)).stamp === stamp,
+		version,
+	);
+}
+
+const rules =
+	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
+export function workbench(s: Snapshot) {
+	const draft = new Map<string, Change>();
+	let revision = randomUUID();
+	function files() {
+		const contents = new Map([...s.files].map(([key, f]) => [key, f.text]));
+		for (const c of draft.values()) contents.set(c.key, c.after);
+		return contents;
+	}
+	let checked: { revision: string; result: ReturnType<typeof checkResources> } | undefined;
+	function identities() {
+		if (checked?.revision !== revision) checked = { revision, result: checkResources(files(), s.main, s.mainUid) };
+		return checked.result;
+	}
+	const uidIssue = () => identities().issue;
+	const bodyOf = (key: string) => draft.get(key)?.after ?? s.files.get(key)?.text;
+	function project({ key, offset = 0, find, links }: ProjectQuery) {
+		const data = files();
+		const meta = {
+			revision,
+			main: s.main,
+			scene: s.scene,
+			viewport: s.viewport,
+			count: data.size,
+			uidIssue: uidIssue(),
+			changed: [...draft.keys()],
+		};
+		if (find) {
+			let skip = offset;
+			const matches: { key: string; line: number; excerpt: string }[] = [];
+			for (const [name, body] of data) {
+				if (key && key !== name) continue;
+				let line = 0;
+				for (const row of body.split("\n")) {
+					line++;
+					const index = row.indexOf(find);
+					if (index < 0 || skip-- > 0) continue;
+					if (matches.length >= 30) return { ...meta, matches, nextOffset: offset + matches.length };
+					matches.push({ key: name, line, excerpt: row.slice(Math.max(0, index - 60), index + 160) });
+				}
+			}
+			return { ...meta, matches };
+		}
+		if (key) {
+			const body = bodyOf(key);
+			if (body === undefined) return { error: "Not in this project snapshot." };
+			const references: string[] = [];
+			for (const [name, source] of data) if (new Set(dependencies(name, source)).has(key)) references.push(name);
+			if (links) {
+				const edges = [
+					...[...new Set(dependencies(key, body))].map((dep) => ({
+						uses: dep.slice(0, 230),
+						resolved: data.has(dep) && !identities().conflicts.get(key)?.has(dep),
+					})),
+					...references.map((usedBy) => ({ usedBy })),
+				];
+				return {
+					...meta,
+					key,
+					edges: edges.slice(offset, offset + 36),
+					nextOffset: offset + 36 < edges.length ? offset + 36 : null,
+				};
+			}
+			let end = Math.min(offset + 12000, body.length);
+			if (end < body.length && /[\uD800-\uDBFF]/.test(body[end - 1])) end--;
+			return {
+				...meta,
+				key,
+				sha256: hash(body),
+				offset,
+				text: body.slice(offset, end),
+				nextOffset: end < body.length ? end : null,
+				usedBy: references.slice(0, 16),
+				usedByCount: references.length,
+			};
+		}
+		const list = [...data].slice(offset, offset + 16).map(([name, body]) => {
+			const deps = [...new Set(dependencies(name, body))];
+			return {
+				key: name,
+				bytes: Buffer.byteLength(body),
+				editable: !!s.files.get(name)?.version || draft.has(name),
+				dependencies: deps.slice(0, 4).map((d) => d.slice(0, 230)),
+				dependencyCount: deps.length,
+				...(name.endsWith(".tscn")
+					? {
+							nodes: body.match(/^\[node\s/gm)?.length ?? 0,
+							instances: body.match(/^\[node\b[^\n]*\binstance=/gm)?.length ?? 0,
+						}
+					: {}),
+				...(name.endsWith(".gd")
+					? {
+							methods: [...body.matchAll(/^(?:static )?func\s+([\p{L}\p{N}_]+)/gmu)]
+								.slice(0, 6)
+								.map((m) => m[1].slice(0, 60)),
+						}
+					: {}),
+			};
+		});
+		return {
+			...meta,
+			files: list,
+			nextOffset: offset + list.length < data.size ? offset + list.length : null,
+			...(!offset ? { rules, sceneGuide } : {}),
+		};
+	}
+	function stage({ key, revision: expected, mode, body }: StageFile) {
+		if (expected !== revision) return { error: "Stale draft. Read project({}) again." };
+		const f = s.files.get(key),
+			source = bodyOf(key) ?? null;
+		if (!editable(key) || (f ? !f.version : !canCreate(key)))
+			return { error: "Not an editable file or valid new root key." };
+		if (!f && [...files().keys()].some((n) => n !== key && n.toLowerCase() === key.toLowerCase()))
+			return { error: "File name collision." };
+		if (mode === "reset") draft.delete(key);
+		else {
+			if (!body || body.length > 48000) return { error: "Missing or oversized body." };
+			let after: string;
+			try {
+				if (mode === "scene" && key.endsWith(".tscn")) after = buildScene(source, JSON.parse(body));
+				else if (mode === "file") after = body;
+				else if (mode === "replace" && source !== null) {
+					const { before, after: to } = JSON.parse(body);
+					if (
+						typeof before !== "string" ||
+						!before ||
+						typeof to !== "string" ||
+						source.indexOf(before) < 0 ||
+						source.indexOf(before) !== source.lastIndexOf(before)
+					)
+						return { error: "Expected one unique literal match." };
+					after = source.replace(before, () => to);
+				} else return { error: "Unsupported mode or file." };
+			} catch (e) {
+				return {
+					error:
+						e instanceof Error && !(e instanceof SyntaxError)
+							? e.message.slice(0, 300)
+							: "Invalid JSON for operation.",
+				};
+			}
+			if (!after.trim() || !clean(after) || Buffer.byteLength(after) > fileLimit)
+				return { error: "Invalid text, hidden controls or file size limit." };
+			if (
+				key.endsWith(".tscn") &&
+				(!/^\[gd_scene\b[^\n]*\bformat=3\b/.test(after.trimStart()) || !/^\[node\s/m.test(after))
+			)
+				return { error: "Expected a Godot 4 text scene with a root node." };
+			const change = { key, before: f?.text ?? null, after, version: f?.version ?? "" };
+			const proposed = [...draft.values()].filter((c) => c.key !== key);
+			if (after !== f?.text) proposed.push(change);
+			if (
+				proposed.length > 24 ||
+				proposed.reduce((total, c) => total + Buffer.byteLength(c.before ?? "") + Buffer.byteLength(c.after), 0) >
+					changeLimit
+			)
+				return { error: "Proposal exceeds file or byte budget." };
+			if (after === f?.text) draft.delete(key);
+			else draft.set(key, change);
+		}
+		revision = randomUUID();
+		return { status: "staged-in-memory", revision, changed: [...draft.keys()] };
+	}
+	function submit(edit: SubmitProject): Bundle | { error: string; key?: string; missing?: string } {
+		if (edit.revision !== revision || !draft.size) return { error: "Empty or outdated draft." };
+		if (!clean(edit.summary) || !edit.summary.trim() || /[\r\n\t]/.test(edit.summary))
+			return { error: "A one-line summary is required." };
+		const data = files();
+		if (data.size > 512 || [...data.values()].reduce((n, v) => n + Buffer.byteLength(v), 0) > totalLimit)
+			return { error: "Project too large." };
+		const issue = uidIssue();
+		if (issue) return { error: issue };
+		const visit = new Set([s.main, s.scene, ...draft.keys()]);
+		const scenes = new Map<string, string[]>();
+		for (const key of visit) {
+			const text = data.get(key);
+			if (text === undefined) return { error: "Missing dependency.", key };
+			const deps = [...new Set(dependencies(key, text))];
+			for (const name of deps) {
+				if (!data.has(name))
+					return { error: "Missing or unsupported dependency.", key, missing: name.slice(0, 230) };
+				visit.add(name);
+			}
+			if (key.endsWith(".tscn"))
+				scenes.set(
+					key,
+					deps.filter((dep) => dep.endsWith(".tscn")),
+				);
+		}
+		const active = new Set<string>(),
+			done = new Set<string>();
+		function cyclic(name: string): boolean {
+			if (active.has(name)) return true;
+			if (done.has(name)) return false;
+			active.add(name);
+			if (scenes.get(name)?.some(cyclic)) return true;
+			active.delete(name);
+			done.add(name);
+			return false;
+		}
+		if ([...scenes.keys()].some(cyclic)) return { error: "Circular scene dependency." };
+		const changes = [...draft.values()].map((c) => ({ ...c }));
+		const filesView = changes.map((c) => ({
+			key: c.key,
+			created: c.before === null,
+			before: c.before ?? "",
+			after: c.after,
+			base: hash(c.before ?? ""),
+			next: hash(c.after),
+		}));
+		const view = {
+			id: randomUUID(),
+			script: `${changes.length} dosya`,
+			node: changes.map((c) => c.key).join(" · "),
+			base: s.stamp,
+			next: hash(JSON.stringify(filesView)),
+			summary: edit.summary,
+			line: 0,
+			before: "",
+			after: "",
+			files: filesView,
+		};
+		return { folder: s.folder, rootId: s.rootId, stamp: s.stamp, scene: s.scene, changes, view };
+	}
+	function playPack(expected: string, scene: string, bridge: Buffer) {
+		if (expected !== revision || !scene.endsWith(".tscn")) throw Error();
+		const issue = uidIssue();
+		if (issue) throw Error(issue);
+		const needed = new Set([scene]),
+			pack = new Map<string, Buffer>();
+		for (const key of needed) {
+			const body = bodyOf(key);
+			if (body === undefined) throw Error();
+			pack.set(key, Buffer.from(body));
+			for (const dep of dependencies(key, body)) needed.add(dep);
+		}
+		return mountWeb(pack, scene, s.config, new Map([["playtest.gd", bridge]]), "playtest");
+	}
+	return {
+		project,
+		stage,
+		submit,
+		playPack,
+		uidIssue,
+		revision: () => revision,
+		main: s.main,
+		hasScene: (key: string) => key.endsWith(".tscn") && bodyOf(key) !== undefined,
+	};
+}

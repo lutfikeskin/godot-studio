@@ -1,0 +1,17 @@
+{
+  "name": "godot-studio-roam",
+  "description": "Open small Godot 4 projects, inspect and play scenes, and quote nodes into project-specific Pi conversations.",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "pi-roam-plugin"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.12.0"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.12.0"
+  }
+}

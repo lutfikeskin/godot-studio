@@ -1,0 +1,155 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { pluginFile } from "@earendil-works/chord/plugins";
+import {
+	allow,
+	type Ctx,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	forbidden,
+	type PiRoamPrincipal,
+} from "@earendil-works/pi-roam/v1";
+import { admitOwner, Http, type HttpRequest, type HttpResponse } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { frameFiles, frameHeaders } from "./assets.ts";
+import { serveFrames } from "./frame-server.ts";
+import { isolatedFrame } from "./isolated.ts";
+import { StageLaunch } from "./launch.ts";
+import { createProject, libraryError, projectPack, readProject } from "./library.ts";
+import { framePath, studioPlugin } from "./plugin.ts";
+import { Library } from "./projects.ts";
+import { sourceCatalog } from "./source-server.ts";
+
+const frame = "frame.html";
+const opaque = "sandbox.html";
+const assetPath = (name: string) => `${framePath}/${name}`;
+
+// Each subrequest needs its own one-use Pi URL. Never put a session credential in the game.
+// The HTML and asset names are built by us; no user project or remote source enters this route.
+async function serve(request: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
+	const principal = ctx.principal as PiRoamPrincipal | undefined;
+	if (principal?.kind !== "person" || principal.signIn === undefined) return { kind: "error", status: 403 };
+	const name = request.params.file;
+	if (name === opaque) {
+		const [loader, css, script] = await Promise.all(
+			["stage.js", "stage.css", "isolated.js"].map((key) => readFile(pluginFile(`dist/${key}`), "utf8")),
+		);
+		return isolatedFrame(loader, css, script);
+	}
+	if (!name || !Object.hasOwn(frameFiles, name)) return { kind: "error", status: 404 };
+	let data: Buffer;
+	try {
+		data = await readFile(pluginFile(`dist/${name}`));
+	} catch {
+		return { kind: "error", status: 404 };
+	}
+	if (name === frame) {
+		const signIns = await ctx.get(SignIns, {});
+		try {
+			let body = data.toString("utf8");
+			const resources: Record<string, string> = {};
+			for (const file of Object.keys(frameFiles)) {
+				if (file === frame) continue;
+				const { url } = await signIns.urlToken({ signIn: principal.signIn, path: assetPath(file) }, ctx);
+				if (file === "stage.css" || file === "stage.js" || file === "link.js") {
+					body = body.replace(`"./${file}"`, `"${url.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"`);
+				} else resources[file] = url;
+			}
+			body = body.replace("<body>", `<body data-assets="${encodeURIComponent(JSON.stringify(resources))}">`);
+			return { kind: "html", body, headers: frameHeaders };
+		} finally {
+			signIns.release();
+		}
+	}
+	return {
+		kind: "bytes",
+		mime: frameFiles[name],
+		size: data.byteLength,
+		inline: true,
+		download: name,
+		headers: frameHeaders,
+		read: async (offset, length) => data.subarray(offset, offset + length),
+	};
+}
+
+export default defineFacet((host) => {
+	const sources = sourceCatalog();
+	serveFrames(host, sources);
+	host.serve(
+		StageLaunch,
+		(_params, _principal, _admitted, self) => {
+			const signIns = self.get(SignIns, {});
+			return {
+				start: async (_args, ctx) => {
+					const caller = ctx.principal;
+					if (caller?.kind !== "person" || caller.signIn === undefined)
+						throw forbidden("Godot Studio: sign in to play");
+					return signIns.urlToken({ signIn: caller.signIn, path: assetPath(frame) }, ctx);
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(
+					principal.kind === "person" && principal.signIn !== undefined
+						? allow({})
+						: deny("Godot Studio: sign in to play"),
+				),
+		},
+	);
+	// Folder access is a separate owner-only contract, never an agent tool.
+	host.serve(
+		Library,
+		(_params, _principal, _admitted, self) => {
+			const signIns = self.get(SignIns, {});
+			return {
+				scan: async ({ folder }, ctx) => {
+					if (ctx.principal?.kind !== "person" || !ctx.principal.signIn) throw forbidden("Sign in required");
+					try {
+						return { project: (await readProject(folder)).info };
+					} catch (e) {
+						return { error: libraryError(e) };
+					}
+				},
+				create: async ({ parent, name, kind }, ctx) => {
+					if (ctx.principal?.kind !== "person" || !ctx.principal.signIn) throw forbidden("Sign in required");
+					try {
+						return { project: await createProject(parent, name, kind) };
+					} catch (e) {
+						return { error: libraryError(e) };
+					}
+				},
+				open: async ({ folder, scene }, ctx) => {
+					const caller = ctx.principal;
+					if (caller?.kind !== "person" || !caller.signIn) throw forbidden("Sign in required");
+					try {
+						const bridge = new Map<string, Buffer>();
+						for (const key of ["lens.gd", "scene_probe.gd", "outline.gd"])
+							bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));
+						const token = randomUUID();
+						const signIn = caller.signIn;
+						const zip = (
+							await projectPack(folder, scene, bridge, (root, files) =>
+								sources.record(token, signIn, root, files),
+							)
+						).toString("base64");
+						const { url } = await signIns.urlToken({ signIn: caller.signIn, path: assetPath(opaque) }, ctx);
+						const wasm = await signIns.urlToken({ signIn: caller.signIn, path: assetPath("stage.wasm") }, ctx);
+						return { frame: { url, wasm: wasm.url, zip, token } };
+					} catch (e) {
+						return { error: libraryError(e) };
+					}
+				},
+			};
+		},
+		{ admit: admitOwner },
+	);
+	contribute(host, studioPlugin.id("stage"), (self) => {
+		self.contribute(Http, {
+			csp: { "frame-src": ["'self'"] },
+			routes: { [`GET ${framePath}/:file`]: { handler: serve } },
+		});
+	});
+});

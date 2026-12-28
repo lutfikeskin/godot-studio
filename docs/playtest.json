@@ -1,0 +1,138 @@
+{
+  "independentModelRepeatedPlan": [
+    {
+      "op": "check",
+      "path": "Pilot",
+      "property": "x",
+      "cmp": "eq",
+      "value": 96,
+      "ms": 500
+    },
+    {
+      "op": "check",
+      "path": "Signal",
+      "property": "x",
+      "cmp": "eq",
+      "value": 520,
+      "ms": 0
+    },
+    {
+      "op": "check",
+      "path": "Victory",
+      "property": "exists",
+      "cmp": "eq",
+      "value": false,
+      "ms": 0
+    },
+    {
+      "op": "check",
+      "path": "HUD/Status",
+      "property": "text",
+      "cmp": "contains",
+      "value": "Use arrows to reach the signal",
+      "ms": 0
+    },
+    {
+      "op": "press",
+      "key": "ArrowRight",
+      "ms": 2500
+    },
+    {
+      "op": "check",
+      "path": "Pilot",
+      "property": "x",
+      "cmp": "gte",
+      "value": 521,
+      "ms": 200
+    },
+    {
+      "op": "check",
+      "path": "Pilot",
+      "property": "x",
+      "cmp": "lte",
+      "value": 600,
+      "ms": 0
+    },
+    {
+      "op": "check",
+      "path": "Victory",
+      "property": "exists",
+      "cmp": "eq",
+      "value": true,
+      "ms": 500
+    },
+    {
+      "op": "check",
+      "path": "HUD/Status",
+      "property": "visible",
+      "cmp": "eq",
+      "value": true,
+      "ms": 0
+    },
+    {
+      "op": "check",
+      "path": "HUD/Status",
+      "property": "text",
+      "cmp": "eq",
+      "value": "BEACON   /   Signal found!",
+      "ms": 500
+    }
+  ],
+  "scriptedBrowserTrials": [
+    {
+      "status": "error",
+      "steps": [],
+      "detail": "SCRIPT ERROR: Parse Error: Expected parameter name.    at: GDScript::reload (res://pilot.gd:2) ERROR: Failed to load script \"res://pilot.gd\" with error \"Parse error\".    at: load (modules/gdscript/gdscript_resource_format.cpp:46)"
+    },
+    {
+      "status": "failed",
+      "steps": [
+        {
+          "index": 0,
+          "elapsed": 8,
+          "actual": false
+        },
+        {
+          "index": 1,
+          "elapsed": 2165
+        },
+        {
+          "index": 2,
+          "elapsed": 2516,
+          "actual": 96
+        }
+      ],
+      "detail": ""
+    },
+    {
+      "status": "passed",
+      "steps": [
+        {
+          "index": 0,
+          "elapsed": 12,
+          "actual": false
+        },
+        {
+          "index": 1,
+          "elapsed": 2180
+        },
+        {
+          "index": 2,
+          "elapsed": 2180,
+          "actual": 600
+        },
+        {
+          "index": 3,
+          "elapsed": 2180,
+          "actual": true
+        },
+        {
+          "index": 4,
+          "elapsed": 2184,
+          "actual": "BEACON   /   Signal found!"
+        }
+      ],
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+html,
+body,
+#scene {
+	display: block;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	border: 0;
+	overflow: hidden;
+	outline: 0;
+	touch-action: none;
+	background: #1e2938;
+	color: #eaf4ff;
+}
+#boot {
+	position: fixed;
+	top: 48%;
+	width: 100%;
+	text-align: center;
+	font: 14px system-ui;
+	pointer-events: none;
+}

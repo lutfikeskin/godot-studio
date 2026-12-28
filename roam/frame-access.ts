@@ -1,0 +1,202 @@
+import {
+	arr,
+	bool,
+	editor,
+	int,
+	method,
+	obj,
+	opt,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	ThingId,
+} from "@earendil-works/pi-roam/v1";
+import { Location } from "@earendil-works/pi-roam/v1/harness";
+import { studioPlugin } from "./plugin.ts";
+
+export const frameLabels = studioPlugin.messages({
+	en: {
+		title: "Godot Studio",
+		read: "Inspect shared Godot frames and approved project sources; propose changes for Review",
+		status: "See the Godot Studio connection",
+	},
+	tr: {
+		title: "Godot Studio",
+		read: "Paylaşılan kareyi, izinli kaynakları incele ve Review için değişiklik öner",
+		status: "Godot Studio bağlantısını gör",
+	},
+	de: {
+		title: "Godot Studio",
+		read: "Freigegebene Godot-Daten und Projektquellen prüfen und Änderungen vorschlagen",
+		status: "Godot-Studio-Verbindung sehen",
+	},
+});
+const run = str({ min: 1, max: 120 });
+export const ExactNode = obj({ run, frame: int({ min: 0 }), id: str({ min: 1, max: 21 }) });
+export const ReadResult = obj({ available: bool(), data: opt(str({ max: 48000 })) });
+export type Result = Static<typeof ReadResult>;
+const grant = str({ min: 1, max: 64 });
+const sha = str({ min: 64, max: 64 });
+export const Suggestion = obj({
+	target: ExactNode,
+	sha256: sha,
+	summary: str({ min: 1, max: 300 }),
+	before: str({ min: 1, max: 6000 }),
+	after: str({ max: 6000 }),
+});
+export type Suggestion = Static<typeof Suggestion>;
+const receipt = { id: grant, script: str(), node: str(), base: sha, next: sha };
+const delta = obj({ key: str(), created: bool(), before: str(), after: str(), base: sha, next: sha });
+const preview = obj({
+	...receipt,
+	line: int(),
+	before: str(),
+	after: str(),
+	summary: str(),
+	files: opt(arr(delta)),
+	trial: opt(str()),
+});
+export type ReviewPreview = Static<typeof preview>;
+const status = obj({
+	armed: bool(),
+	busy: bool(),
+	script: opt(obj({ editable: bool(), ready: bool() })),
+	desk: opt(grant),
+	project: opt(grant),
+	pending: opt(preview),
+	undo: opt(obj(receipt)),
+});
+export type ReviewStatus = Static<typeof status>;
+export const ReviewDesk = studioPlugin.remote("review-desk", {
+	version: 1,
+	params: { session: SessionId, machine: str(), folder: str() },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { status },
+	methods: {
+		reject: method(obj({ id: grant }), bool()),
+		apply: method(obj({ id: grant, next: sha }), str()),
+		undo: method(obj({ id: grant, base: sha }), str()),
+		finish: method(obj({ desk: grant, discard: opt(grant) }), bool()),
+	},
+});
+const sourcePreview = obj({
+	ticket: grant,
+	script: str({ max: 240 }),
+	sha256: str({ max: 64 }),
+	text: str({ max: 24576 }),
+});
+export type SourcePreview = Static<typeof sourcePreview>;
+const fileKey = str({ min: 1, max: 230 });
+export const ProjectQuery = obj({
+	key: opt(fileKey),
+	offset: opt(int({ min: 0, max: 3200000 })),
+	find: opt(str({ min: 1, max: 120 })),
+	links: opt(bool()),
+});
+export type ProjectQuery = Static<typeof ProjectQuery>;
+export const StageFile = obj({
+	revision: grant,
+	key: fileKey,
+	mode: str({ min: 1, max: 12 }),
+	body: opt(str({ max: 48000 })),
+});
+export type StageFile = Static<typeof StageFile>;
+export const SubmitProject = obj({ revision: grant, summary: str({ min: 1, max: 300 }) });
+export type SubmitProject = Static<typeof SubmitProject>;
+const manifest = obj({
+	ticket: grant,
+	viewport: obj({ width: int(), height: int() }),
+	main: fileKey,
+	scene: fileKey,
+	rows: arr(obj({ key: fileKey, bytes: int(), editable: bool(), hash: sha })),
+});
+export type Manifest = Static<typeof manifest>;
+export const PlayRequest = obj({ revision: grant, scene: opt(fileKey), plan: str({ min: 2, max: 12000 }) });
+export type PlayRequest = Static<typeof PlayRequest>;
+export const TrialId = obj({ id: grant });
+const job = { ticket: grant, id: grant };
+export const ProjectScope = studioPlugin.remote("project-scope", {
+	version: 1,
+	params: { session: SessionId, view: grant },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { trial: str() },
+	methods: {
+		testing: method(obj({ ticket: grant, enable: bool() }), bool()),
+		begin: method(obj(job), obj({ frame: opt(obj({ url: str(), wasm: str(), zip: str(), token: grant })) })),
+		finishTest: method(
+			obj({ ...job, token: grant, observations: str({ max: 24000 }), error: str({ max: 1500 }) }),
+			bool(),
+		),
+		preview: method(obj({ at: Location, run }), obj({ manifest: opt(manifest), error: opt(str()) })),
+		peek: method(
+			obj({ ticket: grant, key: fileKey }),
+			obj({ text: opt(str()), uses: opt(arr(fileKey)), usedBy: opt(arr(fileKey)) }),
+		),
+		allow: method(obj({ ticket: grant, thing: ThingId }), obj({ grant: opt(grant), seconds: int() })),
+		close: method(obj({ ticket: grant }), bool()),
+		download: method(obj({ ticket: grant }), obj({ zip: opt(str()), error: opt(str()) })),
+	},
+});
+// No seed. Only a person may opt a session into this interface. The marker
+// persists, not the contents. No path parameter or command contract.
+export const FrameKind = studioPlugin.thing("frame", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	override: true,
+	input: obj({}),
+	state: {},
+	methods: {
+		tree: method(obj({ at: Location }), ReadResult),
+		inspect: method(obj({ at: Location, target: ExactNode }), ReadResult),
+		source: method(obj({ at: Location, target: ExactNode }), ReadResult),
+		project: method(obj({ at: Location, query: ProjectQuery }), ReadResult),
+		playtest: method(obj({ at: Location, edit: PlayRequest }), ReadResult),
+		report: method(obj({ at: Location, id: grant }), ReadResult),
+		stage: method(obj({ at: Location, edit: StageFile }), ReadResult),
+		submit: method(obj({ at: Location, edit: SubmitProject }), ReadResult),
+		reviewing: method(obj({}), bool()),
+		propose: method(obj({ at: Location, edit: Suggestion }), ReadResult),
+		connected: method(obj({}), bool()),
+	},
+	ticks: {
+		view: { for: "people", atLeast: editor, label: frameLabels.message("status"), gives: ["connected"] },
+		use: {
+			for: "agents",
+			atLeast: editor,
+			label: frameLabels.message("read"),
+			gives: [
+				"tree",
+				"inspect",
+				"source",
+				"reviewing",
+				"propose",
+				"project",
+				"stage",
+				"submit",
+				"playtest",
+				"report",
+			],
+		},
+	},
+});
+export const FrameShare = studioPlugin.remote("frame-share", {
+	version: 1,
+	params: { session: SessionId, view: str({ min: 1, max: 80 }) },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: {
+		share: method(
+			obj({ at: Location, thing: ThingId, body: str({ min: 1, max: 48000 }) }),
+			obj({ grant: str(), seconds: int() }),
+		),
+		revoke: method(obj({ grant }), bool()),
+		previewScript: method(obj({ grant }), obj({ preview: opt(sourcePreview) })),
+		approveScript: method(obj({ grant, ticket: grant }), bool()),
+		revokeScript: method(obj({ grant }), bool()),
+		startReview: method(obj({ grant }), bool()),
+	},
+});

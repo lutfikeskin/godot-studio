@@ -1,0 +1,7 @@
+{
+ "$schema":"https://pi.dev/schemas/pi-roam-plugin.schema.json",
+ "name":"lutfy.godot",
+ "version":"0.2.0",
+ "title":"Godot Studio",
+ "description":"Open small Godot 4 projects, inspect and play scenes, and quote nodes into project-specific Pi conversations."
+}

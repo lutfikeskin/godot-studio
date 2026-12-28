@@ -1,0 +1,50 @@
+{
+  "name": "godot-studio-roam",
+  "description": "Open small Godot 4 projects, inspect and play scenes, and quote nodes into project-specific Pi conversations.",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "pi-roam-plugin"
+  ],
+  "scripts": {
+    "build": "node scripts/export.mjs",
+    "start": "node scripts/serve.mjs",
+    "check": "tsc --noEmit && node --import ./scripts/test-links.mjs node_modules/@earendil-works/pi-roam/dist/pi-roam.js plugin check roam",
+    "test:viewport": "node scripts/probe.mjs",
+    "test:page": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 --test-force-exit test/roam.test.ts",
+    "bench": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/benchmark.mjs",
+    "lint": "biome check roam test standalone.tsx",
+    "test:display": "node --test test/display.test.mjs",
+    "lab:window": "node lab/window-probe.mjs",
+    "lab:forward": "node lab/probe.mjs forward",
+    "lab:web": "node lab/probe.mjs web",
+    "test:scenes": "node --test test/scene.test.mjs test/outline.test.mjs",
+    "lab:gl": "node lab/probe.mjs gl",
+    "test:projects": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs",
+    "test:tree": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/tree-test.mjs",
+    "test:library": "node --test test/library.test.mjs",
+    "test:transactions": "node --test test/transaction.test.mjs",
+    "test:playtest": "node --test test/test-plan.test.mjs test/input.test.mjs test/trial.test.mjs",
+    "test:workbench": "node --test test/workbench.test.mjs test/scene-build.test.mjs test/bundle-commit.test.mjs test/uid.test.mjs test/commit-review.test.mjs",
+    "test:agent": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=55000 --test-concurrency=1 test/agent.test.mjs test/review-desk.test.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.12.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.12.0",
+    "@types/node": "22.19.19",
+    "@testing-library/dom": "10.4.2",
+    "playwright-core": "1.60.0",
+    "typescript": "6.0.3",
+    "@biomejs/biome": "2.3.5",
+    "esbuild": "0.28.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "ws": "8.23.2"
+  },
+  "license": "UNLICENSED"
+}

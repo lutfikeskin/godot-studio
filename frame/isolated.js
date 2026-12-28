@@ -1,0 +1,78 @@
+// Built-in bootstrap only. The port is returned by the opaque sandbox, not
+// sent with wildcard-target project data from the signed-in parent.
+(() => {
+	const canvas = document.querySelector("#scene"),
+		boot = document.querySelector("#boot");
+	const channel = new MessageChannel();
+	const link = channel.port1;
+	const post = (packet) => link.postMessage({ ...packet, channel: "studio.1" });
+	let callback,
+		started = false,
+		failed = false;
+	function fail(detail) {
+		if (failed) return;
+		failed = true;
+		boot.hidden = false;
+		boot.textContent = String(detail).slice(0, 350);
+		post({ type: "failure", message: boot.textContent });
+	}
+	window.StudioTransport = {
+		bind(handler) {
+			callback = handler;
+			boot.hidden = true;
+		},
+		send(json) {
+			if (!failed) post(JSON.parse(json));
+		},
+	};
+	canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }));
+	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+	canvas.addEventListener("webglcontextlost", () => fail("WebGL bağlantısı kesildi."));
+	window.addEventListener("blur", () => callback?.('{"op":"blur"}'));
+	window.addEventListener("focus", () => callback?.('{"op":"resume"}'));
+	link.onmessage = ({ data }) => {
+		if (!started && data?.op === "load") {
+			started = true;
+			const assets = new Map();
+			for (const [file, bytes, mime] of [
+				["stage.zip", data.zip, "application/zip"],
+				["stage.wasm", data.wasm, "application/wasm"],
+			])
+				assets.set(file, URL.createObjectURL(new Blob([bytes], { type: mime })));
+			globalThis.studioAsset = (name) => {
+				if (!assets.has(name)) throw Error("Bu kaynak önizlemede kullanılamıyor.");
+				return assets.get(name);
+			};
+			window.StudioTransport.token = data.token;
+			const engine = new Engine({
+				canvas,
+				executable: "stage",
+				mainPack: "stage.zip",
+				focusCanvas: false,
+				persistentPaths: [],
+				canvasResizePolicy: 2,
+				args: ["--audio-driver", "Dummy"],
+				onExit: () => fail("Önizleme kapandı."),
+                onPrintError: (line) => {
+                    if(data.trial===true){
+                        post({type:"diagnostic",message:String(line).slice(0,500)});
+                        return;
+                    }
+                    console.error(line);
+					if (/SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load|Cannot open file/.test(line))
+						fail("Önizleme: " + line);
+				},
+			});
+			engine
+				.startGame()
+				.catch(fail)
+				.finally(() => {
+					for (const url of assets.values()) URL.revokeObjectURL(url);
+				});
+		} else if (callback && data?.channel === "host.1") {
+			// A cross-origin frame takes keyboard focus only on a real canvas press.
+			callback(JSON.stringify(data));
+		}
+	};
+	window.parent.postMessage({ channel: "studio.port" }, "*", [channel.port2]);
+})();
