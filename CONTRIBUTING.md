@@ -22,7 +22,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run lint` · `npm run check` | Biome, TypeScript and Pi plugin validation |
 | `npm run test:library` · `npm run test:transactions` | Source packaging, file identity and single-file rollback |
 | `npm run test:workbench` · `npm run test:playtest` | Scene composition, UID resolution, clean import, draft tests and input |
-| `npm run test:scenes` · `npm run test:tree` | Native selection, hierarchy, search and end-to-end selection timing |
+| `npm run test:scenes` · `npm run test:tree` | Native selection, hierarchy, search, end-to-end selection timing and [Inspector feasibility checks](lab/README.md#smart-inspector-feasibility) |
 | `npm run test:visual` | WebGL: precise post-draw observation and idle/physics input edges after readback |
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |

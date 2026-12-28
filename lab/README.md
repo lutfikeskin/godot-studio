@@ -29,3 +29,13 @@ Next it builds six small archives in memory and serves them individually to the 
 The test PNG was 124 bytes, `tile.png.import` was 916 bytes and the corresponding `.ctex` was 94 bytes. Those sizes and the background color are observations, not portable requirements. All positive cases require the exact generated color and no diagnostics.
 
 **Decision for future work:** Keep the original PNG as project source. Investigate generating a private, bounded preview remap and texture separately rather than trusting or copying a project’s `.godot` cache. The normal project reader still rejects unsupported imports. This experiment uses manually assembled packages; it does not implement a file picker, collision handling, asset permissions, editing, exporting or reimporting user textures. It does not cover transparency, custom import settings, different engine versions, full-image fidelity or macOS.
+
+## Smart Inspector feasibility
+
+Run `node --test --test-name-pattern=inspector test/handles.test.mjs`. This is a disposable headless Godot experiment, not an interface for editing real games. The first Editor Feel release only exposes position edits.
+
+- Re-entering an old angle or scale did **not** reproduce the exact matrix in the 4.7.2 Windows test. Store and guard the local basis, not just Euler fields. Preserve an independently changed position. A rotation setter lost shear, and a reflected X axis decomposed as three negative scales and a half turn. Leave ambiguous poses read-only initially.
+- Local visibility may be true under a hidden ancestor. Keep it distinct from effective visibility. For a 2D self tint, avoid changing the modulation inherited by children.
+- A direct change to one box's active material changed the second box as well. A private duplicate as a per-instance surface override preserved the other box and allowed restoring the original resource identity (including a missing override). An instance-wide material takes precedence. Start narrowly: one compatible surface with a known built-in material, no scripts or shaders, and no conflicting override.
+
+These assertions cover engine-side values and resource identities, not rendered colors, UI input, history conflict handling or disk persistence. Those require separate tests before shipping Inspector controls.

@@ -15,6 +15,7 @@ for (const [kind, proof] of [
 	["move", "MOVE_OK"],
 	["gizmo", "GIZMO_OK"],
 	["camera", "CAMERA_OK"],
+	["inspector", "INSPECTOR_OK"],
 ]) {
 	test("Godot Inspect: " + kind + " geometry and safety checks", () => {
 		mkdirSync(".cache", { recursive: true });
