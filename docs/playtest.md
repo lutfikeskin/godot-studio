@@ -2,6 +2,8 @@
 
 [Permissions and usage](../roam/README.md) · [Review screen from a real model run](playtest-model.png) · [Plan and test data](playtest.json) · [Orbit Post (Yörünge Postası)](playtest-orbit.png)
 
+A passing test alone never authorizes a write. [Tested Auto](tested-auto.md) requires its own explicit owner grant and a fresh eligible pass.
+
 ## Usage
 
 After sharing project sources in **Project Review** (Proje Review), choose **Manage permission** (İzni yönet) → **Playtest with the agent · off** (Agent ile oyun testi · kapalı) → **Allow 3 playtests** (3 oyun testine izin ver). Project or source access alone does not authorize playtests.

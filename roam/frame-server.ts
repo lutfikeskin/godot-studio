@@ -241,8 +241,9 @@ export function serveFrames(
 				},
 				project: async ({ at, query }) => {
 					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
-					return projects.call(caller.session, thing, at, (w, _, tests) => ({
+					return projects.call(caller.session, thing, at, (w, lease, tests) => ({
 						...w.project(query),
+						auto: reviews.auto(caller.session, lease),
 						testing: tests.info(),
 					}));
 				},
@@ -272,23 +273,9 @@ export function serveFrames(
 						true,
 					);
 				},
-				submit: async ({ at, edit }) => {
+				submit: async ({ at, edit }, ctx) => {
 					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
-					return projects.call(
-						caller.session,
-						thing,
-						at,
-						(w, lease, tests) => {
-							const patch = w.submit(edit);
-							if ("error" in patch) return patch;
-							const trial = tests.evidence(edit.revision);
-							if (trial) patch.view.trial = trial;
-							return reviews.submit(caller.session, lease, patch)
-								? { status: "pending-owner-review", files: patch.changes.map((c) => c.key) }
-								: { error: "Review unavailable." };
-						},
-						true,
-					);
+					return projects.submit(caller.session, thing, at, edit, ctx.abortSignal);
 				},
 				connected: async () => true,
 			};

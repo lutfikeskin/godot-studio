@@ -338,7 +338,9 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 	const self = {
 		writable: () => ({ set() {} }),
 		derive: () => "",
-		get: () => ({ thing: { value: at.machine } }),
+		get: () => ({ thing: { value: at.machine }, rows: {} }),
+		liveQuery: () => ({ value: { rows: [owner.principal], more: false } }),
+		on() {},
 		open: (_, close) => t.after(close),
 	};
 	const reviews = serveReviews(
@@ -351,6 +353,7 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 			serve(_, setup) {
 				scope = setup({ session }, owner.principal, {}, self);
 			},
+			references: () => ({ value: [{ params: { session }, principal: owner.principal }] }),
 		},
 		{ entry: async () => ({ folder, rootId, scene: main }) },
 		reviews,

@@ -56,3 +56,11 @@ jobs:
           npm run test:version-vault
           npm run test:version-store
           npm run test:native-files
+          npm run test:auto-desk
+      - name: Isolated owner and worker Auto protocol
+        run: |
+          # The protocol fixture assembles real draft packs, not a Web export.
+          mkdir -p roam/dist/bridge
+          cp bridge/*.gd roam/dist/bridge/
+          cp godot/__studio/{move_gizmo,position_tool,property_values,change_book,tint_value}.gd roam/dist/bridge/
+          npm run test:auto-worker
