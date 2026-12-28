@@ -33,6 +33,8 @@ import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
 import s from "./studio.module.css";
 import { type Feedback, studioCopy } from "./studio-copy.ts";
+import { type ChangeRow, changeReference } from "./visual.ts";
+import { VisualTray } from "./visual-changes.tsx";
 export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
 export type Game = {
 	destination: string;
@@ -286,6 +288,38 @@ export function Studio({
 	const waitingFor = useRef<
 		{ request: number; session?: string; run: string; id: string; lang: Language } | undefined
 	>(undefined);
+	const check = useRef<
+		| {
+				request: number;
+				session?: string;
+				run?: string;
+				source: string;
+				rows: ChangeRow[];
+				lang: Language;
+		  }
+		| undefined
+	>(undefined);
+	const receiveChanges = useEffectEvent((snapshot: Scene) => {
+		const pendingCheck = check.current;
+		if (!pendingCheck) return;
+		if (
+			snapshot.run !== pendingCheck.run ||
+			snapshot.mode !== "inspect" ||
+			binding ||
+			pendingCheck.session !== sessionKey
+		) {
+			check.current = undefined;
+			return;
+		}
+		if (snapshot.changeRequest !== pendingCheck.request) return;
+		check.current = undefined;
+		const source = snapshot.run !== undefined ? snapshot.resource : "res://relay.tscn";
+		const reference =
+			source === pendingCheck.source &&
+			changeReference(source, snapshot.run ?? "demo", pendingCheck.rows, snapshot.changes, pendingCheck.lang);
+		if (!reference) return setFeedback("changed");
+		append(reference);
+	});
 	const receiveQuote = useEffectEvent((snapshot: Runtime) => {
 		const pending = waitingFor.current;
 		if (
@@ -317,8 +351,16 @@ export function Studio({
 	useLayoutEffect(() => {
 		if (waitingFor.current?.session !== sessionKey || scene?.mode !== "inspect" || binding)
 			waitingFor.current = undefined;
-	}, [sessionKey, scene?.mode, binding]);
+		if (
+			check.current?.session !== sessionKey ||
+			scene?.mode !== "inspect" ||
+			binding ||
+			check.current?.run !== scene?.run
+		)
+			check.current = undefined;
+	}, [sessionKey, scene?.mode, scene?.run, binding]);
 	function changePreview(nextItems: PreviewList) {
+		check.current = undefined;
 		waitingFor.current = undefined;
 		saveDraft((old) => {
 			const next = new Map(old);
@@ -328,6 +370,7 @@ export function Studio({
 		});
 	}
 	function append(item: Reference) {
+		check.current = undefined;
 		if (item.text.length > MAX_TEXT) {
 			setFeedback("tooLong");
 			return;
@@ -404,6 +447,7 @@ export function Studio({
 		setScene(undefined);
 		showOutline(undefined);
 		waitingFor.current = undefined;
+		check.current = undefined;
 		let feed: ReturnType<typeof sceneFeed> | undefined;
 		showMove(false);
 		if (meter.current) meter.current.textContent = "";
@@ -463,6 +507,7 @@ export function Studio({
 			if (msg.type === "scene") {
 				loaded = true;
 				setError("");
+				receiveChanges(msg);
 				if (msg.run === undefined) {
 					if (msg.structure) structure = msg.structure;
 					const active = new Map(msg.items.map((n) => [n.id, n]));
@@ -550,6 +595,7 @@ export function Studio({
 		}
 	}, [feedback]);
 	function send(cmd: Command) {
+		if (!["check_changes", "page", "index"].includes(cmd.op)) check.current = undefined;
 		if (game) {
 			if (scene?.run && outline) {
 				if (cmd.op === "mode")
@@ -593,6 +639,21 @@ export function Studio({
 		append(assetReference(card, scene.run, lang));
 	}
 	const drag = useResourceDrag(!playing && !binding && !error ? scene?.run : undefined, sessionKey, attachResource);
+	function quoteChanges(rows: ChangeRow[]) {
+		if (!scene || scene.mode !== "inspect" || !rows.length || moving || binding || !!error || source?.cycle !== cycle)
+			return;
+		waitingFor.current = undefined;
+		const request = ++quoteRequest.current;
+		check.current = {
+			request,
+			session: sessionKey,
+			run: scene.run,
+			source: scene.run !== undefined ? scene.resource : "res://relay.tscn",
+			rows,
+			lang,
+		};
+		send({ op: "check_changes", request });
+	}
 	function attach() {
 		if (!scene || !node || playing || binding) return;
 		if (game && scene.run) {
@@ -602,7 +663,9 @@ export function Studio({
 			return;
 		}
 		toggleRight(true);
-		changePreview([{ id: node.id, label: node.path, text: quote(scene, node, undefined, lang) }]);
+		const reference = { id: node.id, label: node.path, text: quote(scene, node, undefined, lang) };
+		if (items.some((item) => item.run === "demo")) append(reference);
+		else changePreview([reference]);
 	}
 	const body = useRef<HTMLDivElement>(null);
 	const [widthMode, compact] = useState(0);
@@ -796,6 +859,15 @@ export function Studio({
 						<div className={s.spacer} />
 						{!playing && (
 							<>
+								{scene?.changes && (
+									<VisualTray
+										key={JSON.stringify([cycle, scene.run, sessionKey])}
+										changes={scene.changes}
+										locked={binding || moving || !!error || source?.cycle !== cycle}
+										revert={({ key, stamp }) => send({ op: "revert", key, stamp })}
+										quote={quoteChanges}
+									/>
+								)}
 								<IconButton
 									type="button"
 									data-testid="move-tool"

@@ -228,7 +228,7 @@ func command(msg: Dictionary) -> void:
     var op = msg.get("op")
     if mode!="inspect" and op not in ["blur","resume","mode","reset"]:
         return
-    if op=="property" and moves.active():
+    if op in ["property","check_changes","revert"] and moves.active():
         moves.cancel()
         publish(false,false,"conflict")
         return
@@ -284,6 +284,17 @@ func command(msg: Dictionary) -> void:
                 return
             moves.set_property_value(indexed[key],msg)
             status = moves.status
+        "check_changes":
+            if valid_serial(msg.get("request")):
+                publish(false,false,"",int(msg.request))
+            return
+        "revert":
+            if not valid_serial(msg.get("key")) or not valid_serial(msg.get("stamp")):
+                return
+            var restored := moves.revert(self,int(msg.key),int(msg.stamp))
+            if restored:
+                chosen = str(get_path_to(restored))
+            status = moves.status
         "undo","redo":
             var target := moves.history(self,op=="redo")
             if target:
@@ -304,6 +315,7 @@ func command(msg: Dictionary) -> void:
                 if part is MeshInstance3D and part.get_surface_override_material(0):
                     part.set_surface_override_material(0,null)
             moves.inspect_values(null)
+            moves.forget_changes(actor)
             for stack in [moves.edits,moves.future]:
                 for i in range(stack.size()-1,-1,-1):
                     var owner := instance_from_id(stack[i].id) as Node
@@ -390,7 +402,10 @@ func state_of(key: String) -> Dictionary:
 func tint_target(key: String) -> bool:
     return MOVABLE.has(key.get_slice("/",0)) and indexed.get(key) is MeshInstance3D
 
-func publish(with_structure: bool = false, picked: bool = false, status: String = "") -> void:
+static func valid_serial(value: Variant) -> bool:
+    return typeof(value) in [TYPE_FLOAT,TYPE_INT] and value>0 and value<=9007199254740991 and floor(value)==value
+
+func publish(with_structure: bool = false, picked: bool = false, status: String = "", checked: int = 0) -> void:
     if transport==null or moves.active():
         return
     # The demo has a fixed tree. Send it once, then refresh gameplay actors
@@ -411,6 +426,12 @@ func publish(with_structure: bool = false, picked: bool = false, status: String 
         values.erase("visibility")
     if not values.is_empty():
         payload["inspector"] = values
+    if mode=="inspect":
+        var changes := moves.changes(self)
+        if changes.overflow or not changes.rows.is_empty():
+            payload["changes"] = changes
+        if checked>0:
+            payload["changeRequest"] = checked
     if status:
         payload["status"] = status
     elif picked:

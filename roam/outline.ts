@@ -178,6 +178,8 @@ export function sceneFeed(token: string) {
 			if (
 				!scene ||
 				scene.inspector !== undefined ||
+				scene.changes !== undefined ||
+				scene.changeRequest !== undefined ||
 				!state ||
 				scene.mode !== "inspect" ||
 				state.mode !== "inspect" ||

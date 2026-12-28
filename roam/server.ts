@@ -134,6 +134,7 @@ export default defineFacet((host) => {
 							"position_tool.gd",
 							"move_gizmo.gd",
 							"property_values.gd",
+							"change_book.gd",
 							"tint_value.gd",
 						])
 							bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));

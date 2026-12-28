@@ -33,7 +33,8 @@ const before = unchanged();
 const language=process.argv[2]==="--language";
 const moveTest=process.argv[2]==="--move";
 const propertyTest=process.argv[2]==="--properties";
-const plugin=language||moveTest||propertyTest ? process.argv[3] : process.argv[2];
+const changesTest=process.argv[2]==="--changes";
+const plugin=language||moveTest||propertyTest||changesTest ? process.argv[3] : process.argv[2];
 const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const page = await browser.newPage({ locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } });
@@ -94,6 +95,24 @@ async function galleryDemo() {
     } finally {
         await page.evaluate(s=>s===null?document.documentElement.removeAttribute("data-color-scheme"):document.documentElement.setAttribute("data-color-scheme",s),scheme);
     }
+    // Capture a real Inspector diff without ever adding it to a composer.
+    const position = page.getByLabel("X konumu",{exact:true});
+    await position.fill("-2.75");
+    await position.press("Enter");
+    await page.getByTestId("changes-open").waitFor();
+    const rotate = page.getByTestId("rotation-1");
+    await rotate.fill("30");
+    await rotate.press("Enter");
+    await page.waitForFunction(()=>Math.abs(Number(document.querySelector('[data-testid="rotation-1"]').value)-30)<0.001);
+    await find('[data-path="/root/Relay/Beacon/Crystal"]').click();
+    const tint = page.getByTestId("tint-hex");
+    await tint.fill("#34bc97");
+    await tint.press("Enter");
+    await page.waitForFunction(()=>document.querySelector('[data-testid="tint-picker"]')?.value==="#34bc97");
+    await page.getByTestId("changes-open").click();
+    await page.getByTestId("change-row").nth(2).waitFor();
+    await page.getByTestId("changes-dialog").screenshot({path:".cache/gallery/changes.png",animations:"disabled"});
+    await page.getByTestId("changes-close").click();
     await click("Projeler");
     await find("#game-folder").waitFor();
 }
@@ -419,6 +438,7 @@ try {
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
     if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(changesTest){const { checkChanges }=await import("../test/changes-probe.mjs");await checkChanges({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(propertyTest){const { checkProperties }=await import("../test/properties-probe.mjs");await checkProperties({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(moveTest){await checkMove({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(ux){
@@ -857,14 +877,14 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest)await buildGame();
+    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest&&!changesTest)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",
 		e.message.slice(0, 480),
 		e.stack
 			.split("\n")
-			.filter((l) => /project-test|language-probe|move-probe|properties-probe/.test(l))
+			.filter((l) => /project-test|language-probe|move-probe|properties-probe|changes-probe/.test(l))
 			.slice(0,3).join("\n"),
 		errors,
 	);

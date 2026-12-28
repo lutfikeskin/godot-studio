@@ -19,6 +19,8 @@ const allowed = new Set([
 	"home",
 	"set",
     "property",
+    "revert",
+    "check_changes",
 	"undo",
 	"redo",
 	"cancel",
