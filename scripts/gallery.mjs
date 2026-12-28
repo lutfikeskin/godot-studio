@@ -19,6 +19,7 @@ const shots = [
 	"references",
 	"png-review",
 	"wav-review",
+	"obj-review",
 ];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
@@ -51,40 +52,25 @@ if (!publish) {
 		},
 	);
 	assert.equal(result.status, 0, result.error?.message ?? "Gallery scenario failed");
-	const png = spawnSync(
-		process.execPath,
-		[
-			"--import",
-			"./scripts/test-links.mjs",
-			"--import",
-			"@earendil-works/pi-roam/v1/testing/register",
-			"scripts/project-test.mjs",
-			"--png",
-		],
-		{
-			stdio: "inherit",
-			windowsHide: true,
-			env: { ...process.env, STUDIO_GALLERY: "", STUDIO_PNG_GALLERY: "1", ONLY_WORKBENCH: "" },
-		},
-	);
-	assert.equal(png.status, 0, png.error?.message ?? "PNG gallery scenario failed");
-	const wav = spawnSync(
-		process.execPath,
-		[
-			"--import",
-			"./scripts/test-links.mjs",
-			"--import",
-			"@earendil-works/pi-roam/v1/testing/register",
-			"scripts/project-test.mjs",
-			"--wav",
-		],
-		{
-			stdio: "inherit",
-			windowsHide: true,
-			env: { ...process.env, STUDIO_GALLERY: "", STUDIO_WAV_GALLERY: "1", ONLY_WORKBENCH: "" },
-		},
-	);
-	assert.equal(wav.status, 0, wav.error?.message ?? "WAV gallery scenario failed");
+	for (const asset of ["PNG", "WAV", "OBJ"]) {
+		const run = spawnSync(
+			process.execPath,
+			[
+				"--import",
+				"./scripts/test-links.mjs",
+				"--import",
+				"@earendil-works/pi-roam/v1/testing/register",
+				"scripts/project-test.mjs",
+				"--" + asset.toLowerCase(),
+			],
+			{
+				stdio: "inherit",
+				windowsHide: true,
+				env: { ...process.env, STUDIO_GALLERY: "", ["STUDIO_" + asset + "_GALLERY"]: "1", ONLY_WORKBENCH: "" },
+			},
+		);
+		assert.equal(run.status, 0, run.error?.message ?? asset + " gallery scenario failed");
+	}
 }
 const hashes = {};
 const images = new Map();

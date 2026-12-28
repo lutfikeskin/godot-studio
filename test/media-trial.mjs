@@ -22,7 +22,7 @@ function unpack(data) {
 
 // The isolated Pi owner creates a session and grants a test with each listed
 // media type explicitly. No model call, frame grant or writes by the agent.
-export async function mediaTrial({ page, click, pi, ctx, folder, keys, extra }) {
+export async function mediaTrial({ page, click, pi, ctx, folder, keys, extra, plan }) {
 	const get = (id) => page.getByTestId(id);
 	const session = page.locator('[aria-label="Proje oturumu"]');
 	await click("Boş oturum aç");
@@ -71,9 +71,9 @@ export async function mediaTrial({ page, click, pi, ctx, folder, keys, extra }) 
 			const info = parse(await ref.project({ at, query: {} }, c));
 			for (const key of Object.values(keys)) {
 				assert(!JSON.stringify(info).includes(readFileSync(join(folder, key)).toString("base64")));
-				assert(parse(await ref.project({ at, query: { key } }, c)).error, "binary readable as source");
+				assert(parse(await ref.project({ at, query: { key } }, c)).error, "media readable as source");
 			}
-			const steps = [
+			const steps = plan ?? [
 				{ op: "check", path: keys.png.slice(0, -4), property: "x", cmp: "eq", value: 416.5, ms: 350 },
 				{ op: "press", key: "ArrowRight", ms: 550 },
 				{ op: "check", path: "Pilot", property: "x", cmp: "gte", value: 340, ms: 450 },

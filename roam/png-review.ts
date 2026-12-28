@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type Change, commitPng, commitWav, directoryId, fileVersion, mediaName } from "./bundle-commit.ts";
-import { isWav, projectPack } from "./library.ts";
+import { type Change, commitObj, commitPng, commitWav, directoryId, fileVersion, mediaName } from "./bundle-commit.ts";
+import { isObj, isWav, projectPack } from "./library.ts";
+import { validateObj } from "./obj.ts";
 import { validatePng } from "./png.ts";
 import type { PngResponse, PngTarget } from "./png-api.ts";
-import { placePng, placeWav, spriteKind } from "./png-placement.ts";
+import { placeObj, placePng, placeWav, spriteKind } from "./png-placement.ts";
 import type { sourceCatalog } from "./source-server.ts";
 import { hash, projectStamp } from "./transaction.ts";
 import { validateWav } from "./wav.ts";
@@ -72,14 +73,17 @@ async function inventory(
 		JSON.stringify([
 			hash(s.settings),
 			...[...s.files].filter(([name]) => name !== root.scene).map(([name, f]) => [name, f.digest, f.version]),
-			...[...s.images, ...s.sounds].filter(([name]) => name !== key).map(([name, b]) => [name, hash(b)]),
+			...[...s.images, ...s.sounds, ...s.models]
+				.filter(([name]) => name !== key)
+				.map(([name, b]) => [name, hash(b)]),
 		]),
 	);
 }
 
-// Copy only scalar facts: the PCM slice and regenerated texture must never
+// Copy only metadata: PCM, vertices and decoded textures must never
 // be serialized into a proposal, outline, quote or agent-facing object.
 function metadata(key: string, bytes: Buffer) {
+	if (isObj(key)) return { model: validateObj(bytes).info };
 	if (isWav(key)) {
 		const { sampleRate, channels, frames, offset } = validateWav(bytes);
 		return { wave: { sampleRate, channels, frames, offset } };
@@ -127,8 +131,8 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 		const { folder, run, key, data, x, y, z } = input;
 		if (!owner) return { issue: "access" };
 		if (
-			!/^[a-z_][a-z_0-9]{0,59}\.(?:png|wav)$/i.test(key) ||
-			!/\.(?:png|wav)$/.test(key) ||
+			!/^[a-z_][a-z_0-9]{0,59}\.(?:png|wav|obj)$/i.test(key) ||
+			!/\.(?:png|wav|obj)$/.test(key) ||
 			/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(key)
 		)
 			return { issue: "name" };
@@ -167,7 +171,7 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 				)
 			)
 				return { issue: "unsupported" };
-			const place = isWav(key) ? placeWav : placePng;
+			const place = isObj(key) ? placeObj : isWav(key) ? placeWav : placePng;
 			let placed: ReturnType<typeof place>;
 			try {
 				placed = place(before, key, { x, y, z });
@@ -238,7 +242,7 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 			return (await snapshot(root, { source: Buffer.from(scene.after), key, media })).stamp === plan.afterStamp;
 		};
 		try {
-			const commit = isWav(key) ? commitWav : commitPng;
+			const commit = isObj(key) ? commitObj : isWav(key) ? commitWav : commitPng;
 			const answer = await commit(root, scene, key, media, valid, check, plan.version, peers);
 			if (answer.error || !answer.version) return { issue: valid() ? "stale" : "expired", warning: answer.warning };
 			forget(id);

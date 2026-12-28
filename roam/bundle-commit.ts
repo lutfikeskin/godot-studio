@@ -2,15 +2,19 @@ import type { BigIntStats } from "node:fs";
 import { link, lstat, mkdtemp, open, opendir, realpath, rename, rmdir, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { binaryFile, readProject, textFile } from "./library.ts";
+import { validateObj } from "./obj.ts";
 import { validatePng } from "./png.ts";
+import { mediaName } from "./png-placement.ts";
 import { busy, hash, type Outcome } from "./transaction.ts";
 import { validateWav } from "./wav.ts";
 
+export { mediaName };
 export type ProjectRoot = { folder: string; rootId: string };
 export type Change = { key: string; before: string | null; after: string; version: string };
 const formats = {
 	png: { validate: validatePng, files: "images" },
 	wav: { validate: validateWav, files: "sounds" },
+	obj: { validate: validateObj, files: "models" },
 } as const;
 type Asset = { format: keyof typeof formats; key: string; data: Buffer };
 type Operation = Change | { format: Asset["format"]; key: string; before: null; after: Buffer; version: "" };
@@ -34,7 +38,7 @@ const denied = "İşlem doğrulanamadı. Konumu ve dosya izinlerini kontrol et."
 const expired = "Onay veya proje izni artık geçerli değil.";
 const lockKey = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 const newName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(gd|tscn)$/;
-const assetName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(png|wav)$/;
+const assetName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(png|wav|obj)$/;
 const reserved = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i;
 const text = (s: string) =>
 	typeof s === "string" && Buffer.byteLength(s) <= 131072 && !s.includes("\0") && Buffer.from(s).toString() === s;
@@ -112,8 +116,6 @@ async function verify(path: string, image: Image | null) {
 	return Number(st.mode & 0o777n);
 }
 
-// Apply the same Unicode case folding during owner review and commit.
-export const mediaName = (name: string) => name.normalize("NFC").toLowerCase().toUpperCase();
 // A native Godot import sidecar is never ours. Check *all* directory entries,
 // including folders and case aliases that aren't in the resource allowlist.
 async function verifyPublic(slot: Slot, image: Image | null) {
@@ -246,31 +248,21 @@ export function commitBundle(
 	return commit(root, changes, valid, check, undoVersion);
 }
 
-export function commitPng(
-	root: ProjectRoot,
-	scene: Change,
-	key: string,
-	png: Buffer,
-	valid: () => boolean,
-	check: () => Promise<boolean>,
-	undoVersion?: string,
-	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
-): Promise<Outcome> {
-	return commit(root, [scene], valid, check, undoVersion, { format: "png", key, data: png }, peers);
+function ownerCommit(format: Asset["format"]) {
+	return (
+		root: ProjectRoot,
+		scene: Change,
+		key: string,
+		data: Buffer,
+		valid: () => boolean,
+		check: () => Promise<boolean>,
+		undoVersion?: string,
+		peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
+	): Promise<Outcome> => commit(root, [scene], valid, check, undoVersion, { format, key, data }, peers);
 }
-
-export function commitWav(
-	root: ProjectRoot,
-	scene: Change,
-	key: string,
-	wav: Buffer,
-	valid: () => boolean,
-	check: () => Promise<boolean>,
-	undoVersion?: string,
-	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
-): Promise<Outcome> {
-	return commit(root, [scene], valid, check, undoVersion, { format: "wav", key, data: wav }, peers);
-}
+export const commitPng = ownerCommit("png");
+export const commitWav = ownerCommit("wav");
+export const commitObj = ownerCommit("obj");
 
 async function commit(
 	{ folder, rootId }: ProjectRoot,

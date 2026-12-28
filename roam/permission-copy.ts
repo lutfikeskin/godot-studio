@@ -65,6 +65,7 @@ const tr = {
 			`${count} kaynak · ${width} × ${height} · Ana sahne: ${main}`,
 		pngs: (count: number) => `${count} PNG dokusu · kaynaklarda yalnızca dosya yolları paylaşılır`,
 		wavs: (count: number) => `${count} WAV dosyası · kaynaklarda yalnızca dosya yolları paylaşılır`,
+		objs: (count: number) => `${count} OBJ modeli · kaynaklarda yalnızca dosya yolları paylaşılır`,
 		editable: "düzenlenebilir",
 		readOnly: "salt okunur",
 		selectFile:
@@ -82,6 +83,9 @@ const tr = {
 		wavTests:
 			"Oyun testleri sessiz çalışır. Oyun karesi paylaşımı kapalı olsa bile taslak kod, listelenen WAV dosyalarındaki ses örneklerini okuyabilir ve hatalar veya test gözlemleri yoluyla agent’a iletebilir.",
 		wavTestConsent: "Taslak oyun testlerinde bu WAV dosyalarındaki ses örneklerinin okunmasına izin veriyorum.",
+		objTests:
+			"Oyun karesi paylaşımı kapalı olsa bile taslak kod, listelenen OBJ modellerinin geometrisini okuyabilir ve hatalar veya test gözlemleri yoluyla agent’a iletebilir.",
+		objTestConsent: "Taslak oyun testlerinde bu OBJ modellerinin geometrisinin okunmasına izin veriyorum.",
 		revokeTests: "Test iznini kaldır",
 		allowTests: "3 oyun testine izin ver",
 		images: (enabled: boolean) => `Oyun görüntüleri · ${enabled ? "paylaşım açık" : "kapalı"}`,
@@ -107,12 +111,14 @@ const tr = {
 			"ZIP, kaynaklarda başvurulan özgün PNG dosyalarını varsa gömülü üst verileriyle birlikte içerir. Paylaşmadan önce kontrol et.",
 		wavZip:
 			"ZIP, kaynaklarda başvurulan özgün WAV dosyalarını varsa gömülü üst verileriyle birlikte içerir. Paylaşmadan önce kontrol et.",
+		objZip:
+			"ZIP, kaynaklarda başvurulan özgün OBJ dosyalarını yorumlar ve nesne adlarıyla birlikte içerir. Paylaşmadan önce kontrol et.",
 		download: "Godot kaynak ZIP’ini indir",
 		blocked: "Yeni bir proje izni için önce bekleyen işlemi veya paylaşımı kapat.",
 		shareIntro: "Ana agent listedeki",
 		allFiles: "tüm dosyaları",
-		textFiles: "tüm metin dosyalarını",
-		textConsent: "Listelenen metin kaynaklarının tamamını paylaşmak istiyorum.",
+		textFiles: "medya dışındaki tüm metin kaynaklarını",
+		textConsent: "Medya dosyaları hariç, listelenen metin kaynaklarının tamamını paylaşmak istiyorum.",
 		shareTerms:
 			"15 dakika okuyup birlikte düzenleme önerebilir. Ana sahne, önizleme için açtığın sahne ve ekran boyutu görünür. Ayar dosyasının metni ve canlı seçim paylaşılmaz. Okunanlar Pi geçmişinde kalabilir. Sırları kontrol et.",
 		reviewTerms:
@@ -233,6 +239,8 @@ export const permissionCopy = {
 			pngs: (count: number) =>
 				`${count} PNG ${count === 1 ? "texture" : "textures"} · shared sources include paths only`,
 			wavs: (count: number) => `${count} WAV ${count === 1 ? "file" : "files"} · shared sources include paths only`,
+			objs: (count: number) =>
+				`${count} OBJ ${count === 1 ? "model" : "models"} · shared sources include paths only`,
 			editable: "editable",
 			readOnly: "read-only",
 			selectFile:
@@ -250,6 +258,9 @@ export const permissionCopy = {
 			wavTests:
 				"Playtests are muted. Even with frame sharing off, draft code can read audio samples from the listed WAV files and send them to the agent through errors or test observations.",
 			wavTestConsent: "I allow draft playtests to read audio samples from these WAV files.",
+			objTests:
+				"Even with frame sharing off, draft code can read geometry from the listed OBJ models and send it to the agent through errors or test observations.",
+			objTestConsent: "I allow draft playtests to read the geometry of these OBJ models.",
 			revokeTests: "Revoke playtest permission",
 			allowTests: "Allow 3 playtests",
 			images: (enabled: boolean) => `Game images · ${enabled ? "sharing on" : "off"}`,
@@ -275,12 +286,14 @@ export const permissionCopy = {
 				"The ZIP includes the original referenced PNG files with any embedded metadata. Check them before sharing.",
 			wavZip:
 				"The ZIP includes the original referenced WAV files with any embedded metadata. Check them before sharing.",
+			objZip:
+				"The ZIP includes the original referenced OBJ files with any comments and object names. Check them before sharing.",
 			download: "Download Godot source ZIP",
 			blocked: "Finish the pending action or stop sharing before granting new project access.",
 			shareIntro: "For 15 minutes, the main agent can read",
 			allFiles: "all listed files",
-			textFiles: "all listed text files",
-			textConsent: "I want to share all the listed text sources.",
+			textFiles: "all listed text sources except media files",
+			textConsent: "I want to share all the listed text sources, excluding media files.",
 			shareTerms:
 				"and propose changes to them as a bundle. The main scene, the scene opened for preview and the viewport size are visible. The settings file text and live selection aren’t shared. Anything the agent reads may remain in Pi history. Check for secrets.",
 			reviewTerms:

@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { resourceKey } from "./resource-ids.ts";
 
-const supported = /\.(?:tscn|gd|tres|gdshader|gdshaderinc|png|wav)$/i;
+const supported = /\.(?:tscn|gd|tres|gdshader|gdshaderinc|png|wav|obj)$/i;
 
 // Project keys are at most 230 characters. Allow redundant path segments
 // but bound normalization work even on hostile runs of directory traversals.

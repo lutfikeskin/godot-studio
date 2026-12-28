@@ -19,7 +19,18 @@ const wav = {
 	Node2D: "AudioStreamPlayer2D",
 	Node3D: "AudioStreamPlayer3D",
 } as const;
-type Asset = typeof png | typeof wav;
+const obj = {
+	label: "OBJ",
+	subject: "mesh",
+	resource: "Mesh",
+	property: "mesh",
+	Node2D: undefined,
+	Node3D: "MeshInstance3D",
+} as const;
+type Asset = typeof png | typeof wav | typeof obj;
+
+// Use the same folding for a proposed media path during placement, review and commit.
+export const mediaName = (name: string) => name.normalize("NFC").toLowerCase().toUpperCase();
 
 const unsupported = "Use a plain format=3 scene with one explicit Node2D or Node3D root.";
 function check(ok: unknown, message = unsupported): asserts ok {
@@ -93,6 +104,7 @@ function inspect<A extends Asset>(source: string, asset: A, node?: string) {
 		} else if (section === "ext_resource" || section === "sub_resource") {
 			reserve(resources, attrs.get("id") ?? "");
 			if (section === "ext_resource") {
+				// Authored paths such as Masse.gd and Maße.gd can coexist.
 				reserve(paths, (attrs.get("path") ?? "").toLowerCase());
 				lastExternal = index;
 			}
@@ -121,8 +133,9 @@ function inspect<A extends Asset>(source: string, asset: A, node?: string) {
 		} else throw Error(unsupported);
 	}
 	check(scene >= 0 && root);
-	check(!node || !names.has(node), `Choose a ${asset.label} name not already used by a node.`);
 	const kind: A["Node2D"] | A["Node3D"] = asset[root];
+	check(kind, "Use a scene with one explicit Node3D root for OBJ placement.");
+	check(!node || !names.has(node), `Choose a ${asset.label} name not already used by a node.`);
 	// Dry-run the sibling insertion against the ORIGINAL. This checks every
 	// section, property and reference in the scene builder's literal subset;
 	// adding the resource first could silently repair a dangling ExtResource.
@@ -167,7 +180,9 @@ function place<A extends Asset>(source: string, key: string, point: Point, asset
 		node,
 	);
 	const path = `res://${key}`;
-	check(!paths.has(path.toLowerCase()), `The scene already references this ${asset.label} path.`);
+	const folded = mediaName(path);
+	for (const existing of paths)
+		check(mediaName(existing) !== folded, `The scene already references this ${asset.label} path.`);
 	const id = freeId(resources);
 	const steps = resources.size + 2;
 	lines[scene] = hasSteps
@@ -200,4 +215,8 @@ export function placePng(source: string, key: string, point: Point) {
 
 export function placeWav(source: string, key: string, point: Point) {
 	return place(source, key, point, wav);
+}
+
+export function placeObj(source: string, key: string, point: Point) {
+	return place(source, key, point, obj);
 }

@@ -7,8 +7,7 @@ import {
 	LayersIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { browserCopy } from "./browser-copy.ts";
-import type { Language } from "./language.ts";
+import { browserCopy, filterCards } from "./browser-copy.ts";
 import { useLanguage } from "./locale.tsx";
 import { PathSearch } from "./path-search.tsx";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
@@ -27,6 +26,7 @@ const PAGE = 12;
 const icons = {
 	image: "M3 4h18v16H3zM3 17l6-6 4 4 2-2 6 6M16 8h1v1h-1z",
 	sound: "M3 10v4m4-9v14m5-16v18m5-14v10m4-7v4",
+	model: "M12 2 2 16l10 6 10-6zM12 2v20M2 16l10-5 10 5",
 	scene: "M3 9h18v11H3zM3 9 2 5l18-3 1 4zM7 4l3 3.5M14 3l3 3.5M10 13l4 2-4 2z",
 	script: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
 	resource: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4",
@@ -115,11 +115,6 @@ export function AssetBrowser(props: Props) {
 	);
 }
 
-// Match dotted and dotless I in Turkish labels and ASCII Godot identifiers.
-function fold(text: string, language: Language) {
-	return text.normalize("NFC").toLocaleLowerCase(language).replaceAll("ı", "i").replaceAll("\u0307", "");
-}
-
 function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 	const language = useLanguage();
 	const t = browserCopy[language];
@@ -127,19 +122,7 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 	const [kind, setKind] = useState("");
 	const [start, setStart] = useState(0);
 	const [selection, select] = useState<ResourceCard>();
-	const results = useMemo(() => {
-		const term = fold(query.trim(), language);
-		return shelf.cards.filter((card) => {
-			if (kind && kind !== card.kind) return false;
-			if (!term) return true;
-			// Both labels stay searchable so switching languages keeps the current page and selection.
-			const prefix = `${card.key} ${card.root ?? ""} `;
-			return (
-				fold(prefix + browserCopy.tr.kinds[card.kind], language).includes(term) ||
-				fold(prefix + browserCopy.en.kinds[card.kind], language).includes(term)
-			);
-		});
-	}, [shelf, kind, query, language]);
+	const results = useMemo(() => filterCards(shelf.cards, kind, query, language), [shelf, kind, query, language]);
 	const page = results.slice(start, start + PAGE);
 	// A quote must refer to the exact card still visible in this snapshot and page.
 	const item = page.find((card) => card === selection);
@@ -217,6 +200,7 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 									{t.kinds[item.kind]}
 									{item.root && ` · ${item.root}`}
 									{item.width && ` · ${item.width} × ${item.height} px`}
+									{item.model && ` · ${t.model(item.model)}`}
 									{item.sampleRate &&
 										item.frames &&
 										item.channels &&

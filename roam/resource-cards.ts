@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type ObjInfo, validateObj } from "./obj.ts";
 import { validatePng } from "./png.ts";
 import { resourceKey } from "./resource-ids.ts";
 import { scriptDependencies } from "./script-paths.ts";
@@ -8,7 +9,8 @@ export type ResourceCard = {
 	key: string;
 	bytes: number;
 	sha256: string;
-	kind: "scene" | "script" | "resource" | "shader" | "image" | "sound";
+	kind: "scene" | "script" | "resource" | "shader" | "image" | "sound" | "model";
+	model?: ObjInfo;
 	sampleRate?: number;
 	channels?: number;
 	frames?: number;
@@ -25,6 +27,7 @@ const kinds = new Map<string, ResourceCard["kind"]>([
 	["tscn", "scene"],
 	["png", "image"],
 	["wav", "sound"],
+	["obj", "model"],
 	["gd", "script"],
 	["tres", "resource"],
 	["gdshader", "shader"],
@@ -161,6 +164,9 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 	const eligible = new Map<string, ResourceCard["kind"]>();
 	const dimensions = new Map<string, { width: number; height: number }>();
 	const waves = new Map<string, WaveInfo>();
+	const models = new Map<string, ObjInfo>();
+	let modelBytes = 0;
+	let modelTriangles = 0;
 	for (const key of files.keys()) {
 		const kind = assetKind(key);
 		if (kind === "image") {
@@ -177,6 +183,19 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 				if (waves.size >= 8) continue;
 				const { sampleRate, channels, frames } = validateWav(files.get(key)!);
 				waves.set(key, { sampleRate, channels, frames });
+			} catch {
+				continue;
+			}
+		}
+		if (kind === "model") {
+			const bytes = files.get(key)!;
+			if (models.size >= 4 || modelBytes + bytes.length > 262_144) continue;
+			try {
+				const { vertices, triangles, size } = validateObj(bytes).info;
+				if (modelTriangles + triangles > 4096) continue;
+				models.set(key, { vertices, triangles, size });
+				modelBytes += bytes.length;
+				modelTriangles += triangles;
 			} catch {
 				continue;
 			}
@@ -199,6 +218,7 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 		};
 		if (card.kind === "image") Object.assign(card, dimensions.get(key));
 		else if (card.kind === "sound") Object.assign(card, waves.get(key));
+		else if (card.kind === "model") card.model = models.get(key);
 		else describe(card, data.toString("utf8"), eligible);
 		remaining -= Buffer.byteLength(JSON.stringify(card)) + (shelf.cards.length ? 1 : 0);
 		if (remaining < 0) break;

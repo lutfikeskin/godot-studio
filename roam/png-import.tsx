@@ -3,6 +3,8 @@ import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
+import { validateObj } from "./obj.ts";
+import { ObjPreview } from "./obj-preview.tsx";
 import { type PngActions, type PngProposal, type PngResponse, type PngTarget, stalePackage } from "./png-api.ts";
 import { pngCopy } from "./png-copy.ts";
 import s from "./png-import.module.css";
@@ -29,26 +31,29 @@ const maxBytes = 131_072;
 
 function suffix(name: string) {
 	const ext = name.slice(-4).toLowerCase();
-	if (ext === ".png" || ext === ".wav") return ext;
+	if (ext === ".png" || ext === ".wav" || ext === ".obj") return ext;
 }
 
-function placement(target: PngTarget, wav: boolean) {
-	if (!wav) return target.kind;
-	return target.kind === "Sprite3D" ? "AudioStreamPlayer3D" : "AudioStreamPlayer2D";
+function placement(target: PngTarget, ext: ReturnType<typeof suffix>) {
+	if (ext === ".obj") return target.kind === "Sprite3D" ? "MeshInstance3D" : undefined;
+	if (ext === ".wav") return target.kind === "Sprite3D" ? "AudioStreamPlayer3D" : "AudioStreamPlayer2D";
+	return target.kind;
 }
 
 function matchesTarget(edit: PngProposal, target: PngTarget) {
 	const ext = suffix(edit.key);
-	return !!ext && edit.key === edit.node + ext && edit.kind === placement(target, ext === ".wav");
+	const kind = placement(target, ext);
+	return !!ext && !!kind && edit.key === edit.node + ext && edit.kind === kind;
 }
 
 function suggest(name: string) {
+	const ext = suffix(name);
 	const stem =
 		name
 			.split(/[\\/]/)
 			.at(-1)!
 			.slice(0, -4)
-			.replace(/[^a-zA-Z0-9_]+/g, "_") || (suffix(name) === ".wav" ? "Sound" : "Sprite");
+			.replace(/[^a-zA-Z0-9_]+/g, "_") || (ext === ".obj" ? "Mesh" : ext === ".wav" ? "Sound" : "Sprite");
 	return (/^\d/.test(stem) || reserved.test(stem) ? `_${stem}` : stem).slice(0, 60);
 }
 
@@ -66,10 +71,10 @@ function preventRepeat(event: KeyboardEvent<HTMLElement>) {
 	}
 }
 
-function Notices({ issue, warning, undo }: Notice & { undo?: boolean }) {
+function Notices({ issue, warning, undo, obj }: Notice & { undo?: boolean; obj?: boolean }) {
 	const lang = useLanguage();
 	const t = pngCopy[lang];
-	const code = undo && issue === "expired" ? "undoExpired" : issue;
+	const code = undo && issue === "expired" ? "undoExpired" : obj && issue === "invalid" ? "invalidObj" : issue;
 	return (
 		<>
 			{code && (
@@ -104,6 +109,22 @@ async function checkedAsset(data: ArrayBuffer, proposal: PngProposal) {
 	if (bytes !== data.byteLength || bytes < 1 || bytes > maxBytes || !/^[a-f0-9]{64}$/.test(sha256)) throw Error();
 	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
 	if (Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("") !== sha256) throw Error();
+	if (proposal.key.endsWith(".obj")) {
+		const expected = proposal.model;
+		if (!expected || wave !== undefined || width !== undefined || height !== undefined) throw Error();
+		const model = validateObj(new Uint8Array(data));
+		const { vertices, triangles, size } = model.info;
+		if (
+			expected.vertices !== vertices ||
+			expected.triangles !== triangles ||
+			!Array.isArray(expected.size) ||
+			expected.size.length !== 3 ||
+			size.some((extent, i) => expected.size[i] !== extent)
+		)
+			throw Error();
+		return { model };
+	}
+	if (proposal.model !== undefined) throw Error();
 	if (proposal.key.endsWith(".wav")) {
 		if (!wave || width !== undefined || height !== undefined) throw Error();
 		return { wave: checkedWave(data, wave) };
@@ -129,7 +150,7 @@ type ReviewData = { proposal: PngProposal; asset: Awaited<ReturnType<typeof chec
 
 function Review({
 	proposal,
-	asset: { image, wave },
+	asset: { image, wave, model },
 	position,
 	discard,
 	apply,
@@ -138,6 +159,11 @@ function Review({
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 	const { width, height, key, scene, kind, node, bytes, sha256, before, after } = proposal;
+	const facts = model
+		? t.model(model.info)
+		: wave
+			? t.sound(wave.sampleRate, wave.channels, wave.frames)
+			: `${width} × ${height} px`;
 	useLayoutEffect(() => {
 		if (!image) return;
 		let active = true;
@@ -164,7 +190,9 @@ function Review({
 		<>
 			<strong aria-live="polite">{t.review}</strong>
 			<div className={s.preview} data-selectable="">
-				{wave ? (
+				{model ? (
+					<ObjPreview model={model} name={key} onPaint={setStatus} />
+				) : wave ? (
 					<WavPreview wave={wave} name={key} ready={status === "ready"} onPaint={setStatus} />
 				) : (
 					<canvas
@@ -178,11 +206,10 @@ function Review({
 				)}
 				<div className={s.facts}>
 					<div>
-						{wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
+						{model ? t.createObj : wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
 					</div>
-					<small>
-						{wave ? t.sound(wave.sampleRate, wave.channels, wave.frames) : `${width} × ${height} px`} ·{" "}
-						{t.bytes(bytes)}
+					<small data-testid={model ? "obj-facts" : undefined}>
+						{facts} · {t.bytes(bytes)}
 					</small>
 					<small>
 						SHA-256 · <bdi dir="ltr">{sha256}</bdi>
@@ -212,7 +239,7 @@ function Review({
 			</details>
 			<p>{t.terms}</p>
 			<small>{t.undoTerms}</small>
-			{status === "failed" && <Notices issue="invalid" />}
+			{status === "failed" && <Notices issue="invalid" obj={!!model} />}
 			<Stack className={studio.reviewButtons} direction="row" wrap="wrap" gap="small">
 				<Button type="button" hierarchy="secondary" data-testid="png-discard" onClick={discard}>
 					{t.discard}
@@ -252,10 +279,13 @@ function Draft({
 	const [file, choose] = useState<File>();
 	const [stem, rename] = useState("");
 	const [location, move] = useState({ x: String(target.x), y: String(target.y), z: String(target.z ?? 0) });
-	const axes = target.kind === "Sprite3D" ? (["x", "y", "z"] as const) : (["x", "y"] as const);
+	const is3D = target.kind === "Sprite3D";
+	const axes = is3D ? (["x", "y", "z"] as const) : (["x", "y"] as const);
 	const values = axes.map((axis) => coordinate(location[axis]));
 	const ext = file && suffix(file.name);
-	const validFile = file && ext && file.size > 0 && file.size <= maxBytes;
+	const kind = file && !ext ? undefined : placement(target, ext);
+	const formatIssue = ext === ".obj" ? "objRoot" : is3D ? "format3D" : "format2D";
+	const validFile = file && ext && kind && file.size > 0 && file.size <= maxBytes;
 	const validName = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/.test(stem) && !reserved.test(stem);
 	const validPosition = !values.includes(undefined);
 	const valid = validFile && validName && validPosition;
@@ -320,14 +350,14 @@ function Draft({
 		<>
 			<div ref={form} className={s.fields} hidden={!!review}>
 				<div data-selectable="">
-					{t.scene}: <bdi dir="ltr">{scene}</bdi> · {placement(target, ext === ".wav")}
+					{t.scene}: <bdi dir="ltr">{scene}</bdi> {kind && `· ${kind}`}
 				</div>
 				<label className={s.file}>
-					{t.file}
+					{is3D ? t.file3D : t.file}
 					<input
 						type="file"
 						data-testid="png-file"
-						accept=".png,.wav"
+						accept={is3D ? ".png,.wav,.obj" : ".png,.wav"}
 						disabled={pending}
 						aria-invalid={!!file && !validFile}
 						onChange={(e) => {
@@ -339,6 +369,8 @@ function Draft({
 					/>
 					<small>{t.limits}</small>
 					<small>{t.wavLimits}</small>
+					{is3D && <small>{t.objLimits}</small>}
+					{is3D && ext === ".obj" && <small>{t.objFormat}</small>}
 				</label>
 				<Field.Root>
 					<Field.Label>{t.stem}</Field.Label>
@@ -349,7 +381,7 @@ function Draft({
 						autoComplete="off"
 						spellCheck={false}
 						disabled={pending}
-						aria-invalid={!!file && !validName}
+						aria-invalid={!!validFile && !validName}
 						aria-describedby={hint}
 						onValueChange={(text) => {
 							rename(text);
@@ -385,7 +417,16 @@ function Draft({
 				</small>
 				<p>{t.consent}</p>
 				<Notices
-					issue={file && !validFile ? "invalid" : validFile && !validName ? "name" : notice?.issue}
+					obj={ext === ".obj"}
+					issue={
+						!kind
+							? formatIssue
+							: file && !validFile
+								? "invalid"
+								: validFile && !validName
+									? "name"
+									: notice?.issue
+					}
 					warning={review ? undefined : notice?.warning}
 				/>
 				<Button
@@ -463,6 +504,7 @@ function WriteStatus({
 	const t = pngCopy[useLanguage()];
 	const [forget, confirm] = useState(false);
 	const { key, node, kind, receipt, issue, warning, pending } = result;
+	const applied = key.endsWith(".obj") ? t.objApplied : key.endsWith(".wav") ? t.wavApplied : t.applied;
 	const same = result.scene === scene;
 	function showConfirmation(value: boolean) {
 		focus();
@@ -476,7 +518,7 @@ function WriteStatus({
 				<strong data-testid="png-write-error">{receipt ? t.undoFailed : t.applyFailed}</strong>
 			) : (
 				<strong data-testid={receipt ? "png-receipt" : "png-undone"} aria-live="polite">
-					{receipt ? (key.endsWith(".wav") ? t.wavApplied : t.applied) : t.undone}
+					{receipt ? applied : t.undone}
 				</strong>
 			)}
 			<div className={s.facts} data-selectable="">
@@ -489,7 +531,7 @@ function WriteStatus({
 				</small>
 			</div>
 			{!same && <p>{t.otherScene}</p>}
-			<Notices issue={issue} warning={warning} undo={!!receipt} />
+			<Notices issue={issue} warning={warning} undo={!!receipt} obj={key.endsWith(".obj")} />
 			{warning && (
 				<Button type="button" hierarchy="secondary" data-testid="png-acknowledge" onClick={acknowledge}>
 					{t.acknowledge}
@@ -679,8 +721,12 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 						}
 					}}
 					onClickCapture={(e) => {
-						// A quick second click can stop an audition, never start one or approve a write.
-						if (e.detail > 1 && e.target instanceof Element && e.target.closest("button:not([data-wav-stop])")) {
+						// A quick second tap can rotate or stop a preview, never approve a write.
+						if (
+							e.detail > 1 &&
+							e.target instanceof Element &&
+							e.target.closest("button:not([data-wav-stop], [data-obj-control])")
+						) {
 							e.preventDefault();
 							e.stopPropagation();
 						}

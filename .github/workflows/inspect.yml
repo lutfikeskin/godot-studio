@@ -50,3 +50,4 @@ jobs:
           npm run test:scenes
           npm run test:png-files
           npm run test:wav-files
+          npm run test:obj-files
