@@ -21,6 +21,7 @@ const shots = [
 	"wav-review",
 	"obj-review",
 	"scene-drop",
+	"versions",
 ];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
@@ -53,7 +54,7 @@ if (!publish) {
 		},
 	);
 	assert.equal(result.status, 0, result.error?.message ?? "Gallery scenario failed");
-	for (const asset of ["PNG", "WAV", "OBJ", "DROP"]) {
+	for (const asset of ["PNG", "WAV", "OBJ", "DROP", "VERSIONS"]) {
 		const run = spawnSync(
 			process.execPath,
 			[

@@ -8,7 +8,7 @@ import { until, withTicks } from "@earendil-works/pi-roam/v1";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { FrameKind } from "../roam/frame-access.ts";
 
-function unpack(data) {
+export function unpack(data) {
 	const files = new Map();
 	for (let i = 0; data.readUInt32LE(i) === 0x04034b50; ) {
 		const n = data.readUInt16LE(i + 26),

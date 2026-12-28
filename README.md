@@ -44,6 +44,14 @@ Changing language does not restart the game or rewrite project names, scripts, g
 
 Open **Assets** (Varlıklar) in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
 
+### Save and compare project versions
+
+Select a project or open it in Inspect. Choose **Versions → Review new version** to see which files on disk will be saved. Name it and confirm **Save version**. Compare versions by path and content hash. You can recover a saved ZIP from **Versions** on the project chooser even after moving the folder. Extract it into a **new, empty directory** before opening it in Godot.
+
+[What a version contains](roam/README.md#versions--sürümler) · A version is a private copy on your Pi server, not an autosave. Temporary Inspector changes and unapproved drafts are not included.
+
+![Two named versions compared by file, showing a changed main scene. The local folder is masked.](docs/gallery/versions.png)
+
 ### Place a PNG in a 2D or 3D scene
 
 Choose **Import asset** in Inspect and pick a PNG. Set the sprite’s local position, then review the image, filename and scene text. **Apply to both files** creates one PNG and edits the scene. Reload the preview separately to run the result. [Supported media, Undo and permissions](roam/README.md#import-asset--varlık-ekle).

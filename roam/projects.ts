@@ -14,6 +14,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { studioPlugin } from "./plugin.ts";
+import { versionMethods } from "./version-schema.ts";
 
 const meta = obj({ name: str(), folder: str(), scenes: arr(str()), main: str() });
 export type ProjectInfo = Static<typeof meta>;
@@ -78,12 +79,13 @@ const importResult = obj({
 	),
 });
 export const Library = studioPlugin.remote("library", {
-	version: 6,
+	version: 7,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
 	methods: {
+		...versionMethods,
 		preparePlacement: method(
 			obj({
 				folder: path,
