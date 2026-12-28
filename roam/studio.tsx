@@ -52,6 +52,7 @@ export type Preview = {
 	url: string;
 	wasm: string;
 	token: string;
+	mix?: boolean;
 	zip: string;
 	shelf?: ResourceShelf;
 	target?: PngTarget;
@@ -504,6 +505,7 @@ export function Studio({
 	useEffect(() => {
 		let current = true,
 			loaded = false,
+			mix = false,
 			token: string | undefined,
 			wasm: ArrayBuffer | undefined,
 			zip: Uint8Array | undefined;
@@ -619,7 +621,7 @@ export function Studio({
 				const channel = e.ports[0];
 				port.current = channel;
 				channel.onmessage = (event) => update(event.data);
-				channel.postMessage({ op: "load", token, wasm, zip: zip.buffer }, [wasm, zip.buffer]);
+				channel.postMessage({ op: "load", token, mix, wasm, zip: zip.buffer }, [wasm, zip.buffer]);
 				zip = undefined;
 				wasm = undefined;
 			} else if (e.origin === window.location.origin) update(e.data);
@@ -641,6 +643,7 @@ export function Studio({
 			wasm = await response.arrayBuffer();
 			if (!current) return;
 			token = result.token;
+			mix = result.mix === true;
 			zip = Uint8Array.from(atob(result.zip), (c) => c.charCodeAt(0));
 			setSource({ cycle, scene: resource, url: result.url, shelf: result.shelf, target: result.target });
 		}

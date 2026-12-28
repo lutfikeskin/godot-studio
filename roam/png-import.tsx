@@ -7,6 +7,7 @@ import { type PngActions, type PngProposal, type PngResponse, type PngTarget, st
 import { pngCopy } from "./png-copy.ts";
 import s from "./png-import.module.css";
 import studio from "./studio.module.css";
+import { checkedWave, WavPreview } from "./wav-preview.tsx";
 
 type Props = {
 	api: PngActions;
@@ -24,6 +25,22 @@ type Write = Pick<PngProposal, "scene" | "key" | "kind" | "node"> &
 		receipt?: string;
 	};
 const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
+const maxBytes = 131_072;
+
+function suffix(name: string) {
+	const ext = name.slice(-4).toLowerCase();
+	if (ext === ".png" || ext === ".wav") return ext;
+}
+
+function placement(target: PngTarget, wav: boolean) {
+	if (!wav) return target.kind;
+	return target.kind === "Sprite3D" ? "AudioStreamPlayer3D" : "AudioStreamPlayer2D";
+}
+
+function matchesTarget(edit: PngProposal, target: PngTarget) {
+	const ext = suffix(edit.key);
+	return !!ext && edit.key === edit.node + ext && edit.kind === placement(target, ext === ".wav");
+}
 
 function suggest(name: string) {
 	const stem =
@@ -31,7 +48,7 @@ function suggest(name: string) {
 			.split(/[\\/]/)
 			.at(-1)!
 			.slice(0, -4)
-			.replace(/[^a-zA-Z0-9_]+/g, "_") || "Sprite";
+			.replace(/[^a-zA-Z0-9_]+/g, "_") || (suffix(name) === ".wav" ? "Sound" : "Sprite");
 	return (/^\d/.test(stem) || reserved.test(stem) ? `_${stem}` : stem).slice(0, 60);
 }
 
@@ -82,13 +99,21 @@ function base64(bytes: Uint8Array) {
 
 // Decode only the snapshot sent for this validated proposal, never the File's
 // potentially misleading media type or a second read from a changing file.
-async function checkedImage(data: ArrayBuffer, proposal: PngProposal) {
-	const { width, height, sha256, bytes } = proposal;
+async function checkedAsset(data: ArrayBuffer, proposal: PngProposal) {
+	const { width, height, wave, sha256, bytes } = proposal;
+	if (bytes !== data.byteLength || bytes < 1 || bytes > maxBytes || !/^[a-f0-9]{64}$/.test(sha256)) throw Error();
+	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+	if (Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("") !== sha256) throw Error();
+	if (proposal.key.endsWith(".wav")) {
+		if (!wave || width !== undefined || height !== undefined) throw Error();
+		return { wave: checkedWave(data, wave) };
+	}
 	const header = new DataView(data);
 	if (
-		bytes !== data.byteLength ||
-		!/^[a-f0-9]{64}$/.test(sha256) ||
+		wave !== undefined ||
 		String.fromCharCode(...new Uint8Array(data, 0, 16)) !== "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" ||
+		width === undefined ||
+		height === undefined ||
 		width < 1 ||
 		width > 512 ||
 		height < 1 ||
@@ -97,32 +122,27 @@ async function checkedImage(data: ArrayBuffer, proposal: PngProposal) {
 		header.getUint32(20) !== height
 	)
 		throw Error();
-	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-	if (Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("") !== sha256) throw Error();
-	return new Blob([data], { type: "image/png" });
+	return { image: new Blob([data], { type: "image/png" }) };
 }
+
+type ReviewData = { proposal: PngProposal; asset: Awaited<ReturnType<typeof checkedAsset>>; position: string };
 
 function Review({
 	proposal,
-	image,
+	asset: { image, wave },
 	position,
 	discard,
 	apply,
-}: {
-	proposal: PngProposal;
-	image: Blob;
-	position: string;
-	discard: () => void;
-	apply: () => void;
-}) {
+}: ReviewData & { discard: () => void; apply: () => void }) {
 	const t = pngCopy[useLanguage()];
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 	const { width, height, key, scene, kind, node, bytes, sha256, before, after } = proposal;
 	useLayoutEffect(() => {
+		if (!image) return;
 		let active = true;
-		async function paint() {
-			const bitmap = await createImageBitmap(image, { colorSpaceConversion: "none" });
+		async function paint(blob: Blob) {
+			const bitmap = await createImageBitmap(blob, { colorSpaceConversion: "none" });
 			try {
 				if (!active) return;
 				const context = canvas.current?.getContext("2d");
@@ -133,7 +153,7 @@ function Review({
 				bitmap.close();
 			}
 		}
-		void paint().catch(() => {
+		void paint(image).catch(() => {
 			if (active) setStatus("failed");
 		});
 		return () => {
@@ -144,13 +164,25 @@ function Review({
 		<>
 			<strong aria-live="polite">{t.review}</strong>
 			<div className={s.preview} data-selectable="">
-				<canvas ref={canvas} data-testid="png-preview" width={width} height={height} role="img" aria-label={key} />
+				{wave ? (
+					<WavPreview wave={wave} name={key} ready={status === "ready"} onPaint={setStatus} />
+				) : (
+					<canvas
+						ref={canvas}
+						data-testid="png-preview"
+						width={width}
+						height={height}
+						role="img"
+						aria-label={key}
+					/>
+				)}
 				<div className={s.facts}>
 					<div>
-						{t.create}: <bdi dir="ltr">{key}</bdi>
+						{wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
 					</div>
 					<small>
-						{width} × {height} px · {t.bytes(bytes)}
+						{wave ? t.sound(wave.sampleRate, wave.channels, wave.frames) : `${width} × ${height} px`} ·{" "}
+						{t.bytes(bytes)}
 					</small>
 					<small>
 						SHA-256 · <bdi dir="ltr">{sha256}</bdi>
@@ -166,6 +198,7 @@ function Review({
 					</small>
 				</div>
 			</div>
+			{wave && <p className={s.audioNote}>{t.muted}</p>}
 			<details data-testid="png-diff">
 				<summary>{t.diff}</summary>
 				<div className={studio.diff}>
@@ -221,11 +254,12 @@ function Draft({
 	const [location, move] = useState({ x: String(target.x), y: String(target.y), z: String(target.z ?? 0) });
 	const axes = target.kind === "Sprite3D" ? (["x", "y", "z"] as const) : (["x", "y"] as const);
 	const values = axes.map((axis) => coordinate(location[axis]));
-	const validFile = file && /\.png$/i.test(file.name) && file.size > 0 && file.size <= 131_072;
+	const ext = file && suffix(file.name);
+	const validFile = file && ext && file.size > 0 && file.size <= maxBytes;
 	const validName = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/.test(stem) && !reserved.test(stem);
 	const validPosition = !values.includes(undefined);
 	const valid = validFile && validName && validPosition;
-	const [review, show] = useState<{ proposal: PngProposal; image: Blob; position: string }>();
+	const [review, show] = useState<ReviewData>();
 	const [notice, say] = useState<Notice>();
 	const [pending, setPending] = useState(false);
 	const preparing = useRef(false);
@@ -241,7 +275,7 @@ function Draft({
 		preparing.current = true;
 		setPending(true);
 		say(undefined);
-		const key = `${stem}.png`;
+		const key = stem + ext;
 		try {
 			const data = await file.arrayBuffer();
 			if (!current()) return;
@@ -258,19 +292,19 @@ function Draft({
 				proposal.key !== key ||
 				proposal.node !== stem ||
 				proposal.scene !== scene ||
-				proposal.kind !== target.kind
+				!matchesTarget(proposal, target)
 			) {
 				discard();
 				say({ issue: issue || "stale", warning });
 				return;
 			}
 			release.current = discard;
-			const image = await checkedImage(data, proposal);
+			const asset = await checkedAsset(data, proposal);
 			if (!current()) return;
 			say({ warning });
 			focus();
 			const position = axes.map((axis, i) => `${axis.toUpperCase()} ${values[i]}`).join(" · ");
-			show({ proposal, image, position });
+			show({ proposal, asset, position });
 		} catch {
 			if (current()) {
 				release.current?.();
@@ -286,24 +320,25 @@ function Draft({
 		<>
 			<div ref={form} className={s.fields} hidden={!!review}>
 				<div data-selectable="">
-					{t.scene}: <bdi dir="ltr">{scene}</bdi> · {target.kind}
+					{t.scene}: <bdi dir="ltr">{scene}</bdi> · {placement(target, ext === ".wav")}
 				</div>
 				<label className={s.file}>
 					{t.file}
 					<input
 						type="file"
 						data-testid="png-file"
-						accept=".png"
+						accept=".png,.wav"
 						disabled={pending}
 						aria-invalid={!!file && !validFile}
 						onChange={(e) => {
 							const picked = e.currentTarget.files?.[0];
 							choose(picked);
-							rename(picked && /\.png$/i.test(picked.name) ? suggest(picked.name) : "");
+							rename(picked && suffix(picked.name) ? suggest(picked.name) : "");
 							say(undefined);
 						}}
 					/>
 					<small>{t.limits}</small>
+					<small>{t.wavLimits}</small>
 				</label>
 				<Field.Root>
 					<Field.Label>{t.stem}</Field.Label>
@@ -441,7 +476,7 @@ function WriteStatus({
 				<strong data-testid="png-write-error">{receipt ? t.undoFailed : t.applyFailed}</strong>
 			) : (
 				<strong data-testid={receipt ? "png-receipt" : "png-undone"} aria-live="polite">
-					{receipt ? t.applied : t.undone}
+					{receipt ? (key.endsWith(".wav") ? t.wavApplied : t.applied) : t.undone}
 				</strong>
 			)}
 			<div className={s.facts} data-selectable="">
@@ -557,7 +592,11 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 	}
 	async function save(edit?: PngProposal) {
 		if (writing.current || !dialog.current?.open) return;
-		if (edit ? result || stale || !run || edit.scene !== scene || edit.kind !== target?.kind : !result?.receipt)
+		if (
+			edit
+				? result || stale || !run || !target || edit.scene !== scene || !matchesTarget(edit, target)
+				: !result?.receipt
+		)
 			return;
 		const { key, scene: original, kind, node } = edit ?? result!;
 		const file = { key, scene: original, kind, node };
@@ -640,7 +679,8 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload }: Prop
 						}
 					}}
 					onClickCapture={(e) => {
-						if (e.detail > 1 && e.target instanceof Element && e.target.closest("button")) {
+						// A quick second click can stop an audition, never start one or approve a write.
+						if (e.detail > 1 && e.target instanceof Element && e.target.closest("button:not([data-wav-stop])")) {
 							e.preventDefault();
 							e.stopPropagation();
 						}

@@ -70,7 +70,7 @@ export async function play(plan) {
 				} else if (type === "done") finish();
 				else finish(`Unexpected packet: ${type}`);
 			};
-			port.postMessage({ op: "load", trial: true, wasm, zip, token: run }, [wasm, zip]);
+			port.postMessage({ op: "load", trial: true, mix:plan.mix===true, wasm, zip, token: run }, [wasm, zip]);
 		}
 		window.addEventListener("message", connect);
 		document.body.appendChild(frame);

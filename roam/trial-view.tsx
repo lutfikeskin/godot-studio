@@ -132,7 +132,8 @@ export function TrialRunner({
 			started = false,
 			ready = false,
 			ending = false;
-		let wasm: ArrayBuffer | undefined,
+		let mix = false,
+			wasm: ArrayBuffer | undefined,
 			zip: Uint8Array<ArrayBuffer> | undefined,
 			secret = "";
 		let channel: MessagePort | undefined, settle: ReturnType<typeof setTimeout> | undefined;
@@ -233,7 +234,7 @@ export function TrialRunner({
 				return;
 			channel = e.ports[0];
 			channel.onmessage = receive;
-			channel.postMessage({ op: "load", trial: true, token: run, wasm, zip: zip.buffer }, [wasm, zip.buffer]);
+			channel.postMessage({ op: "load", trial: true, mix, token: run, wasm, zip: zip.buffer }, [wasm, zip.buffer]);
 			wasm = undefined;
 			zip = undefined;
 		}
@@ -246,6 +247,7 @@ export function TrialRunner({
 			const result = await launch();
 			if (dead || !result) return;
 			secret = result.token;
+			mix = result.mix === true;
 			if (document.hidden || stopped) return stop("Test için Studio görünür olmalı.");
 			const response = await fetch(result.wasm, {
 				signal: abort.signal,

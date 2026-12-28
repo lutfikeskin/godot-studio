@@ -16,9 +16,10 @@ export type PngProposal = {
 	ticket: string;
 	key: string;
 	scene: string;
-	kind: "Sprite2D" | "Sprite3D";
-	width: number;
-	height: number;
+	kind: "Sprite2D" | "Sprite3D" | "AudioStreamPlayer2D" | "AudioStreamPlayer3D";
+	width?: number;
+	height?: number;
+	wave?: { sampleRate: number; channels: number; frames: number; offset: number };
 	node: string;
 	sha256: string;
 	bytes: number;

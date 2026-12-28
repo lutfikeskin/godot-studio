@@ -1,7 +1,25 @@
 import { buildScene } from "./scene-build.ts";
 
-type Kind = "Sprite2D" | "Sprite3D";
+type Root = "Node2D" | "Node3D";
 type Point = { x: number; y: number; z?: number };
+
+const png = {
+	label: "PNG",
+	subject: "sprite",
+	resource: "Texture2D",
+	property: "texture",
+	Node2D: "Sprite2D",
+	Node3D: "Sprite3D",
+} as const;
+const wav = {
+	label: "WAV",
+	subject: "player",
+	resource: "AudioStream",
+	property: "stream",
+	Node2D: "AudioStreamPlayer2D",
+	Node3D: "AudioStreamPlayer3D",
+} as const;
+type Asset = typeof png | typeof wav;
 
 const unsupported = "Use a plain format=3 scene with one explicit Node2D or Node3D root.";
 function check(ok: unknown, message = unsupported): asserts ok {
@@ -39,7 +57,7 @@ function header(line: string) {
 	return { section: start[1], attrs };
 }
 
-function inspect(source: string, node?: string) {
+function inspect<A extends Asset>(source: string, asset: A, node?: string) {
 	// Godot 4.7.2's editor import scan rejects a BOM even if load() works.
 	check(typeof source === "string" && !source.startsWith("\uFEFF"), "Use UTF-8 without a BOM.");
 	const eol = source.includes("\r\n") ? "\r\n" : "\n";
@@ -54,13 +72,13 @@ function inspect(source: string, node?: string) {
 		hasSteps = false,
 		lastExternal = -1,
 		lastNodeLine = -1;
-	let kind: Kind | undefined;
+	let root: Root | undefined;
 	for (const [index, row] of lines.entries()) {
 		const line = row.replace(/^[ \t]+/, "");
 		check(!/^\s/.test(line));
 		if (!line || line.startsWith(";")) continue;
 		if (!line.startsWith("[")) {
-			if (kind) lastNodeLine = index;
+			if (root) lastNodeLine = index;
 			continue;
 		}
 		const { section, attrs } = header(line);
@@ -87,10 +105,10 @@ function inspect(source: string, node?: string) {
 			}
 			const name = attrs.get("name") ?? "";
 			const parent = attrs.get("parent");
-			if (!kind) {
+			if (!root) {
 				const type = attrs.get("type");
 				check(parent === undefined && (type === "Node2D" || type === "Node3D"));
-				kind = type === "Node2D" ? "Sprite2D" : "Sprite3D";
+				root = type;
 				nodes.add(".");
 			} else {
 				check(parent && nodes.has(parent));
@@ -102,30 +120,31 @@ function inspect(source: string, node?: string) {
 			check(nodes.has(attrs.get("from") ?? "") && nodes.has(attrs.get("to") ?? ""));
 		} else throw Error(unsupported);
 	}
-	check(scene >= 0 && kind);
-	check(!node || !names.has(node), "Choose a PNG name not already used by a node.");
+	check(scene >= 0 && root);
+	check(!node || !names.has(node), `Choose a ${asset.label} name not already used by a node.`);
+	const kind: A["Node2D"] | A["Node3D"] = asset[root];
 	// Dry-run the sibling insertion against the ORIGINAL. This checks every
 	// section, property and reference in the scene builder's literal subset;
 	// adding the resource first could silently repair a dangling ExtResource.
 	// Keep the original rows, not a reserialization of the author's scene.
 	buildScene(source, [{ op: "add", parent: ".", name: node ?? freeId(names), type: kind }]);
-	return { kind, lines, eol, scene, hasSteps, lastExternal, lastNodeLine, resources, paths };
+	return { root, kind, lines, eol, scene, hasSteps, lastExternal, lastNodeLine, resources, paths };
 }
 
-export function spriteKind(source: string): Kind {
-	return inspect(source).kind;
+export function spriteKind(source: string) {
+	return inspect(source, png).kind;
 }
 
-function position(kind: Kind, point: Point) {
-	const bad = "Use finite local coordinates between -1000000 and 1000000 for each sprite axis.";
+function position(root: Root, point: Point, subject: string) {
+	const bad = `Use finite local coordinates between -1000000 and 1000000 for each ${subject} axis.`;
 	check(point && typeof point === "object" && !Array.isArray(point), bad);
 	check(
-		Object.hasOwn(point, "x") && Object.hasOwn(point, "y") && (kind === "Sprite2D" || Object.hasOwn(point, "z")),
+		Object.hasOwn(point, "x") && Object.hasOwn(point, "y") && (root === "Node2D" || Object.hasOwn(point, "z")),
 		bad,
 	);
 	const { x, y, z } = point;
-	const values = kind === "Sprite2D" ? [x, y] : [x, y, z];
-	check(kind === "Sprite3D" || z === undefined, bad);
+	const values = root === "Node2D" ? [x, y] : [x, y, z];
+	check(root === "Node3D" || z === undefined, bad);
 	for (const v of values) {
 		check(
 			typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1000000 && (v === 0 || Math.fround(v) !== 0),
@@ -135,17 +154,20 @@ function position(kind: Kind, point: Point) {
 	return `Vector${values.length}(${values.join(", ")})`;
 }
 
-export function placePng(source: string, key: string, point: Point): { after: string; node: string; kind: Kind } {
+function place<A extends Asset>(source: string, key: string, point: Point, asset: A) {
+	const suffix = `.${asset.label.toLowerCase()}`;
+	const node = typeof key === "string" && key.endsWith(suffix) ? key.slice(0, -suffix.length) : "";
 	check(
-		typeof key === "string" &&
-			/^[A-Za-z_][A-Za-z0-9_]{0,59}\.png$/.test(key) &&
-			!/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(key),
-		"Use a new simple PNG filename at the project root.",
+		/^[A-Za-z_][A-Za-z0-9_]{0,59}$/.test(node) && !/^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(node),
+		`Use a new simple ${asset.label} filename at the project root.`,
 	);
-	const node = key.slice(0, -4);
-	const { kind, lines, eol, scene, hasSteps, lastExternal, lastNodeLine, resources, paths } = inspect(source, node);
+	const { root, kind, lines, eol, scene, hasSteps, lastExternal, lastNodeLine, resources, paths } = inspect(
+		source,
+		asset,
+		node,
+	);
 	const path = `res://${key}`;
-	check(!paths.has(path.toLowerCase()), "The scene already references this PNG path.");
+	check(!paths.has(path.toLowerCase()), `The scene already references this ${asset.label} path.`);
 	const id = freeId(resources);
 	const steps = resources.size + 2;
 	lines[scene] = hasSteps
@@ -161,13 +183,21 @@ export function placePng(source: string, key: string, point: Point): { after: st
 	}
 	insert(lastNodeLine + 1, [
 		`[node name="${node}" type="${kind}" parent="."]`,
-		`position = ${position(kind, point)}`,
-		`texture = ExtResource("${id}")`,
+		`position = ${position(root, point, asset.subject)}`,
+		`${asset.property} = ExtResource("${id}")`,
 	]);
 	insert(
 		Math.max(scene, lastExternal) + 1,
-		[`[ext_resource type="Texture2D" path="${path}" id="${id}"]`],
+		[`[ext_resource type="${asset.resource}" path="${path}" id="${id}"]`],
 		lastExternal < 0,
 	);
 	return { after: lines.join(eol), node, kind };
+}
+
+export function placePng(source: string, key: string, point: Point) {
+	return place(source, key, point, png);
+}
+
+export function placeWav(source: string, key: string, point: Point) {
+	return place(source, key, point, wav);
 }

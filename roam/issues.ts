@@ -18,6 +18,14 @@ const bundle = new Map([
 const fixed: Record<Language, ReadonlyMap<string, string>> = {
 	en: new Map([
 		// Library: scan, create and package.
+		["Ses için Sample değil Stream oynatmayı seçin.", "Choose Stream rather than Sample playback for game audio."],
+		["Sessiz ses çıkışı kullanılamıyor.", "The muted game audio backend is unavailable."],
+		["PNG ve WAV dosyaları en çok 128 KiB olabilir.", "PNG and WAV files must not exceed 128 KiB each."],
+		["WAV sınırı aşıldı: 8 dosya, toplam 512 KiB.", "WAV limit exceeded: 8 files, 512 KiB in total."],
+		[
+			"Desteklenmeyen WAV. 8–48 kHz, 16 bit PCM, mono veya stereo, en çok 5 saniye ve 128 KiB kullan.",
+			"Unsupported WAV. Use 8–48 kHz, 16-bit PCM, mono or stereo, up to 5 seconds and 128 KiB.",
+		],
 		[
 			"PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.",
 			"PNG limit exceeded: 16 files, 1,048,576 pixels in total.",
@@ -112,8 +120,8 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 		["Önizleme şu anda kullanılamıyor.", "The preview is currently unavailable."],
 		["Açılış izni bulunamadı. Sahneyi yeniden aç.", "Launch permission not found. Reopen the scene."],
 		[
-			"Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
-			"Could not read the project. Use valid UTF-8 text or supported PNGs without links, up to 128 KiB per file and 3 MiB in total.",
+			"Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG/WAV, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
+			"Could not read the project. Use valid UTF-8 text or supported PNG/WAV files without links, up to 128 KiB per file and 3 MiB in total.",
 		],
 		["Önizleme süresi doldu.", "The preview expired."],
 		["Paketlenemeyen bağımlılık var. Kaynakları kontrol et.", "Could not package a dependency. Check the resources."],

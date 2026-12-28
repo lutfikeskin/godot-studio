@@ -26,6 +26,7 @@ type Props = {
 const PAGE = 12;
 const icons = {
 	image: "M3 4h18v16H3zM3 17l6-6 4 4 2-2 6 6M16 8h1v1h-1z",
+	sound: "M3 10v4m4-9v14m5-16v18m5-14v10m4-7v4",
 	scene: "M3 9h18v11H3zM3 9 2 5l18-3 1 4zM7 4l3 3.5M14 3l3 3.5M10 13l4 2-4 2z",
 	script: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
 	resource: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4",
@@ -216,6 +217,10 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 									{t.kinds[item.kind]}
 									{item.root && ` · ${item.root}`}
 									{item.width && ` · ${item.width} × ${item.height} px`}
+									{item.sampleRate &&
+										item.frames &&
+										item.channels &&
+										` · ${t.audio(item.sampleRate, item.channels, item.frames)}`}
 									{item.nodes !== undefined && ` · ${t.nodes(item.nodes)}`} · {t.bytes(item.bytes)}
 								</div>
 								{item.colors.length > 0 && (

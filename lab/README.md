@@ -28,7 +28,7 @@ Next it builds six small archives in memory and serves them individually to the 
 
 The test PNG was 124 bytes, `tile.png.import` was 916 bytes and the corresponding `.ctex` was 94 bytes. Those sizes and the background color are observations, not portable requirements. All positive cases require the exact generated color and no diagnostics.
 
-**Follow-up:** The [owner PNG workflow](../roam/README.md#import-png--png-ekle) keeps the original source and generates a private remap and texture without trusting or copying a project’s `.godot` cache. The normal project reader still rejects unsupported imports. This experiment uses manually assembled packages; it does not implement a file picker, collision handling, asset permissions, editing, exporting or reimporting user textures. It does not cover transparency, custom import settings, different engine versions, full-image fidelity or macOS.
+**Follow-up:** The [owner PNG workflow](../roam/README.md#import-asset--varlık-ekle) keeps the original source and generates a private remap and texture without trusting or copying a project’s `.godot` cache. The normal project reader still rejects unsupported imports. This experiment uses manually assembled packages; it does not implement a file picker, collision handling, asset permissions, editing, exporting or reimporting user textures. It does not cover transparency, custom import settings, different engine versions, full-image fidelity or macOS.
 
 ## Smart Inspector feasibility
 

@@ -18,7 +18,7 @@ const tr = {
 	launchScene: "Açılış sahnesi",
 	trust: "Bu projeye güveniyorum. Kodun önizlemede çalışmasına izin veriyorum.",
 	trustNote:
-		"Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir ve bağlı PNG dokularını okuyabilir. Inspector değişiklikleri geçicidir.",
+		"Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir ve kullanılan PNG ve WAV dosyalarındaki piksel ve ses verilerini okuyabilir. Web önizlemesi sessizdir. Inspector değişiklikleri geçicidir.",
 	openInStudio: "Studio’da aç",
 	projectAction: "Proje işlemi",
 	openProject: "Proje aç",
@@ -36,7 +36,7 @@ const tr = {
 	projectPath: "Klasör veya project.godot yolu",
 	createHint: "Seçtiğin konumda oyun adıyla yeni bir klasör açılır. Mevcut dosyalara yazılmaz.",
 	openHint:
-		"Bu cihazdaki küçük Godot 4 projeleri. Metin kaynakları ve küçük PNG dokuları desteklenir. Eklentiler ve C# desteklenmez.",
+		"Bu cihazdaki küçük Godot 4 projeleri. Metin kaynakları, küçük PNG dokuları ve kısa WAV sesleri desteklenir. Eklentiler ve C# desteklenmez.",
 	preparing: "Hazırlanıyor…",
 	createFiles: "Proje dosyalarını oluştur",
 	findScenes: "Sahneleri bul",
@@ -79,7 +79,7 @@ export const libraryCopy = {
 		launchScene: "Launch scene",
 		trust: "I trust this project. I allow its code to run in the preview.",
 		trustNote:
-			"The scene opens paused. Startup code can run and read referenced PNG textures. Inspector changes are temporary.",
+			"The scene opens paused. Startup code can run and access pixels and samples from referenced PNG and WAV files. Web previews are muted. Inspector changes are temporary.",
 		openInStudio: "Open in Studio",
 		projectAction: "Project action",
 		openProject: "Open project",
@@ -98,7 +98,7 @@ export const libraryCopy = {
 		createHint:
 			"Studio creates a folder with the game’s name in the selected location. Existing files are not changed.",
 		openHint:
-			"Open small Godot 4 projects on this device. Text sources and small PNG textures are supported. Plugins and C# are not.",
+			"Open small Godot 4 projects on this device. Text sources, small PNG textures and short WAV sounds are supported. Plugins and C# are not.",
 		preparing: "Preparing…",
 		createFiles: "Create project files",
 		findScenes: "Find scenes",

@@ -25,6 +25,15 @@ function download(encoded: string) {
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+function pathList(keys: string[]) {
+	return (
+		<ul data-selectable="">
+			{keys.map((key) => (
+				<li key={key}>{key}</li>
+			))}
+		</ul>
+	);
+}
 export function ProjectPanel({
 	session,
 	at,
@@ -66,7 +75,11 @@ export function ProjectPanel({
 	const [file, select] = useState<{ key: string; text: string; uses: string[]; usedBy: string[] }>();
 	const [consent, agree] = useState(false);
 	const [pngConsent, agreePng] = useState(false);
+	const [wavConsent, agreeWav] = useState(false);
 	const hasPng = !!manifest?.pngs?.length;
+	const hasWav = !!manifest?.wavs?.length;
+	const hasMedia = hasPng || hasWav;
+	const needsConsent = (hasPng && !pngConsent) || (hasWav && !wavConsent);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const sharing = active && status?.project === active.grant;
 	// Pi caches idle held references. Close this specific ticket explicitly
@@ -110,6 +123,7 @@ export function ProjectPanel({
 		dialog.current?.showModal();
 		say(undefined);
 		agreePng(false);
+		agreeWav(false);
 		if (!held || sharing) return;
 		agree(false);
 		set(undefined);
@@ -150,11 +164,31 @@ export function ProjectPanel({
 			agree(false);
 		});
 	}
+	function testCheckbox(label: string, checked: boolean, onCheckedChange: (checked: boolean) => void) {
+		if (tests.enabled) return null;
+		return (
+			<SelectionControlAndLabel
+				control={
+					<Checkbox.Root checked={checked} disabled={busy || !!status?.pending} onCheckedChange={onCheckedChange}>
+						<Checkbox.Indicator />
+					</Checkbox.Root>
+				}
+			>
+				{label}
+			</SelectionControlAndLabel>
+		);
+	}
 	function testPermission(enable: boolean) {
 		if (!enable) transfer.current?.abort();
-		if (!held || !manifest || (enable && hasPng && !pngConsent)) return;
-		const input = { ticket: manifest.ticket, enable, ...(enable && hasPng ? { allowPng: pngConsent } : {}) };
+		if (!held || !manifest || (enable && needsConsent)) return;
+		const input = {
+			ticket: manifest.ticket,
+			enable,
+			...(enable && hasPng ? { allowPng: pngConsent } : {}),
+			...(enable && hasWav ? { allowWav: wavConsent } : {}),
+		};
 		agreePng(false);
+		agreeWav(false);
 		void runTask("testing", async () => {
 			const reply = await action.overlap((c) => held.plain.testing(input, c));
 			if (reply.kind !== "done" || !reply.value) throw Error();
@@ -330,11 +364,13 @@ export function ProjectPanel({
 						{manifest.pngs && (
 							<details data-testid="project-pngs">
 								<summary>{t.pngs(manifest.pngs.length)}</summary>
-								<ul data-selectable="">
-									{manifest.pngs.map((key) => (
-										<li key={key}>{key}</li>
-									))}
-								</ul>
+								{pathList(manifest.pngs)}
+							</details>
+						)}
+						{manifest.wavs && (
+							<details data-testid="project-wavs">
+								<summary>{t.wavs(manifest.wavs.length)}</summary>
+								{pathList(manifest.wavs)}
 							</details>
 						)}
 						<div className={s.sourceGrid}>
@@ -382,21 +418,13 @@ export function ProjectPanel({
 									{hasPng && (
 										<div data-testid="png-test-consent">
 											<p data-selectable="">{t.pngTests}</p>
-											{!tests.enabled && (
-												<SelectionControlAndLabel
-													control={
-														<Checkbox.Root
-															checked={pngConsent}
-															disabled={busy || !!status?.pending}
-															onCheckedChange={agreePng}
-														>
-															<Checkbox.Indicator />
-														</Checkbox.Root>
-													}
-												>
-													{t.pngTestConsent}
-												</SelectionControlAndLabel>
-											)}
+											{testCheckbox(t.pngTestConsent, pngConsent, agreePng)}
+										</div>
+									)}
+									{hasWav && (
+										<div data-testid="wav-test-consent">
+											<p data-selectable="">{t.wavTests}</p>
+											{testCheckbox(t.wavTestConsent, wavConsent, agreeWav)}
 										</div>
 									)}
 									{tests.enabled ? (
@@ -414,7 +442,7 @@ export function ProjectPanel({
 											density="compact"
 											hierarchy="secondary"
 											pending={pending === "testing"}
-											disabled={busy || !!status?.pending || (hasPng && !pngConsent)}
+											disabled={busy || !!status?.pending || needsConsent}
 											onClick={() => testPermission(true)}
 										>
 											{t.allowTests}
@@ -469,6 +497,7 @@ export function ProjectPanel({
 									<summary>{t.export}</summary>
 									<p data-selectable="">{t.zipContents}</p>
 									{hasPng && <p data-selectable="">{t.pngZip}</p>}
+									{hasWav && <p data-selectable="">{t.wavZip}</p>}
 									<Button hierarchy="secondary" onClick={zip} disabled={busy} pending={pending === "zip"}>
 										{t.download}
 									</Button>
@@ -478,7 +507,7 @@ export function ProjectPanel({
 								) : (
 									<>
 										<p data-selectable="">
-											{t.shareIntro} <b>{hasPng ? t.textFiles : t.allFiles}</b> {t.shareTerms}
+											{t.shareIntro} <b>{hasMedia ? t.textFiles : t.allFiles}</b> {t.shareTerms}
 										</p>
 										<small data-selectable="">{t.reviewTerms}</small>
 										<SelectionControlAndLabel
@@ -488,7 +517,7 @@ export function ProjectPanel({
 												</Checkbox.Root>
 											}
 										>
-											{hasPng ? t.textConsent : t.consent}
+											{hasMedia ? t.textConsent : t.consent}
 										</SelectionControlAndLabel>
 										<Button
 											hierarchy="primary"

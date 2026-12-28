@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
 import { validatePng } from "./png.ts";
 import { resourceKey } from "./resource-ids.ts";
+import { scriptDependencies } from "./script-paths.ts";
+import { validateWav, type WaveInfo } from "./wav.ts";
 
 export type ResourceCard = {
 	key: string;
 	bytes: number;
 	sha256: string;
-	kind: "scene" | "script" | "resource" | "shader" | "image";
+	kind: "scene" | "script" | "resource" | "shader" | "image" | "sound";
+	sampleRate?: number;
+	channels?: number;
+	frames?: number;
 	width?: number;
 	height?: number;
 	root?: string;
@@ -19,6 +24,7 @@ export type ResourceShelf = { cards: ResourceCard[]; total: number };
 const kinds = new Map<string, ResourceCard["kind"]>([
 	["tscn", "scene"],
 	["png", "image"],
+	["wav", "sound"],
 	["gd", "script"],
 	["tres", "resource"],
 	["gdshader", "shader"],
@@ -138,11 +144,13 @@ function describe(card: ResourceCard, text: string, eligible: ReadonlyMap<string
 			const rest = text.slice(at, at + 300);
 			// Indented extends belongs to an inner class, not the file.
 			if (script && !/^[\uFEFF]*[ \t]/.test(m[0])) hint(/^[ \t]+(\w{1,48})[ \t]*(?:#|\r|\n|$)/.exec(rest)?.[1]);
-			link(/^[ \t]+(["'])([^"'\\\r\n]{1,256})\1/.exec(rest)?.[2]);
-		} else if (script && word === "=") {
-			link(/^[ \t]*(["'])(res:\/\/[^"'\\\r\n]{1,256})\1[ \t]*(?:#|\r|\n|$)/.exec(text.slice(at, at + 300))?.[2]);
-		} else if (script && (word === "load" || word === "preload" || word === "change_scene_to_file")) {
-			link(/^[ \t]*\([ \t]*(["'])([^"'\\\r\n]{1,256})\1[ \t]*\)/.exec(text.slice(at, at + 300))?.[2]);
+			if (shader) link(/^[ \t]+(["'])([^"'\\\r\n]{1,256})\1/.exec(rest)?.[2]);
+		}
+	}
+	if (script) {
+		for (const key of scriptDependencies(card.key, text)) {
+			link(`res://${key}`);
+			if (card.links.length >= 6) break;
 		}
 	}
 }
@@ -152,6 +160,7 @@ function describe(card: ResourceCard, text: string, eligible: ReadonlyMap<string
 export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string): ResourceShelf {
 	const eligible = new Map<string, ResourceCard["kind"]>();
 	const dimensions = new Map<string, { width: number; height: number }>();
+	const waves = new Map<string, WaveInfo>();
 	for (const key of files.keys()) {
 		const kind = assetKind(key);
 		if (kind === "image") {
@@ -159,6 +168,15 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 				if (dimensions.size >= 16) continue;
 				const { width, height } = validatePng(files.get(key)!);
 				dimensions.set(key, { width, height });
+			} catch {
+				continue;
+			}
+		}
+		if (kind === "sound") {
+			try {
+				if (waves.size >= 8) continue;
+				const { sampleRate, channels, frames } = validateWav(files.get(key)!);
+				waves.set(key, { sampleRate, channels, frames });
 			} catch {
 				continue;
 			}
@@ -180,6 +198,7 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 			links: [],
 		};
 		if (card.kind === "image") Object.assign(card, dimensions.get(key));
+		else if (card.kind === "sound") Object.assign(card, waves.get(key));
 		else describe(card, data.toString("utf8"), eligible);
 		remaining -= Buffer.byteLength(JSON.stringify(card)) + (shelf.cards.length ? 1 : 0);
 		if (remaining < 0) break;

@@ -10,11 +10,14 @@ const resource = obj({
 	key: path,
 	bytes: int({ min: 0, max: 3 * 1024 * 1024 }),
 	sha256: str({ min: 64, max: 64 }),
-	kind: union([lit("scene"), lit("script"), lit("resource"), lit("shader"), lit("image")]),
+	kind: union([lit("scene"), lit("script"), lit("resource"), lit("shader"), lit("image"), lit("sound")]),
 	root: opt(str({ max: 48 })),
 	nodes: opt(int({ min: 0 })),
 	width: opt(int({ min: 1, max: 512 })),
 	height: opt(int({ min: 1, max: 512 })),
+	sampleRate: opt(int({ min: 8000, max: 48000 })),
+	channels: opt(int({ min: 1, max: 2 })),
+	frames: opt(int({ min: 1, max: 65536 })),
 	colors: arr(str({ max: 7 }), { max: 5 }),
 	links: arr(path, { max: 6 }),
 });
@@ -33,9 +36,10 @@ const importResult = obj({
 			ticket,
 			key: path,
 			scene: path,
-			kind: dimension,
-			width: int(),
-			height: int(),
+			kind: union([lit("Sprite2D"), lit("Sprite3D"), lit("AudioStreamPlayer2D"), lit("AudioStreamPlayer3D")]),
+			width: opt(int()),
+			height: opt(int()),
+			wave: opt(obj({ sampleRate: int(), channels: int(), frames: int(), offset: int() })),
 			node: path,
 			sha256: str(),
 			bytes: int(),
@@ -45,13 +49,13 @@ const importResult = obj({
 	),
 });
 export const Library = studioPlugin.remote("library", {
-	version: 3,
+	version: 4,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
 	methods: {
-		preparePng: method(
+		prepareMedia: method(
 			obj({
 				folder: path,
 				run: path,
@@ -63,9 +67,9 @@ export const Library = studioPlugin.remote("library", {
 			}),
 			importResult,
 		),
-		applyPng: method(proof, importResult),
-		undoPng: method(proof, importResult),
-		discardPng: method(proof, bool()),
+		applyMedia: method(proof, importResult),
+		undoMedia: method(proof, importResult),
+		discardMedia: method(proof, bool()),
 		scan: method(obj({ folder: path }), answer),
 		create: method(obj({ parent: path, name: str({ min: 1, max: 64 }), kind: str({ max: 2 }) }), answer),
 		open: method(
@@ -79,6 +83,7 @@ export const Library = studioPlugin.remote("library", {
 						zip: str(),
 						token: str(),
 						shelf: opt(shelf),
+						mix: opt(bool()),
 						target: opt(obj({ kind: dimension, x: int(), y: int(), z: opt(int()) })),
 					}),
 				),

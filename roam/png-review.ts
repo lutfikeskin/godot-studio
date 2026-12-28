@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type Change, commitPng, directoryId, fileVersion } from "./bundle-commit.ts";
-import { projectPack } from "./library.ts";
+import { type Change, commitPng, commitWav, directoryId, fileVersion, mediaName } from "./bundle-commit.ts";
+import { isWav, projectPack } from "./library.ts";
 import { validatePng } from "./png.ts";
 import type { PngResponse, PngTarget } from "./png-api.ts";
-import { placePng, spriteKind } from "./png-placement.ts";
+import { placePng, placeWav, spriteKind } from "./png-placement.ts";
 import type { sourceCatalog } from "./source-server.ts";
 import { hash, projectStamp } from "./transaction.ts";
-import { capture, checkPngCapacity } from "./workbench.ts";
+import { validateWav } from "./wav.ts";
+import { capture, checkMediaCapacity } from "./workbench.ts";
 
 type Input = { folder: string; run: string; key: string; data: string; x: number; y: number; z?: number };
 type Origin = { folder: string; scene: string; rootId: string; stamp: string; live: () => boolean };
@@ -18,7 +19,7 @@ type Plan = {
 	run: string;
 	scene: Change;
 	key: string;
-	png: Buffer;
+	media: Buffer;
 	parent: string;
 	inventory: string;
 	afterStamp: string;
@@ -62,18 +63,29 @@ async function inventory(
 	root: Origin,
 	key: string,
 	staging?: ReadonlySet<string>,
-	draft?: { source: Buffer; png: Buffer; bridge: ReadonlyMap<string, Buffer> },
+	draft?: { source: Buffer; media: Buffer; bridge: ReadonlyMap<string, Buffer> },
 ) {
 	const s = await capture(root.folder, root.scene, staging);
 	if (s.rootId !== root.rootId) throw Error();
-	if (draft) checkPngCapacity(s, draft.source, key, draft.png, draft.bridge);
+	if (draft) checkMediaCapacity(s, draft.source, key, draft.media, draft.bridge);
 	return hash(
 		JSON.stringify([
 			hash(s.settings),
 			...[...s.files].filter(([name]) => name !== root.scene).map(([name, f]) => [name, f.digest, f.version]),
-			...[...s.images].filter(([name]) => name !== key).map(([name, b]) => [name, hash(b)]),
+			...[...s.images, ...s.sounds].filter(([name]) => name !== key).map(([name, b]) => [name, hash(b)]),
 		]),
 	);
+}
+
+// Copy only scalar facts: the PCM slice and regenerated texture must never
+// be serialized into a proposal, outline, quote or agent-facing object.
+function metadata(key: string, bytes: Buffer) {
+	if (isWav(key)) {
+		const { sampleRate, channels, frames, offset } = validateWav(bytes);
+		return { wave: { sampleRate, channels, frames, offset } };
+	}
+	const { width, height } = validatePng(bytes);
+	return { width, height };
 }
 
 type Bridges = () => Promise<ReadonlyMap<string, Buffer>>;
@@ -94,7 +106,7 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 		if (!item || !owner || item.owner !== owner || item.until <= now()) return;
 		return item;
 	}
-	async function snapshot(root: Origin, draft?: { source: Buffer; key: string; png: Buffer }) {
+	async function snapshot(root: Origin, draft?: { source: Buffer; key: string; media: Buffer }) {
 		let stamp = "",
 			body: Buffer | undefined;
 		await projectPack(
@@ -115,8 +127,8 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 		const { folder, run, key, data, x, y, z } = input;
 		if (!owner) return { issue: "access" };
 		if (
-			!/^[a-z_][a-z_0-9]{0,59}\.png$/i.test(key) ||
-			!/\.png$/.test(key) ||
+			!/^[a-z_][a-z_0-9]{0,59}\.(?:png|wav)$/i.test(key) ||
+			!/\.(?:png|wav)$/.test(key) ||
 			/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(key)
 		)
 			return { issue: "name" };
@@ -128,20 +140,16 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 		try {
 			const root = await sources.entry(owner, folder, run);
 			if (!root) return stale;
-			const png = Buffer.from(data, "base64");
-			if (png.length > size || png.toString("base64") !== data) return { issue: "invalid" };
-			let dimensions: ReturnType<typeof validatePng>;
+			const media = Buffer.from(data, "base64");
+			if (media.length > size || media.toString("base64") !== data) return { issue: "invalid" };
+			let details: ReturnType<typeof metadata>;
 			try {
-				dimensions = validatePng(png);
+				details = metadata(key, media);
 			} catch {
 				return { issue: "invalid" };
 			}
-			const lower = key.toLowerCase();
-			if (
-				(await readdir(root.folder)).some((n) =>
-					[lower, `${lower}.import`].includes(n.normalize("NFC").toLowerCase()),
-				)
-			)
+			const folded = mediaName(key);
+			if ((await readdir(root.folder)).some((n) => [folded, `${folded}.IMPORT`].includes(mediaName(n))))
 				return { issue: "collision" };
 			const path = join(root.folder, root.scene);
 			const version = await fileVersion(path);
@@ -159,9 +167,10 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 				)
 			)
 				return { issue: "unsupported" };
-			let placed: ReturnType<typeof placePng>;
+			const place = isWav(key) ? placeWav : placePng;
+			let placed: ReturnType<typeof place>;
 			try {
-				placed = placePng(before, key, { x, y, z });
+				placed = place(before, key, { x, y, z });
 			} catch (error) {
 				return { issue: error instanceof Error && /already/.test(error.message) ? "collision" : "unsupported" };
 			}
@@ -171,8 +180,8 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 			let peers: string;
 			let next: Awaited<ReturnType<typeof snapshot>>;
 			try {
-				peers = await inventory(root, key, undefined, { source, png, bridge: await bridge() });
-				next = await snapshot(root, { source, key, png });
+				peers = await inventory(root, key, undefined, { source, media, bridge: await bridge() });
+				next = await snapshot(root, { source, key, media });
 			} catch {
 				return limit;
 			}
@@ -184,7 +193,7 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 				root,
 				run,
 				key,
-				png,
+				media,
 				scene,
 				parent,
 				inventory: peers,
@@ -201,10 +210,9 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 					kind,
 					before,
 					after,
-					width: dimensions.width,
-					height: dimensions.height,
-					sha256: hash(png),
-					bytes: png.length,
+					...details,
+					sha256: hash(media),
+					bytes: media.length,
 				},
 			};
 		} catch {
@@ -217,7 +225,7 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 		const plan = get(owner, id);
 		if (!plan || plan.busy || Boolean(plan.version) !== undo) return expired;
 		plan.busy = true;
-		const { root, scene, key, png, run } = plan;
+		const { root, scene, key, media, run } = plan;
 		const valid = () => get(owner, id) === plan && (undo || root.live());
 		const peers = async (staging?: ReadonlySet<string>) => (await inventory(root, key, staging)) === plan.inventory;
 		const check = async () => {
@@ -227,10 +235,11 @@ export function pngReview(sources: ReturnType<typeof sourceCatalog>, bridge: Bri
 			const actual = await snapshot(root);
 			if (actual.stamp !== (undo ? plan.afterStamp : root.stamp)) return false;
 			if (undo) return true;
-			return (await snapshot(root, { source: Buffer.from(scene.after), key, png })).stamp === plan.afterStamp;
+			return (await snapshot(root, { source: Buffer.from(scene.after), key, media })).stamp === plan.afterStamp;
 		};
 		try {
-			const answer = await commitPng(root, scene, key, png, valid, check, plan.version, peers);
+			const commit = isWav(key) ? commitWav : commitPng;
+			const answer = await commit(root, scene, key, media, valid, check, plan.version, peers);
 			if (answer.error || !answer.version) return { issue: valid() ? "stale" : "expired", warning: answer.warning };
 			forget(id);
 			if (undo) return { done: true, warning: answer.warning };
