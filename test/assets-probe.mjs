@@ -49,7 +49,10 @@ async function mixedPreview({ page, click, fields, gallery, original }) {
 	await preview.waitFor();
 	assert((await text()).includes("res://pilot.gd"));
 	assert.equal(await fields(), original);
-	await click("Kaldır");
+	await get("edit-quotes").click();
+	await rows.first().getByLabel("Alıntıyı sil").press("Enter");
+	await preview.waitFor({state: "detached"});
+	assert(await toggle.evaluate((el) => el === document.activeElement), "lost focus after removing final quote");
 	const active = async (button) =>
 		assert(
 			await button.evaluate((el) => {
@@ -205,6 +208,10 @@ export async function checkShelf({ page, fields, click, installed, gallery, stud
 	await quote.waitFor({ state: "detached" });
 	assert.equal(await fields(), original);
 	await search.focus();
+	await page.keyboard.insertText("pilot");
+	await page.keyboard.press("Escape");
+	assert.equal(await search.inputValue(),"");
+	assert(await drawer.isVisible());
 	await page.keyboard.press("Escape");
 	await drawer.waitFor({ state: "detached" });
 	await toggle.click();

@@ -1,3 +1,13 @@
+import { Button, Field, IconButton, SegmentedControl, Stack, TextArea } from "@earendil-works/elanor-react";
+import {
+	DockToRightIcon,
+	ErrorLine,
+	FolderOpenIcon,
+	HomeIcon,
+	RestartAltIcon,
+	UndoIcon,
+} from "@earendil-works/pi-roam/v1/web";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AssetBrowser } from "./asset-browser.tsx";
 import { sharedFrame } from "./context.ts";
@@ -33,16 +43,12 @@ export type Game = {
 };
 
 const paths = {
-	cube: "M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5",
 	play: "M7 4v16l13-8L7 4Z",
 	inspect: "M4 3 20 13l-7 1-4 7L4 3Z",
-	home: "M4 11 12 4l8 7v9h-6v-6h-4v6H4Z",
+
 	focus: "M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
 	quote: "M4 7h6v6l-5 5 2-5H4zm10 0h6v6l-5 5 2-5h-3z",
-	reset: "M3 5v6h6M4 11a8 8 0 1 1 2 7",
-	left: "M3 4h18v16H3ZM9 4v16",
-	right: "M3 4h18v16H3Zm12 0v16",
-	hud: "M3 5h18v14H3ZM7 9h10M7 13h6",
+
 	copy: "M8 8h12v13H8ZM4 15V3h11",
 };
 function Icon({ name }: { name: keyof typeof paths }) {
@@ -96,7 +102,7 @@ function Details({
 					select={(id) => send({ op: "select", id })}
 				/>
 			</div>
-			<div className={s.item}>
+			<div className={s.item} data-selectable="">
 				<strong>{node.name}</strong>
 				<span>{node.type}</span>
 			</div>
@@ -104,9 +110,12 @@ function Details({
 				<fieldset className={s.axes}>
 					<legend>Konum · dünya</legend>
 					{(["x", "y", "z"] as const).slice(0, node.position.length).map((axis, i) => (
-						<label key={axis}>
-							{axis.toUpperCase()}
-							<input
+						<Field.Root data-axis={axis} key={axis}>
+							<Field.Label>
+								{axis.toUpperCase()}
+								<span className={s.srOnly}> konumu</span>
+							</Field.Label>
+							<Field.Control
 								aria-label={`${axis.toUpperCase()} konumu`}
 								key={node.id + axis + numeric(node.position?.[i])}
 								type="number"
@@ -117,6 +126,7 @@ function Details({
 								step={0.1}
 								defaultValue={numeric(node.position?.[i])}
 								onKeyDown={(e) => {
+									if (!(e.currentTarget instanceof HTMLInputElement)) return;
 									if (e.key === "Enter") e.currentTarget.blur();
 									if (e.key === "Escape") {
 										e.currentTarget.value = String(numeric(node.position?.[i]));
@@ -124,6 +134,7 @@ function Details({
 									}
 								}}
 								onBlur={(e) => {
+									if (!(e.currentTarget instanceof HTMLInputElement)) return;
 									const n = e.currentTarget.valueAsNumber;
 									if (!Number.isFinite(n) || Math.abs(n) > (node.layer ? 1000000 : 6)) {
 										e.currentTarget.value = String(numeric(node.position?.[i]));
@@ -133,23 +144,21 @@ function Details({
 										send({ op: "set", id: node.id, axis, value: n });
 								}}
 							/>
-						</label>
+						</Field.Root>
 					))}
 				</fieldset>
 			)}
-			<div className={s.quoteActions}>
-				<button type="button" className={s.primary} onClick={attach}>
-					<Icon name="quote" />
+			<Stack className={s.quoteActions} gap="small" align="stretch">
+				<Button hierarchy="secondary" onClick={attach} iconStart={<Icon name="quote" />}>
 					Alıntıla
-				</button>
+				</Button>
 				{hasUndo && (
-					<button type="button" onClick={undo}>
-						<Icon name="reset" />
+					<Button density="compact" hierarchy="tertiary" onClick={undo} iconStart={<UndoIcon />}>
 						Son konumu geri al
-					</button>
+					</Button>
 				)}
-			</div>
-			<dl>
+			</Stack>
+			<dl data-selectable="">
 				<dt>Node</dt>
 				<dd>{node.path}</dd>
 				{node.rect && (
@@ -197,10 +206,12 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 			<div className={s.label}>Agent taslağı</div>
 			{value ? (
 				<>
-					<pre data-testid="draft">{value}</pre>
-					<button type="button" onClick={onClear}>
+					<pre data-selectable="" data-testid="draft">
+						{value}
+					</pre>
+					<Button density="compact" hierarchy="tertiary" onClick={onClear}>
 						Alıntıyı kaldır
-					</button>
+					</Button>
 				</>
 			) : (
 				<p>
@@ -208,7 +219,7 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 				</p>
 			)}
 			<div className={s.composer}>
-				<textarea
+				<TextArea
 					aria-label="Not"
 					value={note}
 					onChange={(e) => {
@@ -217,9 +228,9 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 					}}
 					placeholder="Bu nesnede neyi değiştirmek istiyorsun?"
 				/>
-				<button
+				<Button
 					type="button"
-					className={s.primary}
+					iconStart={<Icon name="copy" />}
 					disabled={!combined}
 					onClick={async () => {
 						try {
@@ -230,9 +241,8 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 						}
 					}}
 				>
-					<Icon name="copy" />
 					{result || "Taslağı kopyala"}
-				</button>
+				</Button>
 			</div>
 			<small>Yerel önizleme · Pi’a bağlı değil. Hiçbir mesaj gönderilmez.</small>
 		</section>
@@ -613,11 +623,11 @@ export function Studio({
 		<section className={s.studio} data-lifting={drag.dragging} aria-labelledby={titleId}>
 			<header className={s.top}>
 				{onBack && (
-					<button type="button" title="Projeler" aria-label="Projeler" onClick={onBack}>
-						<Icon name="home" />
-					</button>
+					<IconButton type="button" title="Projeler" aria-label="Projeler" onClick={onBack}>
+						<FolderOpenIcon />
+					</IconButton>
 				)}
-				<button
+				<IconButton
 					type="button"
 					ref={inspectorButton}
 					aria-label="Inspector paneli"
@@ -630,40 +640,44 @@ export function Studio({
 						} else toggleLeft((v) => !v);
 					}}
 				>
-					<Icon name="left" />
-				</button>
+					<span className={s.mirror}>
+						<DockToRightIcon />
+					</span>
+				</IconButton>
 				<span className={s.brand} id={titleId}>
 					Godot Studio
 				</span>
 				<span className={s.slash}>/</span>
 				<span className={s.projectName}>{game?.title ?? "Relay Point"}</span>
 				{!game && <small className={s.tag}>DEMO</small>}
-				<div className={s.modes}>
-					<button
-						type="button"
-						aria-pressed={!playing}
-						disabled={!scene}
-						onClick={() => send({ op: "mode", id: "inspect" })}
-					>
-						<Icon name="inspect" />
-						Inspect
-					</button>
-					<button
-						type="button"
-						aria-pressed={playing}
-						disabled={!scene}
-						onClick={() => {
+				<SegmentedControl.Root
+					density="compact"
+					className={s.modes}
+					aria-label="Çalışma modu"
+					value={[playing ? "play" : "inspect"]}
+					disabled={!scene}
+					// Pressing the active item emits []. Play still needs to uncover
+					// an already running game after a resize into overlay mode.
+					onValueChange={([mode = playing ? "play" : "inspect"]) => {
+						if (mode === "inspect") send({ op: "mode", id: "inspect" });
+						else if (mode === "play") {
 							setHistory([]);
 							if (overlay) toggleRight(false);
 							if (widthMode === 2) toggleLeft(false);
 							send({ op: "mode", id: "play" });
-						}}
-					>
+						}
+					}}
+				>
+					<SegmentedControl.Item value="inspect">
+						<Icon name="inspect" />
+						Inspect
+					</SegmentedControl.Item>
+					<SegmentedControl.Item value="play">
 						<Icon name="play" />
 						Play
-					</button>
-				</div>
-				<button
+					</SegmentedControl.Item>
+				</SegmentedControl.Root>
+				<IconButton
 					type="button"
 					aria-label={game ? "Önizlemeyi yeniden başlat" : "Oyuncuyu sıfırla"}
 					title={game ? "Önizlemeyi yeniden başlat" : "Oyuncuyu sıfırla"}
@@ -674,9 +688,9 @@ export function Studio({
 						else send({ op: "reset" });
 					}}
 				>
-					<Icon name="reset" />
-				</button>
-				<button
+					<RestartAltIcon />
+				</IconButton>
+				<IconButton
 					type="button"
 					ref={agentButton}
 					aria-label="Agent paneli"
@@ -686,8 +700,8 @@ export function Studio({
 					aria-pressed={right}
 					onClick={() => toggleRight((v) => !v)}
 				>
-					<Icon name="right" />
-				</button>
+					<DockToRightIcon />
+				</IconButton>
 			</header>
 			<div className={s.body} ref={body}>
 				{left && (
@@ -711,7 +725,7 @@ export function Studio({
 						</div>
 						{game && (
 							<select
-								className={s.sceneSelect}
+								className={`${s.select} ${s.sceneSelect}`}
 								aria-label="Sahne seç"
 								value={game.scene}
 								onChange={(e) => game.choose(e.currentTarget.value)}
@@ -784,7 +798,7 @@ export function Studio({
 						<div className={s.spacer} />
 						{!playing && (
 							<>
-								<button
+								<IconButton
 									type="button"
 									title="Seçime odaklan"
 									aria-label="Seçime odaklan"
@@ -796,16 +810,16 @@ export function Studio({
 									onClick={() => send({ op: "focus" })}
 								>
 									<Icon name="focus" />
-								</button>
-								<button
+								</IconButton>
+								<IconButton
 									ref={cameraHome}
 									type="button"
 									title="Kamera başlangıcı"
 									aria-label="Kamera başlangıcı"
 									onClick={() => send({ op: "home" })}
 								>
-									<Icon name="home" />
-								</button>
+									<HomeIcon />
+								</IconButton>
 							</>
 						)}
 					</div>
@@ -822,11 +836,16 @@ export function Studio({
 								allow={game ? undefined : "autoplay"}
 							/>
 						)}
-						{!error && !scene && <div className={s.loading}>Godot hazırlanıyor…</div>}
+						{!error && !scene && (
+							<output className={s.loading}>
+								<WorkingMark working />
+								Godot hazırlanıyor…
+							</output>
+						)}
 						{error && (
 							<div className={s.cover}>
-								<p>{error}</p>
-								<button
+								<ErrorLine text={error} />
+								<Button
 									type="button"
 									onClick={() => {
 										setError("");
@@ -836,7 +855,7 @@ export function Studio({
 									}}
 								>
 									Tekrar dene
-								</button>
+								</Button>
 							</div>
 						)}
 						{feedback && !covered && <output className={s.toast}>{feedback}</output>}
@@ -892,7 +911,11 @@ export function Studio({
 								target={game?.destination}
 								busy={binding}
 								notice={heldDraft?.notice}
-								change={changePreview}
+								change={(next) => {
+									// The dialog trigger unmounts with the last quote.
+									if (!next.length) agentButton.current?.focus({ preventScroll: true });
+									changePreview(next);
+								}}
 								bind={game?.createBound ? bindPreview : undefined}
 								insert={() => {
 									if (onQuote?.(draft)) {
@@ -908,9 +931,10 @@ export function Studio({
 						{game?.createBound && !draft && !playing && (
 							<div className={s.reviewBar}>
 								<strong>Proje Review</strong>
-								<button
-									type="button"
-									disabled={binding}
+								<Button
+									pending={binding}
+									hierarchy="secondary"
+									density="compact"
 									onClick={async () => {
 										if (binding || !game?.createBound) return;
 										lock(true);
@@ -924,7 +948,7 @@ export function Studio({
 									}}
 								>
 									Boş oturum aç
-								</button>
+								</Button>
 							</div>
 						)}
 						{framePanel?.(!playing && scene?.run ? scene.run : "", frameCandidate(items, scene?.run), () => {

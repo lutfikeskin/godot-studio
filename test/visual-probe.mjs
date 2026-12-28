@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { holdEnter } from "./approval-probe.mjs";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 
@@ -15,6 +16,16 @@ export async function enablePictures({page,click,ref,c,at,parse,revision}) {
  if(!(await consent.isVisible())) await page.getByText("Agent ile oyun testi · izin açık",{exact:true}).click();
  await click("Test karelerini agent ile paylaş");
  await consent.getByText("Oyun görüntüleri · paylaşım açık",{exact:true}).waitFor();
+ if(process.env.STUDIO_APPROVAL==="1"){
+    await holdEnter(page,"Görüntü iznini kaldır","Test karelerini agent ile paylaş");
+    assert.equal(parse(await ref.project({at,query:{}},c)).testing.visuals,false);
+    await holdEnter(page,"Test iznini kaldır","3 oyun testine izin ver");
+    assert.equal(parse(await ref.project({at,query:{}},c)).testing.enabled,false);
+    await click("3 oyun testine izin ver");
+    await click("Test karelerini agent ile paylaş");
+    await consent.getByText("Oyun görüntüleri · paylaşım açık",{exact:true}).waitFor();
+    console.log("PASS held Enter cannot reauthorize testing or images; fresh clicks required");
+ }
  await page.getByRole("dialog",{name:"Proje kaynakları"}).getByRole("button",{name:"Kapat",exact:true}).click();
  assert.equal(parse(await ref.project({at,query:{}},c)).testing.visuals,true);
 }

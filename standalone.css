@@ -1,0 +1,9 @@
+/* Match the Pi page's font choice and box sizing in the host-free demo. */
+:root {
+	--semantic-font-family-ui: var(--primitive-font-family-sans-serif);
+}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}

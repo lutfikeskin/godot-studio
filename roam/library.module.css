@@ -1,0 +1,93 @@
+.library {
+	flex: 1;
+	min-block-size: 0;
+	overflow: auto;
+	padding: var(--semantic-dimension-space-padding-xxxx-large) var(--semantic-dimension-space-padding-xxx-large);
+}
+
+.content {
+	max-inline-size: 58rem;
+	margin-inline: auto;
+}
+
+.layout {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-x-large) var(--semantic-dimension-space-gap-xx-large);
+	padding-block-start: var(--semantic-dimension-space-padding-xx-large);
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--edge);
+}
+
+.form {
+	container-type: inline-size;
+	overflow-wrap: anywhere;
+}
+
+.subtitle,
+.status {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.subtitle,
+.scene {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.name {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.path {
+	color: var(--muted);
+	font: var(--semantic-typography-code-secondary);
+	overflow-wrap: anywhere;
+}
+
+.folder,
+.sessions select {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.submit {
+	align-self: flex-start;
+	max-inline-size: 100%;
+	white-space: normal;
+}
+
+.library [data-selectable] {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.sessions {
+	flex: none;
+	padding: var(--semantic-dimension-space-padding-medium) var(--semantic-dimension-space-padding-large);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--edge);
+}
+
+@container (max-width: 51rem) {
+	.library {
+		padding: var(--semantic-dimension-space-padding-xx-large) var(--semantic-dimension-space-padding-x-large);
+	}
+
+	.content {
+		max-inline-size: var(--semantic-dimension-size-max-width-content-small);
+	}
+
+	.layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@container (max-width: 23rem) {
+	.templates {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		inline-size: 100%;
+	}
+}

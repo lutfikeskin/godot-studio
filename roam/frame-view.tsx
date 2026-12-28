@@ -1,12 +1,13 @@
+import { Button, Stack } from "@earendil-works/elanor-react";
 import { type Context, type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { useAction, useHeld, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useHeld, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readFrame } from "./context.ts";
 import { FrameKind, FrameShare, type ReviewStatus, type SourcePreview } from "./frame-access.ts";
 import { ProjectPanel } from "./project-panel.tsx";
 import { comparable } from "./project-view.tsx";
-import { ReviewBar } from "./review-view.tsx";
+import { ReviewBar, requireNewPress } from "./review-view.tsx";
 import s from "./studio.module.css";
 import type { Game } from "./studio.tsx";
 
@@ -151,20 +152,26 @@ function Access({
 	}
 	if (!body && !active && !busy) return null;
 	return (
-		<section className={s.pending} data-agent-access="" data-active={!!active}>
+		<section className={s.pending} onKeyDownCapture={requireNewPress} data-agent-access="" data-active={!!active}>
 			{active ? (
 				<>
-					<div className={s.shareHead}>
+					<Stack className={s.shareHead} direction="row" gap="xSmall" align="center">
 						<strong>
 							Salt okunur · <Remaining key={active.grant} seconds={active.seconds} />
 						</strong>
-						<button type="button" disabled={busy || !held} onClick={change}>
+						<Button
+							density="compact"
+							hierarchy="secondary"
+							disabled={busy || !held}
+							pending={busy}
+							onClick={change}
+						>
 							Erişimi kapat
-						</button>
-					</div>
+						</Button>
+					</Stack>
 					<details>
 						<summary>Paylaşılan kare · {destination}</summary>
-						<pre>{active.body}</pre>
+						<pre data-selectable="">{active.body}</pre>
 					</details>
 					<ScriptPanel
 						status={status}
@@ -200,23 +207,27 @@ function Access({
 				body && (
 					<details key={body}>
 						<summary>Agent araçlarıyla paylaş…</summary>
-						<p>
+						<p data-selectable="">
 							{destination} · Ana agent bu sabit kareyi hemen okuyabilir. Kaynak kodu ve canlı seçim paylaşılmaz.
 							Mesaj gönderilmez. Bu oturumda araç bağlantısı kalır; veri erişimi 2 dk sonra veya sahneden çıkınca
 							kapanır.
 						</p>
-						<pre data-testid="frame-preview">{body}</pre>
-						<button
-							type="button"
+						<pre data-selectable="" data-testid="frame-preview">
+							{body}
+						</pre>
+						<Button
+							density="compact"
+							hierarchy="secondary"
 							disabled={busy || !held || list.kind !== "ready" || (!marker && !target?.can.make)}
+							pending={busy}
 							onClick={change}
 						>
 							Kareyi paylaş · 2 dk
-						</button>
+						</Button>
 					</details>
 				)
 			)}
-			{error && <p role="alert">{error}</p>}
+			{error && <ErrorLine text={error} />}
 		</section>
 	);
 }
@@ -235,6 +246,7 @@ function Remaining({ seconds }: { seconds: number }) {
 	);
 }
 
+type ScriptAction = "preview" | "grant" | "revoke";
 function ScriptPanel({
 	status,
 	start,
@@ -254,7 +266,7 @@ function ScriptPanel({
 }) {
 	const [source, show] = useState<SourcePreview>();
 	const [approved, allow] = useState(false);
-	const [busy, lock] = useState(false);
+	const [pending, lock] = useState<ScriptAction | "review">();
 	const [message, notice] = useState("");
 	const frame = readFrame(body);
 	const target = frame?.nodes[0];
@@ -267,12 +279,12 @@ function ScriptPanel({
 		!target.script.startsWith("res://")
 	)
 		return null;
-	const blocked = busy || disabled;
+	const blocked = !!pending || disabled;
 	const canPropose = status?.script?.ready;
-	async function change(mode: "preview" | "grant" | "revoke") {
+	async function change(mode: ScriptAction) {
 		if (blocked) return;
 		notice("");
-		lock(true);
+		lock(mode);
 		try {
 			if (mode === "preview") {
 				const next = await preview();
@@ -291,11 +303,11 @@ function ScriptPanel({
 		} catch {
 			notice("Kod izni doğrulanamadı. Emin değilsen tüm kare erişimini kapat.");
 		} finally {
-			lock(false);
+			lock(undefined);
 		}
 	}
 	return (
-		<div className={s.scriptPanel}>
+		<Stack className={s.scriptPanel} gap="small">
 			<strong>
 				{approved
 					? "Kod paylaşılıyor · salt okunur"
@@ -303,73 +315,92 @@ function ScriptPanel({
 						? "Kod önizlemesi · henüz paylaşılmadı"
 						: "GDScript · paylaşılmadı"}
 			</strong>
-			<span>
+			<span data-selectable="">
 				{target.path} · {target.script}
 			</span>
 			{!source ? (
-				<button type="button" disabled={blocked} onClick={() => change("preview")}>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					disabled={blocked}
+					pending={pending === "preview"}
+					onClick={() => change("preview")}
+				>
 					GDScript’i önizle
-				</button>
+				</Button>
 			) : (
 				<>
 					{!approved && (
 						<>
-							<pre data-testid="script-preview" dir="ltr">
+							<pre data-selectable="" data-testid="script-preview" dir="ltr">
 								{source.text}
 							</pre>
-							<small>
+							<small data-selectable="">
 								Sırları kontrol et. Onaylarsan ana agent bu kopyayı kalan süre boyunca okuyabilir. Okunan kod Pi
 								geçmişinde kalabilir.
 							</small>
-							<button type="button" className={s.primary} disabled={blocked} onClick={() => change("grant")}>
+							<Button
+								density="compact"
+								hierarchy="secondary"
+								disabled={blocked}
+								pending={pending === "grant"}
+								onClick={() => change("grant")}
+							>
 								Bu kodu agent ile paylaş
-							</button>
+							</Button>
 						</>
 					)}
 					{approved && (
 						<>
 							<details>
 								<summary>Paylaşılan kod · {source.sha256.slice(0, 10)}</summary>
-								<pre data-testid="script-shared" dir="ltr">
+								<pre data-selectable="" data-testid="script-shared" dir="ltr">
 									{source.text}
 								</pre>
 							</details>
-							<small>Kod izni kareyle birlikte biter. İstek gönderilmez.</small>
+							<small data-selectable="">Kod izni kareyle birlikte biter. İstek gönderilmez.</small>
 							{status?.script && !status.script.editable && (
-								<small>
+								<small data-selectable="">
 									Bu kopya yalnız analiz için. Dosya salt okunur veya değişmiş olabilir. Düzenleme için kod
 									erişimini kapatıp güncel kaynağı yeniden önizle ve paylaş.
 								</small>
 							)}
-							{status?.project && <small>Proje Review açık. Tek betik için yalnız analiz isteyebilirsin.</small>}
+							{status?.project && (
+								<small data-selectable="">
+									Proje Review açık. Tek betik için yalnız analiz isteyebilirsin.
+								</small>
+							)}
 							{status?.script?.editable && !status.armed && (
 								<details>
 									<summary>Review ile düzenleme hazırla…</summary>
-									<p>
+									<p data-selectable="">
 										Bu oturumdaki yeni araç çağrıları sen çıkana kadar yalnızca Godot Studio ile sınırlanır.
 										Çalışan işleri durdurmaz. Agent tek bir fark önerir; onaylamadan dosyaya yazılmaz.
 									</p>
-									<button
-										type="button"
+									<Button
+										density="compact"
+										hierarchy="secondary"
 										disabled={blocked}
+										pending={pending === "review"}
 										onClick={async () => {
-											lock(true);
+											lock("review");
 											notice("");
 											try {
 												if (!(await start())) throw Error();
 											} catch {
 												notice("Review başlatılamadı. İzni ve oturumu kontrol et.");
 											} finally {
-												lock(false);
+												lock(undefined);
 											}
 										}}
 									>
 										Review’ı etkinleştir
-									</button>
+									</Button>
 								</details>
 							)}
-							<button
-								type="button"
+							<Button
+								density="compact"
+								hierarchy="secondary"
 								disabled={blocked}
 								onClick={() => {
 									const ref = JSON.stringify({
@@ -391,15 +422,21 @@ function ScriptPanel({
 								}}
 							>
 								{canPropose ? "Değişiklik isteğini taslağa ekle" : "Öneri isteğini taslağa ekle"}
-							</button>
+							</Button>
 						</>
 					)}
-					<button type="button" disabled={blocked} onClick={() => change("revoke")}>
+					<Button
+						density="compact"
+						hierarchy={approved ? "secondary" : "tertiary"}
+						disabled={blocked}
+						pending={pending === "revoke"}
+						onClick={() => change("revoke")}
+					>
 						{approved ? "Kod erişimini kapat" : "Önizlemeyi kapat"}
-					</button>
+					</Button>
 				</>
 			)}
-			{message && <output>{message}</output>}
-		</div>
+			{message && <output data-selectable="">{message}</output>}
+		</Stack>
 	);
 }

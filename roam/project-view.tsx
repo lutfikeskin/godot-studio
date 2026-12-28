@@ -1,13 +1,48 @@
+import {
+	Button,
+	Checkbox,
+	Field,
+	Fieldset,
+	IconButton,
+	Input,
+	SegmentedControl,
+	SelectionControlAndLabel,
+	Stack,
+} from "@earendil-works/elanor-react";
 import { type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { useAction, useHeld, useRolePlaces, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import {
+	AddIcon,
+	ArrowBackIcon,
+	ChatBubbleIcon,
+	ChevronRightIcon,
+	ChoiceRow,
+	ErrorLine,
+	FolderIcon,
+	FolderOpenIcon,
+	HistoryIcon,
+	LayersIcon,
+	LockIcon,
+	RowList,
+	RowNote,
+	SearchIcon,
+	ShapesIcon,
+	TitleRow,
+	useAction,
+	useHeld,
+	useRolePlaces,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import s from "./library.module.css";
 import { Library, type ProjectInfo } from "./projects.ts";
-import s from "./studio.module.css";
+import shell from "./studio.module.css";
 import type { Game } from "./studio.tsx";
 
 const CONTAINERS = { containers: true } as const;
@@ -64,6 +99,14 @@ function ProjectPlace({ id, report }: { id: WorkspaceId; report: LocationReport 
 	}, [id, ready, machine, folder, report, state.kind]);
 	return null;
 }
+function Loading({ children }: { children: string }) {
+	return (
+		<Stack direction="row" align="center" gap="small" role="status" className={s.status}>
+			<WorkingMark working />
+			{children}
+		</Stack>
+	);
+}
 const NEW_SESSION = "Yeni oturum";
 function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[]) {
 	// Match the whitespace that browsers display in an option or preview.
@@ -116,37 +159,47 @@ function Editor({
 	useEffect(() => {
 		if (sessions.kind === "ready" && (!want || session || chosen === undefined)) save({ id, scene, session });
 	}, [sessions.kind, id, scene, session, save, want, chosen]);
-	if (sessions.kind === "loading") return <div className={s.splash}>Proje oturumları açılıyor…</div>;
+	if (sessions.kind === "loading")
+		return (
+			<div className={shell.splash}>
+				<Loading>Proje oturumları açılıyor…</Loading>
+			</div>
+		);
 	const destination = active?.label ?? NEW_SESSION;
 	const toolbar = (
-		<div className={s.sessions}>
-			<select
-				aria-label="Proje oturumu"
-				title={destination}
-				disabled={creating}
-				value={session ?? ""}
-				onChange={(event) => {
-					const match = list.find((r) => r.workspace === event.target.value);
-					select(match ? sessionOf(match.workspace) : null);
-				}}
-			>
-				<option value="">{NEW_SESSION}</option>
-				{list.map((row) => (
-					<option key={row.workspace} value={row.workspace}>
-						{row.label}
-					</option>
-				))}
-			</select>
-			<button
-				type="button"
-				aria-label={NEW_SESSION}
-				disabled={creating}
-				title={NEW_SESSION}
-				onClick={() => select(null)}
-			>
-				+
-			</button>
-		</div>
+		<>
+			<Stack className={s.sessions} direction="row" align="center" gap="small">
+				<select
+					className={shell.select}
+					aria-label="Proje oturumu"
+					title={destination}
+					disabled={creating}
+					value={session ?? ""}
+					onChange={(event) => {
+						const match = list.find((r) => r.workspace === event.target.value);
+						select(match ? sessionOf(match.workspace) : null);
+					}}
+				>
+					<option value="">{NEW_SESSION}</option>
+					{list.map((row) => (
+						<option key={row.workspace} value={row.workspace}>
+							{row.label}
+						</option>
+					))}
+				</select>
+				<IconButton
+					hierarchy="tertiary"
+					density="compact"
+					aria-label={NEW_SESSION}
+					disabled={creating}
+					title={NEW_SESSION}
+					onClick={() => select(null)}
+				>
+					<AddIcon />
+				</IconButton>
+			</Stack>
+			{sessions.kind !== "ready" && <ErrorLine text="Proje oturumları okunamadı." />}
+		</>
 	);
 	return draw({
 		place: id,
@@ -197,6 +250,44 @@ function Editor({
 		},
 	});
 }
+function ProjectLink({
+	ready,
+	error,
+	matches,
+	match,
+	onChange,
+}: {
+	ready: boolean;
+	error?: string;
+	matches: Found[];
+	match?: Found;
+	onChange: (id?: WorkspaceId) => void;
+}) {
+	if (!ready) return error ? <ErrorLine text={error} /> : <Loading>Pi proje klasörleri kontrol ediliyor…</Loading>;
+	if (matches.length > 1)
+		return (
+			<Field.Root>
+				<Field.Label htmlFor="godot-project">Pi projesi</Field.Label>
+				<select
+					className={shell.select}
+					id="godot-project"
+					aria-label="Pi projesi"
+					value={match?.id ?? ""}
+					onChange={(e) => onChange(matches.find((p) => p.id === e.target.value)?.id)}
+				>
+					<option value="">Pi projesini seç</option>
+					{matches.map((p) => (
+						<option key={p.id} value={p.id}>
+							{p.name} · {p.id.slice(-5)}
+						</option>
+					))}
+				</select>
+			</Field.Root>
+		);
+	if (match) return <RowNote Icon={ChatBubbleIcon}>Pi oturumları: {match.name}</RowNote>;
+	if (error) return <ErrorLine text={error} />;
+	return <RowNote Icon={LockIcon}>Bu klasöre bağlı özel bir Pi projesi oluşturulacak.</RowNote>;
+}
 export function Projects({
 	root,
 	person,
@@ -239,6 +330,15 @@ export function Projects({
 	const [scene, select] = useState("");
 	const [trusted, trust] = useState(false);
 	const [selectedId, prefer] = useState<WorkspaceId>();
+	const folderInput = useRef<HTMLInputElement>(null);
+	const sceneSelect = useRef<HTMLSelectElement>(null);
+	const reviewing = useRef<ProjectInfo | undefined>(undefined);
+	// Move with the step, not on first render or when the Pi project list updates.
+	useEffect(() => {
+		if (busy || reviewing.current === info) return;
+		reviewing.current = info;
+		(info ? sceneSelect : folderInput).current?.focus();
+	}, [busy, info]);
 	const rows = projects.kind === "ready" ? projects.rows.filter((r) => r.kind === Project.name) : [];
 	const ready =
 		projects.kind === "ready" && device !== undefined && rows.every((r) => Object.hasOwn(locations, r.workspace));
@@ -380,215 +480,250 @@ export function Projects({
 		);
 	const order = [...(preferred ? [preferred] : []), ...recent.map((item) => item.id)];
 	const cards = Array.from(new Set(order)).flatMap((id) => known.filter((p) => p.id === id));
-	const inaccessible = lib.kind !== "ready" && lib.kind !== "loading";
+	const actionError =
+		lib.kind !== "ready" && lib.kind !== "loading"
+			? "Yerel proje erişimi için Pi sahibi olarak giriş yap."
+			: error || undefined;
+	const listError =
+		(projects.kind !== "ready" && projects.kind !== "loading") || (devices.kind !== "loading" && !device)
+			? "Pi proje listesi okunamadı. Sayfayı yenileyip tekrar dene."
+			: incomplete
+				? "Bazı Pi projeleri doğrulanamadı. Sayfayı yenileyip tekrar dene."
+				: undefined;
+	const recentRows = cards.map((p) => {
+		const lastScene = recent.find((r) => r.id === p.id)?.scene;
+		return (
+			<ChoiceRow
+				key={p.id}
+				data={{ "data-project": p.id }}
+				Icon={FolderIcon}
+				name={<b className={s.name}>{p.name}</b>}
+				description={
+					<code dir="ltr" className={s.path}>
+						{p.folder}
+					</code>
+				}
+				end={
+					<span className={s.scene} title={lastScene}>
+						{lastScene}
+					</span>
+				}
+				disabled={busy}
+				onChoose={() => inspect(p.folder, false, p.id)}
+			/>
+		);
+	});
+	const form = info ? (
+		<>
+			<Stack align="stretch" gap="xSmall">
+				<TitleRow
+					level={2}
+					name={info.name}
+					actions={
+						<Button density="compact" hierarchy="tertiary" iconStart={<ArrowBackIcon />} onClick={clear}>
+							Geri
+						</Button>
+					}
+				/>
+				<code className={s.path} dir="ltr" data-selectable="">
+					{info.folder}
+				</code>
+			</Stack>
+			<Field.Root>
+				<Field.Label htmlFor="godot-scene">Açılış sahnesi</Field.Label>
+				<select
+					ref={sceneSelect}
+					className={shell.select}
+					id="godot-scene"
+					value={scene}
+					title={scene}
+					onChange={(e) => select(e.target.value)}
+				>
+					{info.scenes.map((f) => (
+						<option key={f}>{f}</option>
+					))}
+				</select>
+			</Field.Root>
+			<ProjectLink ready={ready} error={listError} matches={matches} match={match} onChange={prefer} />
+			<Stack gap="xSmall">
+				<SelectionControlAndLabel
+					control={
+						<Checkbox.Root checked={trusted} aria-describedby="godot-trust-note" onCheckedChange={trust}>
+							<Checkbox.Indicator />
+						</Checkbox.Root>
+					}
+				>
+					Bu projeye güveniyorum. Kodun önizlemede çalışmasına izin veriyorum.
+				</SelectionControlAndLabel>
+				<div id="godot-trust-note" className={s.status}>
+					Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir. Inspector değişiklikleri dosyalara yazılmaz.
+				</div>
+			</Stack>
+			<Button
+				hierarchy="primary"
+				iconStart={<FolderOpenIcon />}
+				className={s.submit}
+				data-open=""
+				pending={busy}
+				disabled={!trusted || busy || !ready || (!match && (incomplete || matches.length > 1))}
+				onClick={enter}
+			>
+				Studio’da aç
+			</Button>
+		</>
+	) : (
+		<>
+			<SegmentedControl.Root
+				aria-label="Proje işlemi"
+				density="compact"
+				value={[creating ? "create" : "open"]}
+				disabled={busy}
+				onValueChange={([next]) => {
+					if (!next) return;
+					clear();
+					create(next === "create");
+				}}
+			>
+				<SegmentedControl.Item value="open">Proje aç</SegmentedControl.Item>
+				<SegmentedControl.Item value="create">Yeni oyun</SegmentedControl.Item>
+			</SegmentedControl.Root>
+			{creating && (
+				<>
+					<Field.Root>
+						<Field.Label>Oyun adı</Field.Label>
+						<Input
+							id="game-name"
+							value={name}
+							maxLength={64}
+							placeholder="Örn. Kuzey Adası"
+							onValueChange={(value) => {
+								fail("");
+								rename(value);
+							}}
+							onKeyDown={onEnter}
+						/>
+					</Field.Root>
+					<Fieldset.Root>
+						<Fieldset.Legend>Oyun şablonu</Fieldset.Legend>
+						<SegmentedControl.Root
+							className={s.templates}
+							aria-label="Oyun şablonu"
+							density="compact"
+							value={[kind]}
+							onValueChange={([next]) => {
+								if (next) setKind(next);
+							}}
+						>
+							<SegmentedControl.Item value="2d">2D · Körfez</SegmentedControl.Item>
+							<SegmentedControl.Item value="3d">3D · Plato</SegmentedControl.Item>
+							<SegmentedControl.Item value="b2">Boş 2D</SegmentedControl.Item>
+							<SegmentedControl.Item value="b3">Boş 3D</SegmentedControl.Item>
+						</SegmentedControl.Root>
+					</Fieldset.Root>
+				</>
+			)}
+			<Field.Root>
+				<Field.Label>{creating ? "Üst klasör" : "Proje klasörü"}</Field.Label>
+				<Stack direction="row" align="center" gap="small">
+					<Input
+						ref={folderInput}
+						className={s.folder}
+						id="game-folder"
+						placeholder={creating ? "Mevcut klasörün tam yolu" : "Klasör veya project.godot yolu"}
+						value={path}
+						onValueChange={(value) => {
+							fail("");
+							setPath(value);
+							pick(null);
+						}}
+						onKeyDown={onEnter}
+					/>
+					<LocationPicker
+						workspace={root}
+						value={picking}
+						look="icon"
+						onChange={(location) => {
+							if (String(device) !== String(location.machine)) {
+								fail("Yalnız bu cihazdaki klasörler destekleniyor.");
+								return;
+							}
+							fail("");
+							pick(location);
+							setPath(location.folder);
+						}}
+					/>
+				</Stack>
+				<Field.Description>
+					{creating
+						? "Seçtiğin konumda oyun adıyla yeni bir klasör açılır. Mevcut dosyalara yazılmaz."
+						: "Bu cihazdaki küçük, metin tabanlı Godot 4 projeleri. Haricî varlık, eklenti veya C# gerektirmeyen sahneler."}
+				</Field.Description>
+			</Field.Root>
+			<Button
+				hierarchy="primary"
+				iconStart={creating ? <AddIcon /> : <SearchIcon />}
+				className={s.submit}
+				data-scan=""
+				pending={busy}
+				disabled={disabled}
+				onClick={submit}
+			>
+				{busy ? "Hazırlanıyor…" : creating ? "Proje dosyalarını oluştur" : "Sahneleri bul"}
+			</Button>
+		</>
+	);
 	return (
-		<div className={s.studio}>
+		<div className={shell.studio}>
 			{rows.map((r) => (
 				<ProjectPlace key={r.workspace} id={r.workspace} report={report} />
 			))}
-			<main className={s.library}>
-				<div className={s.intro}>
-					<div className={s.logo} aria-hidden="true">
-						<svg
-							aria-hidden="true"
-							width="28"
-							height="28"
-							viewBox="0 0 32 32"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.8"
-							strokeLinejoin="round"
-						>
-							<path d="m16 3 13 7-13 7L3 10zM3 16l13 7 13-7M3 22l13 7 13-7" />
-						</svg>
-					</div>
-					<div>
-						<h1>Godot Studio</h1>
-						<p>Godot 4 · 2D ve 3D</p>
-					</div>
-				</div>
-				<div className={s.layout}>
-					<section className={s.openCard}>
-						{info ? (
-							<>
-								<div className={s.row}>
-									<h2>{info.name}</h2>
-									<button type="button" onClick={clear}>
-										Geri
-									</button>
-								</div>
-								<code>{info.folder}</code>
-								<label htmlFor="godot-scene">Açılış sahnesi</label>
-								<select id="godot-scene" value={scene} onChange={(e) => select(e.target.value)}>
-									{info.scenes.map((f) => (
-										<option key={f}>{f}</option>
-									))}
-								</select>
-								{!ready ? (
-									<p>Pi proje klasörleri kontrol ediliyor…</p>
-								) : matches.length > 1 ? (
-									<select
-										aria-label="Pi projesi"
-										value={match?.id ?? ""}
-										onChange={(e) => prefer(matches.find((p) => p.id === e.target.value)?.id)}
-									>
-										<option value="">Pi projesini seç</option>
-										{matches.map((p) => (
-											<option key={p.id} value={p.id}>
-												{p.name} · {p.id.slice(-5)}
-											</option>
-										))}
-									</select>
+			<div className={s.library}>
+				<Stack data-testid="project-library" className={s.content} align="stretch" gap="large">
+					<TitleRow
+						level={1}
+						mark={<LayersIcon />}
+						name="Godot Studio"
+						line={<span className={s.subtitle}>Godot 4 · 2D ve 3D</span>}
+					/>
+					<div className={s.layout}>
+						<Stack className={s.form} align="stretch" gap="medium">
+							{form}
+							{lib.kind === "loading" ? (
+								<Loading>Yerel proje erişimi bekleniyor…</Loading>
+							) : (
+								<ErrorLine text={actionError} />
+							)}
+						</Stack>
+						<Stack align="stretch" gap="medium">
+							<TitleRow level={2} mark={<HistoryIcon />} name="Son projeler" />
+							{!info && listError && <ErrorLine text={listError} />}
+							{!listError &&
+								!cards.length &&
+								(ready ? (
+									<RowNote>Açtığın projeler ve son sahnelerin burada görünür.</RowNote>
 								) : (
-									<p>
-										{match
-											? `Pi oturumları: ${match.name}`
-											: incomplete
-												? "Bazı Pi projeleri doğrulanamadı. Sayfayı yenileyip tekrar dene."
-												: "Bu klasöre bağlı özel bir Pi projesi oluşturulacak."}
-									</p>
-								)}
-								<label className={s.consent}>
-									<input type="checkbox" checked={trusted} onChange={(e) => trust(e.target.checked)} />
-									Bu projeye güveniyorum. Kodun önizlemede çalışmasına izin veriyorum.
-								</label>
-								<button
-									type="button"
-									className={s.openButton}
-									data-open=""
-									disabled={!trusted || busy || !ready || (!match && (incomplete || matches.length > 1))}
-									onClick={enter}
-								>
-									Studio’da aç
-								</button>
-								<p>
-									Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir. Inspector değişiklikleri dosyalara
-									yazılmaz.
-								</p>
-							</>
-						) : (
-							<>
-								<div className={s.tabs}>
-									{[false, true].map((c) => (
-										<button
-											type="button"
-											key={String(c)}
-											aria-pressed={creating === c}
-											disabled={busy}
-											onClick={() => {
-												clear();
-												create(c);
-											}}
-										>
-											{c ? "Yeni oyun" : "Proje aç"}
-										</button>
-									))}
-								</div>
-								{creating && (
-									<>
-										<label htmlFor="game-name">Oyun adı</label>
-										<input
-											id="game-name"
-											value={name}
-											maxLength={64}
-											placeholder="Örn. Kuzey Adası"
-											onChange={(e) => {
-												fail("");
-												rename(e.target.value);
-											}}
-											onKeyDown={onEnter}
-										/>
-										<div className={s.tabs}>
-											{["2d", "3d", "b2", "b3"].map((k) => (
-												<button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
-													{k === "2d"
-														? "2D · Körfez"
-														: k === "3d"
-															? "3D · Plato"
-															: k === "b2"
-																? "Boş 2D"
-																: "Boş 3D"}
-												</button>
-											))}
-										</div>
-									</>
-								)}
-								<label htmlFor="game-folder">{creating ? "Üst klasör" : "Proje klasörü"}</label>
-								<div className={s.inputRow}>
-									<input
-										id="game-folder"
-										placeholder={creating ? "Mevcut klasörün tam yolu" : "Klasör veya project.godot yolu"}
-										value={path}
-										onChange={(e) => {
-											fail("");
-											setPath(e.target.value);
-											pick(null);
-										}}
-										onKeyDown={onEnter}
-									/>
-									<LocationPicker
-										workspace={root}
-										value={picking}
-										look="icon"
-										onChange={(location) => {
-											if (String(device) !== String(location.machine)) {
-												fail("Yalnız bu cihazdaki klasörler destekleniyor.");
-												return;
-											}
-											fail("");
-											pick(location);
-											setPath(location.folder);
-										}}
-									/>
-								</div>
-								<p>
-									{creating
-										? "Seçtiğin konumda oyun adıyla yeni bir klasör açılır. Mevcut dosyalara yazılmaz."
-										: "Bu cihazdaki küçük, metin tabanlı Godot 4 projeleri. Haricî varlık, eklenti veya C# gerektirmeyen sahneler."}
-								</p>
-								<button
-									type="button"
-									className={s.openButton}
-									data-scan=""
-									disabled={disabled}
-									onClick={submit}
-								>
-									{busy ? "Hazırlanıyor…" : creating ? "Proje dosyalarını oluştur" : "Sahneleri bul"}
-								</button>
-							</>
-						)}
-						{(inaccessible || error) && (
-							<div role="alert">
-								{inaccessible ? "Yerel proje erişimi için Pi sahibi olarak giriş yap." : error}
-							</div>
-						)}
-					</section>
-					<section className={s.recent}>
-						<h2>Son projeler</h2>
-						{!cards.length && (
-							<p>{ready ? "Açtığın projeler ve son sahnelerin burada görünür." : "Projeler aranıyor…"}</p>
-						)}
-						{cards.map((p) => (
-							<button
-								type="button"
-								data-project={p.id}
-								key={p.id}
-								disabled={busy}
-								onClick={() => inspect(p.folder, false, p.id)}
-							>
-								<b>{p.name}</b>
-								<code>{p.folder}</code>
-								<small>{recent.find((r) => r.id === p.id)?.scene}</small>
-							</button>
-						))}
-						<button type="button" className={s.demo} disabled={busy} data-demo="" onClick={() => setSample(true)}>
-							<span>3D · DEMO</span>
-							<b>Relay Point</b>
-							<small>Örnek sahneyi aç →</small>
-						</button>
-					</section>
-				</div>
-			</main>
+									<Loading>Projeler aranıyor…</Loading>
+								))}
+							{cards.length > 0 && <RowList>{recentRows}</RowList>}
+							<RowList>
+								<ChoiceRow
+									data={{ "data-demo": "" }}
+									Icon={ShapesIcon}
+									name={<b className={s.name}>Relay Point</b>}
+									description="Örnek sahneyi aç"
+									end={
+										<>
+											3D · DEMO <ChevronRightIcon />
+										</>
+									}
+									disabled={busy}
+									onChoose={() => setSample(true)}
+								/>
+							</RowList>
+						</Stack>
+					</div>
+				</Stack>
+			</div>
 		</div>
 	);
 }

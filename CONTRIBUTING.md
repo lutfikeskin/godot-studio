@@ -35,12 +35,16 @@ STUDIO_TRIAL=1 npm run test:projects
 STUDIO_LAMP=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_ASSET_TOUR=1 npm run test:projects
 STUDIO_UX=1 npm run test:projects
+STUDIO_THEME=1 npm run test:projects
+STUDIO_VISUALS=1 STUDIO_ORBIT=1 STUDIO_APPROVAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_VISUALS=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_VISUALS=1 STUDIO_ORBIT=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_VISUALS=1 STUDIO_ORBIT=1 STUDIO_LEAVE=1 ONLY_WORKBENCH=1 npm run test:projects
 ```
+
+Use the theme and UX recipes separately; they start from different fixtures. The theme probe switches Pi's scheme attribute and temporarily remaps three semantic colors in a disposable browser page. It checks the selected node, focused text range, compact layout and actual Godot pixels. The approval probe exercises held Enter during permission revocation, a compact visual test behind an unsent quote and the separate confirmation for discarding Undo. Neither probe changes Pi preferences.
 
 The test helper for Windows directory junctions is process-local. It does not patch the Pi installation. For a headless Pi benchmark only, use `npm run bench -- pi`. The full benchmark also opens native windows. See the [benchmark notes](docs/benchmark.md). Frame counters measure engine callbacks, not physical display latency.
 
@@ -54,4 +58,4 @@ git status --short --untracked-files=all -- docs/gallery
 git diff --stat -- docs/gallery
 ```
 
-The harness runs its own temporary Pi, demo and disposable Orbit Post project. It captures Inspect, Review, Play, the three-frame comparison, the local asset drawer and a mixed-reference preview. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.
+The harness runs its own temporary Pi, demo and disposable Orbit Post project. It captures the project form, Inspect in both Pi color schemes, Review, Play, the three-frame comparison, the local asset drawer and a mixed-reference preview. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.

@@ -1,4 +1,13 @@
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import {
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	ExpandLessIcon,
+	ExpandMoreIcon,
+	LayersIcon,
+} from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PathSearch } from "./path-search.tsx";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import s from "./studio.module.css";
 
@@ -18,9 +27,6 @@ const icons = {
 	script: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
 	resource: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4",
 	shader: "M2 14c7-1 7-2 8-9 1 7 1 8 8 9-7 1-7 2-8 8-1-6-1-7-8-8ZM18 2v7m-3.5-3.5h7",
-	shelf: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-	up: "M6 15l6-6 6 6",
-	down: "M6 9l6 6 6-6",
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -46,11 +52,23 @@ export function AssetBrowser(props: Props) {
 	const toggle = useRef<HTMLButtonElement>(null);
 	const id = useId();
 	const { cards, total } = props.shelf;
+	const drawer = useRef<HTMLElement>(null);
+	const keyboard = useRef(false);
+	useLayoutEffect(() => {
+		// The drawer precedes its trigger in the tab order. Enter it even on
+		// touch screens, without opening a virtual keyboard after a tap.
+		const panel = drawer.current;
+		if (!open || !panel) return;
+		if (keyboard.current || matchMedia("(pointer:fine)").matches) panel.querySelector("input")?.focus();
+		else panel.focus();
+	}, [open]);
 	return (
 		<div className={s.assetShelf} data-open={open}>
 			{open && (
 				<section
 					id={id}
+					ref={drawer}
+					tabIndex={-1}
 					data-testid="asset-browser"
 					className={s.assetDrawer}
 					aria-label="Açılış paketindeki kaynaklar"
@@ -72,16 +90,19 @@ export function AssetBrowser(props: Props) {
 				data-testid="assets-toggle"
 				aria-expanded={open}
 				aria-controls={open ? id : undefined}
-				onClick={() => setOpen(!open)}
+				onClick={(event) => {
+					keyboard.current = event.detail === 0;
+					setOpen(!open);
+				}}
 			>
-				<Icon name="shelf" />
+				<LayersIcon />
 				<strong>Varlıklar</strong>
 				<span>
 					{cards.length}
 					{total > cards.length && ` / ${total}`}
 				</span>
 				<small>Yalnızca yerel · Açılış paketindeki kaynaklar</small>
-				<Icon name={open ? "down" : "up"} />
+				{open ? <ExpandMoreIcon /> : <ExpandLessIcon />}
 			</button>
 		</div>
 	);
@@ -93,8 +114,6 @@ function fold(text: string) {
 }
 
 function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
-	const search = useRef<HTMLInputElement>(null);
-	useLayoutEffect(() => search.current?.focus(), []);
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState("");
 	const [start, setStart] = useState(0);
@@ -117,22 +136,19 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 	return (
 		<>
 			<div className={s.assetTools}>
-				<input
-					ref={search}
-					type="search"
-					autoComplete="off"
-					spellCheck={false}
-					data-testid="asset-search"
-					aria-label="Varlık ara"
-					placeholder="Ad veya tür ara…"
-					maxLength={230}
-					value={query}
-					onChange={(e) => {
-						setQuery(e.currentTarget.value);
-						turn(0);
-					}}
-				/>
+				<div className={s.filter}>
+					<PathSearch
+						label="Varlık ara"
+						asset
+						value={query}
+						onChange={(next) => {
+							setQuery(next);
+							turn(0);
+						}}
+					/>
+				</div>
 				<select
+					className={s.select}
 					data-testid="asset-kind"
 					aria-label="Varlık türü"
 					value={kind}
@@ -155,17 +171,16 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 				</output>
 				{results.length > PAGE && (
 					<>
-						<button type="button" aria-label="Önceki sayfa" disabled={!start} onClick={() => turn(start - PAGE)}>
-							←
-						</button>
-						<button
-							type="button"
+						<IconButton aria-label="Önceki sayfa" disabled={!start} onClick={() => turn(start - PAGE)}>
+							<ChevronLeftIcon />
+						</IconButton>
+						<IconButton
 							aria-label="Sonraki sayfa"
 							disabled={start + PAGE >= results.length}
 							onClick={() => turn(start + PAGE)}
 						>
-							→
-						</button>
+							<ChevronRightIcon />
+						</IconButton>
 					</>
 				)}
 			</div>
@@ -182,7 +197,7 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 					/>
 					{item ? (
 						<div className={s.assetDetails} key={item.key}>
-							<div aria-live="polite">
+							<div data-selectable="" aria-live="polite">
 								<strong>{item.key}</strong>
 								<div>
 									{kinds[item.kind]}
@@ -194,9 +209,16 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 								{item.links.length > 0 && <div>Bağlantılar: {item.links.join(" · ")}</div>}
 							</div>
 							{blocked && <output>Oturum hazırlanıyor.</output>}
-							<button data-testid="asset-quote" type="button" disabled={blocked} onClick={() => quote(item)}>
+							<Button
+								density="compact"
+								hierarchy="secondary"
+								data-testid="asset-quote"
+								type="button"
+								disabled={blocked}
+								onClick={() => quote(item)}
+							>
 								Alıntıla
-							</button>
+							</Button>
 						</div>
 					) : (
 						<div className={s.assetHint}>Bir varlık seç veya alıntı için Agent paneline sürükle.</div>

@@ -16,7 +16,7 @@
     "test:visual": "node --test test/visual-web.mjs",
     "test:page": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 --test-force-exit test/roam.test.ts",
     "bench": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/benchmark.mjs",
-    "lint": "biome check roam test standalone.tsx",
+    "lint": "biome check roam test standalone.tsx standalone-host.tsx",
     "test:display": "node --test test/display.test.mjs",
     "lab:window": "node lab/window-probe.mjs",
     "lab:forward": "node lab/probe.mjs forward",
@@ -36,6 +36,9 @@
     "@earendil-works/pi-roam": "^1.12.0"
   },
   "devDependencies": {
+    "@earendil-works/design-tokens": "0.2.3",
+    "@earendil-works/elanor-icons-react": "0.1.0",
+    "@earendil-works/elanor-react": "0.3.3",
     "@earendil-works/pi-roam": "1.12.0",
     "@types/node": "22.19.19",
     "@testing-library/dom": "10.4.2",

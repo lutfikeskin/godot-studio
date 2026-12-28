@@ -1,5 +1,8 @@
+import { IconButton } from "@earendil-works/elanor-react";
+import { CompressIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Hierarchy, initialOpen, planRows } from "./hierarchy.ts";
+import { PathSearch } from "./path-search.tsx";
 import type { Command, SceneItem } from "./protocol.ts";
 import s from "./studio.module.css";
 
@@ -54,7 +57,7 @@ export function ChildPicker({
 	if (!total) return null;
 	return (
 		<select
-			className={s.children}
+			className={`${s.select} ${s.children}`}
 			aria-label="Doğrudan alt düğümler"
 			value=""
 			onChange={(e) => {
@@ -289,27 +292,20 @@ export function NodeTree({
 	return (
 		<>
 			<div className={s.treeTools}>
-				<input
-					type="search"
-					className={s.search}
-					placeholder="Düğüm ara…"
-					aria-label="Nesne ara"
-					value={filter}
-					onChange={(e) => {
-						search(e.target.value);
-						setTop(0);
-						focusAt(null);
-						if (root.current) root.current.scrollTop = 0;
-					}}
-					onKeyDown={(e) => {
-						if (e.key === "ArrowDown" && !playing) {
-							e.preventDefault();
-							jump(0);
-						} else if (e.key === "Escape") search("");
-					}}
-				/>
-				<button
-					type="button"
+				<search className={s.filter}>
+					<PathSearch
+						label="Nesne ara"
+						onDown={!playing ? () => jump(0) : undefined}
+						value={filter}
+						onChange={(next) => {
+							search(next);
+							setTop(0);
+							focusAt(null);
+							if (root.current) root.current.scrollTop = 0;
+						}}
+					/>
+				</search>
+				<IconButton
 					aria-label="Dalları topla"
 					title="Dalları topla"
 					onClick={() => {
@@ -320,18 +316,8 @@ export function NodeTree({
 						move(selected);
 					}}
 				>
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 16 16"
-						aria-hidden="true"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.4"
-					>
-						<path d="M4 2l4 4 4-4M4 14l4-4 4 4" />
-					</svg>
-				</button>
+					<CompressIcon />
+				</IconButton>
 			</div>
 			<div
 				className={s.tree}

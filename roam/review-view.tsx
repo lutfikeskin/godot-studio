@@ -1,20 +1,50 @@
+import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useRef, useState } from "react";
+import { CloseIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ReviewDesk, type ReviewPreview, type ReviewStatus } from "./frame-access.ts";
 import s from "./studio.module.css";
 import { Evidence } from "./trial-view.tsx";
 
 const READ = ["status"] as const;
+type Operation = "apply" | "reject" | "undo" | "finish";
+
+// An Elanor action can keep focus while pending and turn into the opposite
+// action (revoke -> allow) or a confirmation. A held key is not fresh consent.
+export function requireNewPress(event: KeyboardEvent<HTMLElement>) {
+	if (
+		event.repeat &&
+		!event.nativeEvent.isComposing &&
+		(event.key === "Enter" || event.key === " ") &&
+		event.target instanceof HTMLButtonElement
+	) {
+		event.preventDefault();
+		event.stopPropagation();
+	}
+}
+
+// Pending Elanor buttons keep focus and prevent the default for Escape.
+// Preserve native dialog dismissal while the request continues.
+export function closeOnPendingEscape(event: KeyboardEvent<HTMLDialogElement>) {
+	if (
+		event.key === "Escape" &&
+		event.defaultPrevented &&
+		!event.nativeEvent.isComposing &&
+		event.target instanceof HTMLButtonElement &&
+		event.target.getAttribute("aria-busy") === "true"
+	)
+		event.currentTarget.close();
+}
+
 function Diff({ edit }: { edit: ReviewPreview }) {
 	const [key, choose] = useState("");
 	if (edit.files?.length) {
 		const file = edit.files.find((f) => f.key === key) ?? edit.files[0];
 		return (
 			<>
-				<p>Agent’ın notu: {edit.summary}</p>
-				<strong>{edit.files.length} dosya · tek işlem</strong>
+				<p data-selectable="">Agent’ın notu: {edit.summary}</p>
+				<strong data-selectable="">{edit.files.length} dosya · tek işlem</strong>
 				<div className={s.fileTabs}>
 					{edit.files.map((f) => (
 						<button type="button" key={f.key} aria-pressed={f === file} onClick={() => choose(f.key)}>
@@ -22,28 +52,42 @@ function Diff({ edit }: { edit: ReviewPreview }) {
 						</button>
 					))}
 				</div>
-				<small>
+				<small data-selectable="">
 					{file.created ? "Yeni dosya" : file.base.slice(0, 12)} → {file.next.slice(0, 12)} · {file.key}
 				</small>
 				<div className={s.diff} data-testid="bundle-diff" key={file.key}>
-					{!file.created && <pre data-part="before">{file.before}</pre>}
-					<pre data-part="after">{file.after}</pre>
+					{!file.created && (
+						<pre data-selectable="" data-part="before">
+							{file.before}
+						</pre>
+					)}
+					<pre data-selectable="" data-part="after">
+						{file.after}
+					</pre>
 				</div>
 			</>
 		);
 	}
 	return (
 		<>
-			<strong>
+			<strong data-selectable="">
 				{edit.script} · satır {edit.line}
 			</strong>
-			<div>{edit.node}</div>
-			<p>Agent’ın notu: {edit.summary}</p>
+			<div data-selectable="">{edit.node}</div>
+			<p data-selectable="">Agent’ın notu: {edit.summary}</p>
 			<div className={s.diff} data-testid="review-diff">
-				<pre data-part="before">{edit.before}</pre>
-				{edit.after ? <pre data-part="after">{edit.after}</pre> : <small>Bu satırlar kaldırılacak.</small>}
+				<pre data-selectable="" data-part="before">
+					{edit.before}
+				</pre>
+				{edit.after ? (
+					<pre data-selectable="" data-part="after">
+						{edit.after}
+					</pre>
+				) : (
+					<small data-selectable="">Bu satırlar kaldırılacak.</small>
+				)}
 			</div>
-			<small>
+			<small data-selectable="">
 				{edit.base.slice(0, 12)} → {edit.next.slice(0, 12)} · Bu kaynak başka örneklerde de kullanılabilir.
 			</small>
 		</>
@@ -70,17 +114,17 @@ export function ReviewBar({
 	const status = held?.data.status;
 	const action = useAction(held);
 	const [message, say] = useState("");
-	const [busy, lock] = useState(false);
+	const [operation, lock] = useState<Operation>();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [discard, confirm] = useState(false);
 	const [opened, view] = useState<string>();
 	const pending = status?.pending,
 		undo = status?.undo;
-	const disabled = busy || status?.busy || !held;
-	async function perform(op: "apply" | "reject" | "undo" | "finish") {
+	const disabled = !!operation || status?.busy || !held;
+	async function perform(op: Operation) {
 		if (disabled || !held || !status?.desk) return;
 		const desk = status.desk;
-		lock(true);
+		lock(op);
 		say("");
 		try {
 			const result = await action.overlap(async (ctx) => {
@@ -108,16 +152,18 @@ export function ReviewBar({
 		} catch {
 			say("İşlem sonucu doğrulanamadı. Tekrar denemeden önce dosyayı kontrol et.");
 		} finally {
-			lock(false);
+			lock(undefined);
 		}
 	}
 	return (
 		<>
 			{status?.armed && (
-				<div className={s.reviewBar} data-testid="review-bar">
+				<div className={s.reviewBar} data-testid="review-bar" onKeyDownCapture={requireNewPress}>
 					<strong>Review · {pending ? "Öneri hazır" : undo ? "Uygulandı" : "Araç kilidi açık"}</strong>
-					<button
-						type="button"
+					<Button
+						density="compact"
+						hierarchy={pending ? "secondary" : "tertiary"}
+						aria-haspopup="dialog"
 						onClick={() => {
 							say("");
 							confirm(false);
@@ -126,68 +172,87 @@ export function ReviewBar({
 						}}
 					>
 						{pending ? "Farkı incele" : undo ? "Geri alma" : "Yönet"}
-					</button>
-					<dialog className={s.reviewDialog} ref={dialog} aria-label="Godot Studio Review">
-						<div className={s.reviewTitle}>
+					</Button>
+					<dialog
+						className={s.reviewDialog}
+						ref={dialog}
+						aria-label="Godot Studio Review"
+						onKeyDown={closeOnPendingEscape}
+					>
+						<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
 							<strong>
 								Review · {pending ? "Değişiklik önerisi" : undo ? "Dosyaya uygulandı" : "Oturum koruması"}
 							</strong>
-							<button type="button" onClick={() => dialog.current?.close()}>
-								Kapat
-							</button>
-						</div>
+							<IconButton aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+								<CloseIcon />
+							</IconButton>
+						</Stack>
 						{status.desk ? (
 							<>
 								{pending ? (
 									<>
-										<small>Proje: {at.folder}</small>
+										<small data-selectable="">Proje: {at.folder}</small>
 										{pending.trial ? (
 											<Evidence test={JSON.parse(pending.trial)} />
 										) : (
-											<small>Bu sürüm için oyun testi kaydı yok.</small>
+											<small data-selectable="">Bu sürüm için oyun testi kaydı yok.</small>
 										)}
 										<Diff key={pending.id} edit={pending} />
 										{opened !== pending.id && (
-											<output>Öneri değişti. Onaylamak için pencereyi kapatıp yeni farkı aç.</output>
+											<output data-selectable="">
+												Öneri değişti. Onaylamak için pencereyi kapatıp yeni farkı aç.
+											</output>
 										)}
-										<p>Uygula, gerçek proje dosyalarına yazar. Sahne otomatik çalıştırılmaz.</p>
-										<div className={s.reviewButtons}>
-											<button type="button" disabled={disabled} onClick={() => perform("reject")}>
+										<p data-selectable="">
+											Uygula, gerçek proje dosyalarına yazar. Sahne otomatik çalıştırılmaz.
+										</p>
+										<Stack className={s.reviewButtons} direction="row" gap="small" align="center" wrap="wrap">
+											<Button
+												hierarchy="secondary"
+												disabled={disabled}
+												pending={operation === "reject"}
+												onClick={() => perform("reject")}
+											>
 												Reddet
-											</button>
-											<button
-												type="button"
-												className={s.writeNow}
+											</Button>
+											<Button
+												hierarchy="primary"
 												disabled={disabled || opened !== pending.id}
+												pending={operation === "apply"}
 												onClick={() => perform("apply")}
 											>
 												{pending.files ? "Paketi uygula" : "Dosyaya uygula"}
-											</button>
-										</div>
+											</Button>
+										</Stack>
 									</>
 								) : undo ? (
 									<>
-										<small>Proje: {at.folder}</small>
-										<strong>{undo.script}</strong>
-										<div>{undo.node}</div>
-										<p>
+										<small data-selectable="">Proje: {at.folder}</small>
+										<strong data-selectable="">{undo.script}</strong>
+										<div data-selectable="">{undo.node}</div>
+										<p data-selectable="">
 											Kayıt diskte. Geri alma kopyası yalnız bu Pi sunucusunun belleğinde. Sunucu veya
 											eklenti yeniden başlatılırsa silinir.
 										</p>
-										<button type="button" disabled={disabled} onClick={() => perform("undo")}>
+										<Button
+											hierarchy="secondary"
+											disabled={disabled}
+											pending={operation === "undo"}
+											onClick={() => perform("undo")}
+										>
 											Dosya değişikliğini geri al
-										</button>
+										</Button>
 									</>
 								) : (
-									<p>
+									<p data-selectable="">
 										Bu oturumda yeni araç çağrıları Godot Studio ile sınırlı. Kaynak izninin bitmesi kilidi
 										kaldırmaz. Bekleyen öneri yok.
 									</p>
 								)}
-								{message && <output>{message}</output>}
+								{message && <output data-selectable="">{message}</output>}
 								{((!pending && undo) || (!pending && message)) && (
-									<button
-										type="button"
+									<Button
+										hierarchy="secondary"
 										disabled={disabled}
 										onClick={() => {
 											dialog.current?.close();
@@ -195,29 +260,37 @@ export function ReviewBar({
 										}}
 									>
 										Sahneyi yeniden aç
-									</button>
+									</Button>
 								)}
 								{!pending && (
 									<>
 										<hr />
-										<small>
+										<small data-selectable="">
 											Review’dan çıkmadan önce agent’ın işini bitirmesini bekle. Çıkışta bu oturumun diğer Pi
 											araçları tekrar kullanılabilir.
 										</small>
 										{undo && !discard ? (
-											<button type="button" disabled={disabled} onClick={() => confirm(true)}>
+											<Button hierarchy="tertiary" disabled={disabled} onClick={() => confirm(true)}>
 												Review’dan çık…
-											</button>
+											</Button>
 										) : (
-											<button type="button" disabled={disabled} onClick={() => perform("finish")}>
+											<Button
+												hierarchy="secondary"
+												semantic={undo ? "negative" : "neutral"}
+												disabled={disabled}
+												pending={operation === "finish"}
+												onClick={() => perform("finish")}
+											>
 												{undo ? "Geri alma kaydını sil ve çık" : "Review’dan çık"}
-											</button>
+											</Button>
 										)}
 									</>
 								)}
 							</>
 						) : (
-							<p>Review bu oturumun açıldığı proje klasöründen ve aynı Pi girişinden yönetilebilir.</p>
+							<p data-selectable="">
+								Review bu oturumun açıldığı proje klasöründen ve aynı Pi girişinden yönetilebilir.
+							</p>
 						)}
 					</dialog>
 				</div>

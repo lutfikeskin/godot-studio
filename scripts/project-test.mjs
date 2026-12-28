@@ -46,16 +46,38 @@ page.on("console", (m) => {
 		console.log(m.type(), m.text().slice(0, 230).replace(/\?\S+/g, "?…"));
 });
 const find = (sel) => page.locator(sel);
+import { compactTrial, holdEnter } from "../test/approval-probe.mjs";
 const gallery = process.env.STUDIO_GALLERY === "1";
+const approval = process.env.STUDIO_APPROVAL==="1";
 const studio = () => find("section[aria-labelledby]").filter({has:find('button[aria-label="Inspector paneli"]')});
 async function galleryDemo() {
+    // A blank, disposable library: never publish a real recent-project path.
+    await click("Yeni oyun");
+    const library = page.getByTestId("project-library");
+    await library.locator("#game-name").fill("Kuzey Adası");
+    assert.equal(await library.locator("#game-folder").inputValue(), "");
+    assert.equal(await library.locator("[data-project]").count(), 0);
+    await library.getByText("Relay Point", {exact:true}).waitFor();
+    const { x, y, width, height } = await library.boundingBox();
+    const clip = { x:x-24, y:y-24, width:width+48, height:height+48 };
+    await page.screenshot({path:".cache/gallery/projects.png", clip, animations:"disabled"});
+    await click("Proje aç");
     await find("[data-demo]").click();
     await find('[data-node="Beacon"]').click({timeout:45000});
     await find('[data-testid=inspector]').getByText("/root/Relay/Beacon",{exact:true}).waitFor();
     await click("Alıntıla");
     await find("[data-add-quote]").waitFor();
     await page.waitForFunction(()=>document.querySelector("footer")?.textContent?.includes("FPS"));
-    await studio().screenshot({path:".cache/gallery/inspect.png",animations:"disabled"});
+    const scheme = await page.evaluate(()=>document.documentElement.getAttribute("data-color-scheme"));
+    try {
+        for(const mode of ["light","dark"]){
+            await page.evaluate(s=>document.documentElement.dataset.colorScheme=s,mode);
+            const name = mode==="light" ? "inspect" : "inspect-dark";
+            await studio().screenshot({path:".cache/gallery/"+name+".png",animations:"disabled"});
+        }
+    } finally {
+        await page.evaluate(s=>s===null?document.documentElement.removeAttribute("data-color-scheme"):document.documentElement.setAttribute("data-color-scheme",s),scheme);
+    }
     await click("Projeler");
     await find("#game-folder").waitFor();
 }
@@ -79,8 +101,9 @@ const press = async (path) => {
 	await check(path);
 };
 const open = async () => {
-	const box = find("input[type=checkbox]").first();
+	const box = page.getByRole("checkbox", { name: /^Bu projeye güveniyorum/ });
 	await box.waitFor();
+	assert(!(await box.isChecked()));
 	assert(await find("[data-open]").isDisabled());
 	assert.equal(await find("iframe").count(), 0);
 	await box.check();
@@ -207,7 +230,9 @@ async function buildGame(){
                 assert.equal(fail.observations.at(-1).actual,96);
                 await edit(mission[0].body);
             }
+            const restore = approval && orbit && visual ? await compactTrial(page) : null;
             const correct=await run();
+            await restore?.();
             assert.equal(correct.state,"passed");
             assert.equal(correct.observations.length,JSON.parse(plan).length);
             if(!orbit){
@@ -338,6 +363,12 @@ async function buildGame(){
     }
     await click("Inspect");
     await click("Geri alma");
+    if(approval){
+        await holdEnter(page,"Review’dan çık…","Geri alma kaydını sil ve çık");
+        await page.keyboard.press("Escape");
+        await click("Geri alma");
+        console.log("PASS held Enter does not discard the Undo receipt");
+    }
     await click("Dosya değişikliğini geri al");
     await dialog.getByText("Değişiklik geri alındı.",{exact:false}).waitFor();
     assert.deepEqual(read(),initial);
@@ -412,6 +443,10 @@ try {
 			[key, value],
 		);
 	await coord("X", 160);
+	if(process.env.STUDIO_THEME==="1"){
+		const {checkTheme}=await import("../test/theme-probe.mjs");
+		await checkTheme({page,click,find});
+	}
 	assert(!(await fields()).includes(target));
 	await click("Alıntıla");
 	const quote = find("[data-testid=quote-preview]");

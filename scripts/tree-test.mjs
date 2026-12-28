@@ -58,8 +58,9 @@ const press = async (path) => {
 	await check(path);
 };
 const open = async () => {
-	const box = find("input[type=checkbox]").first();
+	const box = page.getByRole("checkbox", { name: /^Bu projeye güveniyorum/ });
 	await box.waitFor();
+	assert(!(await box.isChecked()));
 	assert(await find("[data-open]").isDisabled());
 	assert.equal(await find("iframe").count(), 0);
 	await box.check();

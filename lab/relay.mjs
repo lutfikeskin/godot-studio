@@ -1,4 +1,4 @@
-import { build } from "esbuild";
+import { bundleStudio } from "../scripts/standalone.mjs";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -28,15 +28,7 @@ const assets = {
 	"/stage.css": ["text/css", "frame/stage.css"],
 };
 export async function viewport(lab, run, { port = 0, rate = 120 } = {}) {
-	const pack = await build({
-		entryPoints: ["lab/page.tsx"],
-		bundle: true,
-		write: false,
-		minify: true,
-		jsx: "automatic",
-		outfile: ".cache/stream/studio.js",
-		define: { "process.env.NODE_ENV": '"production"' },
-	});
+	const pack = await bundleStudio({ lab: true });
 	const files = new Map();
 	for (const file of pack.outputFiles) {
 		const css = file.path.endsWith(".css");

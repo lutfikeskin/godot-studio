@@ -1,3 +1,6 @@
+import { Button, IconButton, SegmentedControl, Stack } from "@earendil-works/elanor-react";
+import { CloseIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PictureResult } from "./frame-access.ts";
 import s from "./studio.module.css";
@@ -67,7 +70,7 @@ export function PictureStrip({ test, load }: Props) {
 				/^[a-f0-9]{64}$/.test(p.sha256),
 		)
 	)
-		return <span role="alert">Kare bilgileri doğrulanamadı.</span>;
+		return <ErrorLine text="Kare bilgileri doğrulanamadı." />;
 	// A different report must never inherit a previous selection or pending request.
 	const key = JSON.stringify([test.id, test.revision, pictures]);
 	return <Gallery key={key} test={test} load={load} pictures={pictures} />;
@@ -107,17 +110,21 @@ function Gallery({ test, load, pictures }: Props & { pictures: Picture[] }) {
 	const loaded = Array.isArray(state);
 	return (
 		<div className={s.pictureStrip}>
-			<div className={s.pictureBar}>
-				<button
-					type="button"
+			<Stack className={s.pictureBar} direction="row" align="center" gap="xSmall" wrap="wrap">
+				<Button
+					density="compact"
+					hierarchy="secondary"
 					aria-expanded={loaded}
 					onClick={loaded || state === "loading" ? () => clear("hidden") : show}
 				>
 					{loaded ? "Kareleri gizle" : state === "loading" ? "İptal" : "Kareleri göster"}
-				</button>
-				<output>{state === "loading" ? "Kareler yükleniyor…" : `${pictures.length} kare`}</output>
-			</div>
-			{state === "error" && <span role="alert">Kareler yüklenemedi. İzni kontrol edip yeniden deneyin.</span>}
+				</Button>
+				<Stack direction="row" align="center" gap="xSmall">
+					{state === "loading" && <WorkingMark working />}
+					<output>{state === "loading" ? "Kareler yükleniyor…" : `${pictures.length} kare`}</output>
+				</Stack>
+			</Stack>
+			{state === "error" && <ErrorLine text="Kareler yüklenemedi. İzni kontrol edip yeniden deneyin." />}
 			{loaded && <Viewer test={test} pictures={state} onError={() => clear("error")} />}
 		</div>
 	);
@@ -145,7 +152,7 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 					</button>
 				))}
 			</div>
-			<small>Test sonucu görsel değerlendirme içermez.</small>
+			<small data-selectable="">Test sonucu görsel değerlendirme içermez.</small>
 			<dialog
 				ref={dialog}
 				aria-label="Test kareleri"
@@ -153,26 +160,32 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 				data-compare={view === "all"}
 				onClose={() => select(undefined)}
 			>
-				<div className={s.pictureBar}>
+				<Stack className={s.pictureBar} direction="row" align="center" gap="xSmall">
 					<strong>Test kareleri</strong>
-					<button type="button" onClick={() => dialog.current?.close()}>
-						Kapat
-					</button>
-				</div>
-				<small>
+					<IconButton aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+						<CloseIcon />
+					</IconButton>
+				</Stack>
+				<small data-selectable="">
 					{test.scene} · sürüm {test.revision.slice(0, 8)}
 				</small>
 				{pictures.length > 1 && (
-					<div className={s.pictureTabs}>
+					<SegmentedControl.Root
+						className={s.pictureTabs}
+						aria-label="Kare görünümü"
+						density="compact"
+						value={view === undefined ? [] : [String(view)]}
+						onValueChange={([next]) => {
+							if (next !== undefined) select(next === "all" ? "all" : Number(next));
+						}}
+					>
 						{pictures.map(({ index }) => (
-							<button key={index} type="button" aria-pressed={view === index} onClick={() => select(index)}>
+							<SegmentedControl.Item key={index} value={String(index)}>
 								{index + 1}. adım
-							</button>
+							</SegmentedControl.Item>
 						))}
-						<button type="button" aria-pressed={view === "all"} onClick={() => select("all")}>
-							Karşılaştır
-						</button>
-					</div>
+						<SegmentedControl.Item value="all">Karşılaştır</SegmentedControl.Item>
+					</SegmentedControl.Root>
 				)}
 				<div className={s.pictureGrid} aria-live="polite">
 					{pictures.map(({ index, width, height, url }) =>
@@ -185,7 +198,7 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 									onError={onError}
 									draggable={false}
 								/>
-								<figcaption>
+								<figcaption data-selectable="">
 									{index + 1}. adım · {test.observations[index].elapsed} ms · {width} × {height}
 								</figcaption>
 							</figure>

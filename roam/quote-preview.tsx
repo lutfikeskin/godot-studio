@@ -1,3 +1,5 @@
+import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
+import { ArrowDownwardIcon, ArrowUpwardIcon, CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { useLayoutEffect, useRef } from "react";
 import { compose, MAX_REFERENCES, moveReference, type PreviewList } from "./references.ts";
 import s from "./studio.module.css";
@@ -45,81 +47,104 @@ export function QuotePreview({
 		>
 			<div className={s.label}>
 				<strong title={names}>{count > 1 ? `${count} alıntı · ${names}` : `Alıntı · ${names}`}</strong>
-				<button type="button" data-testid="edit-quotes" disabled={busy} onClick={() => dialog.current?.showModal()}>
+				<Button
+					density="compact"
+					hierarchy="tertiary"
+					type="button"
+					data-testid="edit-quotes"
+					disabled={busy}
+					onClick={() => dialog.current?.showModal()}
+				>
 					{count > 1 ? "Düzenle" : "Genişlet"}
-				</button>
+				</Button>
 			</div>
 			{target && <small title={target}>Hedef: {target}</small>}
-			<pre key={text} data-testid="quote-preview" dir="ltr">
+			<pre data-selectable="" key={text} data-testid="quote-preview" dir="ltr">
 				{text}
 			</pre>
 			{bind && <small>Alıntı için boş oturum aç. Mevcut yazı taşınmaz.</small>}
 			{(info || notice) && <output>{info || notice}</output>}
-			<div className={s.quoteButtons}>
-				<button type="button" disabled={busy} onClick={() => change([])}>
+			<Stack direction="row" align="center" wrap="wrap" gap="xSmall" className={s.quoteButtons}>
+				<Button density="compact" hierarchy="tertiary" type="button" disabled={busy} onClick={() => change([])}>
 					Kaldır
-				</button>
+				</Button>
 				{bind ? (
-					<button type="button" className={s.primary} disabled={busy} onClick={bind}>
+					<Button density="compact" hierarchy="primary" type="button" pending={busy} onClick={bind}>
 						Projeye bağlı oturum aç
-					</button>
+					</Button>
 				) : (
-					<button data-add-quote="" type="button" className={s.primary} disabled={busy} onClick={insert}>
+					<Button
+						density="compact"
+						hierarchy="primary"
+						data-add-quote=""
+						type="button"
+						disabled={busy}
+						onClick={insert}
+					>
 						Taslağa ekle
-					</button>
+					</Button>
 				)}
-			</div>
+			</Stack>
 			<dialog className={s.reviewDialog} aria-label="Alıntıları düzenle" ref={dialog}>
-				<div className={s.reviewTitle}>
+				<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
 					<b>
 						Alıntılar · {count} / {MAX_REFERENCES}
 					</b>
-					<button type="button" onClick={() => dialog.current?.close()}>
-						Kapat
-					</button>
-				</div>
-				{target && <span>Hedef: {target}</span>}
+					<IconButton type="button" aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+						<CloseIcon />
+					</IconButton>
+				</Stack>
+				{target && <span data-selectable="">Hedef: {target}</span>}
 				<div className={s.quoteRows}>
 					{items.map((item, i) => (
 						<div key={item.id} data-testid="reference-row">
-							<span>
+							<span data-selectable="">
 								{i + 1}. <bdi>{item.label}</bdi>
 								{item.run && item.run !== run && " · Önceki çalışma"}
 							</span>
-							<button
+							<IconButton
 								type="button"
 								aria-label="Yukarı taşı"
 								title="Yukarı taşı"
 								disabled={!i}
 								onClick={() => change(moveReference(items, i, -1))}
 							>
-								↑
-							</button>
-							<button
+								<ArrowUpwardIcon />
+							</IconButton>
+							<IconButton
 								type="button"
 								aria-label="Aşağı taşı"
 								title="Aşağı taşı"
 								disabled={i + 1 === count}
 								onClick={() => change(moveReference(items, i, 1))}
 							>
-								↓
-							</button>
-							<button
+								<ArrowDownwardIcon />
+							</IconButton>
+							<IconButton
 								type="button"
+								data-remove-quote=""
 								aria-label="Alıntıyı sil"
 								title="Alıntıyı sil"
 								onClick={() => {
 									if (count === 1) dialog.current?.close();
+									else {
+										const buttons =
+											dialog.current?.querySelectorAll<HTMLButtonElement>("[data-remove-quote]");
+										// Focus a surviving sibling before this row unmounts.
+										(buttons?.[i + 1] ?? buttons?.[i - 1])?.focus();
+									}
 									change(items.filter((ref) => ref !== item));
 								}}
 							>
-								×
-							</button>
+								<CloseIcon />
+							</IconButton>
 						</div>
 					))}
 				</div>
 				<b>Taslağa eklenecek metin</b>
-				<pre dir="ltr">{text}</pre>
+				<pre data-selectable="" dir="ltr">
+					{text}
+				</pre>
 				<small>Yalnızca metin eklenir. Mesaj gönderilmez, erişim izni verilmez.</small>
 			</dialog>
 		</section>

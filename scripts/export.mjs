@@ -6,7 +6,7 @@ import { inflateRawSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, mkdtempSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { bundleStudio } from "./standalone.mjs";
 import { adaptLoader } from "./web-loader.mjs";
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const godot =
@@ -84,12 +84,5 @@ try {
 adaptLoader("roam/dist/stage.js");
 cpSync("frame", "roam/dist", { recursive: true });
 cpSync("bridge","roam/dist/bridge",{recursive:true});
-await build({
-	entryPoints: ["standalone.tsx"],
-	bundle: true,
-	minify: true,
-	jsx: "automatic",
-	outfile: "roam/dist/studio.js",
-	define: { "process.env.NODE_ENV": '"production"' },
-});
+await bundleStudio();
 console.log("Godot 4.7.2 web build ready.");

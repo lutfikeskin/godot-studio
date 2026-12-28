@@ -4,13 +4,18 @@ Build, inspect and play Godot games inside Pi Roam. The **real Godot engine** re
 
 **Alpha · Godot 4.7.2 · Pi Roam 1.12 · No MCP server required**
 
-![Relay Point in Inspect mode: scene tree, selected crystal, 3D viewport and quote preview](docs/gallery/inspect.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/inspect-dark.png">
+  <img alt="Relay Point in Inspect mode: scene tree, selected crystal, 3D viewport and quote preview" src="docs/gallery/inspect.png">
+</picture>
 
 *Select a node to inspect it locally. Preview a quote before adding it to a Pi draft. Selecting an object never sends a message.*
 
 ## Try it
 
 If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Building from source does not install it. The current interface is in Turkish. See the [user guide](roam/README.md) for exact labels, controls and permission boundaries.
+
+![Pi Roam project library with the New Game form and the Relay Point demo](docs/gallery/projects.png)
 
 - **Explore a 3D scene.** Open the Relay Point demo. Orbit with the middle mouse button, pan with Shift + middle mouse, or fly with right mouse + WASD. In Play, collect the crystal and press E at the gate. Return to Inspect without resetting the game.
 - **Open a project.** Choose a trusted local Godot 4 folder or `project.godot`. Inspect 2D and 3D scenes, including HUD elements above a 3D world. Open a scripted node or a reusable scene and follow its dependencies.

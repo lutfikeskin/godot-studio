@@ -1,3 +1,6 @@
+import { Stack } from "@earendil-works/elanor-react";
+import { ErrorLine } from "@earendil-works/pi-roam/v1/web";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PictureResult } from "./frame-access.ts";
 import { PictureStrip } from "./picture-view.tsx";
@@ -43,20 +46,20 @@ export function Evidence({
 				{test.steps.some((step) => step.op === "press" || step.op === "click") ? "Oyun testi" : "Durum kontrolü"} ·{" "}
 				{titles[test.state]} · {test.observations.length}/{test.steps.length}
 			</summary>
-			<small>
+			<small data-selectable="">
 				{test.scene} · sürüm {test.revision.slice(0, 8)} · {test.steps.length} adım
 			</small>
 			{test.pictures?.length ? (
 				load ? (
 					<PictureStrip test={test} load={(index) => load(test.id, index)} />
 				) : (
-					<small>
+					<small data-selectable="">
 						Bu testte {test.pictures.length} görüntü alındı. İzin açıkken agent panelindeki testten
 						inceleyebilirsin.
 					</small>
 				)
 			) : null}
-			<ol>
+			<ol data-selectable="">
 				{test.steps.map((step, i) => {
 					const seen = test.observations[i];
 					return (
@@ -71,8 +74,8 @@ export function Evidence({
 					);
 				})}
 			</ol>
-			{test.error && <pre>{test.error}</pre>}
-			<small>Yalnız bu testin gözlemleri. Oyun kodu ve çıktıları güvenilir olmayabilir.</small>
+			{test.error && <pre data-selectable="">{test.error}</pre>}
+			<small data-selectable="">Yalnız bu testin gözlemleri. Oyun kodu ve çıktıları güvenilir olmayabilir.</small>
 		</details>
 	);
 }
@@ -106,7 +109,12 @@ export function TrialRunner({
 		// Keep the currently running, cross-origin iframe in view. Chromium
 		// suspends animation frames when it is clipped by scrolled history.
 		const strip = container.current?.parentElement;
-		if (strip) strip.scrollTop = 0;
+		if (strip) {
+			strip.scrollTop = 0;
+			// A quote or a script preview may also have scrolled the entire test
+			// strip out of the outer tools area. Reveal it without moving focus.
+			strip.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+		}
 		if (!visual || !container.current) return;
 		const observer = new ResizeObserver(([entry]) =>
 			setFactor(Math.min(1, entry.contentRect.width / width, 210 / height)),
@@ -116,6 +124,7 @@ export function TrialRunner({
 	}, [visual, width, height]);
 	const [url, load] = useState("");
 	const [progress, show] = useState("Godot hazırlanıyor…");
+	const [error, fail] = useState("");
 	const launch = useEffectEvent(begin),
 		send = useEffectEvent(complete);
 	const [test] = useState(job);
@@ -149,9 +158,9 @@ export function TrialRunner({
 					reason.slice(0, 1450),
 					test.frames && !reason ? captures.map((c) => JSON.stringify(c)) : undefined,
 				).catch(() => {
-					if (!dead) show("Sonuç iletilemedi.");
+					if (!dead) fail("Sonuç iletilemedi.");
 				});
-			else show("Test isteği alınamadı.");
+			else fail("Test isteği alınamadı.");
 		}
 		function end() {
 			if (ending) return;
@@ -283,7 +292,14 @@ export function TrialRunner({
 					/>
 				)}
 			</div>
-			<small>{progress}</small>
+			{error ? (
+				<ErrorLine text={error} />
+			) : (
+				<Stack direction="row" align="center" gap="xSmall" role="status">
+					<WorkingMark working />
+					<small data-selectable="">{progress}</small>
+				</Stack>
+			)}
 		</div>
 	);
 }

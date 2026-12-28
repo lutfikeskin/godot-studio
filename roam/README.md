@@ -2,7 +2,7 @@
 
 Open **Home → Godot Studio** in Pi Roam to choose and inspect small Godot 4 projects. Studio runs the Godot 4.7.2 engine using WebAssembly and WebGL 2. Local project features are available only to signed-in Pi owners. You don’t need MCP, an external Godot plugin or a local Godot installation.
 
-Turkish UI labels appear in parentheses.
+Studio follows Pi Roam’s appearance, including changes while you work. The scene, resource swatches and captured game frames keep their own colors. Changing the theme does not reload Godot. Turkish UI labels appear in parentheses.
 
 - **Open project** (Proje aç): Enter the path to a folder or `project.godot` on this device. **Find scenes** (Sahneleri bul) doesn’t run project code. Select a `.tscn` file. **Run only projects you trust.** The scene opens paused, but startup code such as `_ready()` can still run, as can scripts configured to ignore the pause.
 - **New game** (Yeni oyun): Choose an existing parent folder and a new name. Start with the 2D bay (2D · Körfez), the 3D plateau (3D · Plato), a blank 2D scene (Boş 2D) or a blank 3D scene (Boş 3D). Studio writes standard Godot 4 files to disk. It won’t reuse an existing folder or create a game inside another game. The Studio bridge isn’t saved in the project.
@@ -17,7 +17,7 @@ Turkish UI labels appear in parentheses.
 
 Open a local project and choose **Varlıklar** below the Inspect viewport. This first version shows resources already included in the **current scene’s launch package**. It does not scan the whole disk. Choosing a different launch scene or reopening the preview refreshes the snapshot. An in-game transition does not change the launch package. The **Launch scene** (Açılış sahnesi) badge always marks the original entry point. Play hides the drawer.
 
-- Search by relative path, type or class. Filter scenes, scripts, resources or shaders. Pages contain up to 12 cards. Move focus with the arrow keys, Home and End; select a card with Enter or Space. Escape closes the drawer when focus is inside.
+- Search by relative path, type or class. Filter scenes, scripts, resources or shaders. Pages contain up to 12 cards. Move focus with the arrow keys, Home and End; select a card with Enter or Space. Escape clears a nonempty search first, then closes the drawer and returns focus to **Varlıklar**.
 - Select a card to see its relative path, type and size, plus available static hints: node count, up to five literal colors and up to six direct links. Hints are not a Godot parser or a rendered preview. Colors show RGB, not opacity or dynamic material effects. Unrecognized names, unsupported formats and some literal references may be absent.
 - **Quote** (Alıntıla) freezes a local reference containing the resource path, type, byte count and SHA-256 of the packaged bytes. Check the preview and target session, then **Add to draft** (Taslağa ekle) and send manually. Adding a reference does not attach file contents, start sharing, create an editing grant or change the project. Drag a card onto the agent panel (or its top-right toggle when closed) for the same preview. A drop never inserts text directly into the composer.
 
