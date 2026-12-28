@@ -10,6 +10,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { testServer, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {mission as beacon,summary as beaconSummary} from "../test/beacon.mjs";
+import { checkShelf, checkPilotShelf, checkTransition } from "../test/assets-probe.mjs";
 import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
 import { launch } from "./browser.mjs";
@@ -259,6 +260,7 @@ async function buildGame(){
     const selectScene=find('[aria-label="Sahne seç"]');
     await waitNode("/root/Game/Pilot");
     assert.equal(await selectScene.locator("option").count(),review?4:3);
+    if(orbit)await checkShelf({page,fields,click,installed,gallery,studio});
     if(review){
         await waitNode("/root/Game/Count");
         for(const [x,y] of [[108,115],[273,99]]){
@@ -288,11 +290,13 @@ async function buildGame(){
     await click("Kapat");
     await selectScene.selectOption("pilot.tscn");
     await waitNode(orbit?"/root/Pilot":"/root/Pilot/Wings");
+    if(orbit)await checkPilotShelf(page);
     await selectScene.selectOption("main.tscn");
     await waitNode("/root/Game/Pilot");
     console.log("PASS blank game, bound session, "+mission.length+"-file proposal, source ZIP, open standalone Pilot scene");
     await click("Play");
     await page.waitForTimeout(250);
+    if(orbit)assert.equal(await page.getByTestId("assets-toggle").count(),0);
     await mouse(360,240);
     const victory=find('[data-path="/root/Game/Victory"]');
     assert.equal(await victory.count(),0);
@@ -358,7 +362,9 @@ try {
 	await find("#game-folder").waitFor();
 	await page.screenshot({ path: ".cache/home-projects.png" });
 	if(gallery)await galleryDemo();
-	if(!process.env.ONLY_WORKBENCH){
+	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
+	if(tour)await checkTransition({dir,find,open,waitNode,page,click,mouse,errors});
+	else if(!process.env.ONLY_WORKBENCH){
 	await find("#game-folder").fill(join(copy, "project.godot"));
 	await find("[data-scan]").click();
 	await find("#godot-scene").selectOption("map.tscn");
@@ -649,6 +655,21 @@ try {
 	assert.equal(await quote.innerText(), rejectedPreview);
 	assert.equal(await share.count(), 0);
 	await click("Kaldır");
+    await page.getByTestId("assets-toggle").click();
+    const consoleAsset=find('[data-testid="asset-card"][data-key="console.tscn"]');
+    await consoleAsset.click();
+    assert.equal(await quote.count(),0);
+    await page.getByTestId("asset-quote").click();
+    await page.getByTestId("assets-toggle").click();
+    const resourcePreview=await quote.innerText();
+    assert.match(resourcePreview,/res:\/\/console\.tscn/);
+    assert.equal(await share.count(),0,"no frame grant on an asset quote");
+    await click("Alıntıla");
+    assert.equal(await quote.innerText(),resourcePreview,"node quote replaced an asset reference");
+    if(await acceptQuote.isEnabled())await acceptQuote.click();
+    await page.waitForTimeout(250);
+    assert.equal(await quote.innerText(),resourcePreview);
+    assert(!(await fields()).includes("Varlık referansı"),"asset quote leaked into wrong project");
 	await selector.selectOption({ label: "Station review" });
 	await page.waitForFunction(() =>
 		Array.from(document.querySelectorAll("[contenteditable=true], textarea")).some((e) =>
@@ -656,6 +677,15 @@ try {
 		),
 	);
 	assert(!(await fields()).includes("TideSwitch"));
+    assert(!(await fields()).includes("Varlık referansı"));
+    assert.equal(await quote.count(),0);
+    await selector.selectOption({ label: "Other folder" });
+    await quote.waitFor();
+    assert.equal(await quote.innerText(),resourcePreview);
+    await click("Kaldır");
+    await selector.selectOption({ label: "Station review" });
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll("[contenteditable=true],textarea")).some(e=>(e.innerText||e.value||"").includes("RightConsole/Shell")));
+    console.log("PASS asset quotes are inert, local, session-specific and denied for an off-folder composer");
 	await page.screenshot({ path: ".cache/session-project.png" });
 	await page.reload();
 	await project.click();
@@ -727,7 +757,7 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    await buildGame();
+    if(!tour)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",

@@ -24,6 +24,12 @@ If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Buil
 
 **Sample:** [Orbit Post — Yörünge Postası](examples/orbit-post/project.godot) · [Download the Godot source ZIP](examples/orbit-post.zip). Three scenes, three scripts and a standard project file. No Studio bridge required to open it in Godot.
 
+### Browse the current scene’s resources
+
+![The scene's six local resources, with game.gd selected and a preview of its color palette](docs/gallery/assets.png)
+
+Open **Varlıklar** in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
+
 ### Compare real playtest frames
 
 ![Orbit Post before delivery, at the station and after restart, from one isolated Godot playtest](docs/gallery/compare.png)

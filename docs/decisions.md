@@ -19,3 +19,11 @@ Record consequential product and engineering choices here. This is not a changel
 
 - **Include a false positive as the main example.** A transparent player can finish a level and still make it unplayable. Keep the gameplay plan identical across the repair. Separate the blind exercise from its deterministic regression replay and from Pi transport verification.
 - **Use a small original game.** Lamp Route is self-contained and playable without the plugin. Only the disposable baseline uses the visual defect. Keep the example ZIP byte-for-byte consistent with the sources.
+
+## Phase 6.1 · A read-only Asset Browser
+
+- **Project packages, not a second filesystem browser.** Derive owner-only card metadata from the exact selected-scene file map already read for launch. Do not fetch a second copy, execute a scene for thumbnails, or expand access to unrelated files. This is intentionally narrower than a full project asset library.
+- **Static preview, bounded work.** Display type, direct literal relationships and RGB palette hints instead of pretending to render arbitrary assets. The launch metadata is limited to 512 cards and 160 KiB of JSON. The UI pages 12 cards at a time. No calls on selection.
+- **Quote references, never attach automatically.** The owner checks a frozen relative path, size, kind and package hash in the existing quote preview. Only a separate action can insert this text into a matching session. Import, dragging onto a scene and sending source bytes need separate designs.
+- **Label the entry point, not the live scene.** A game can change scenes during Play. The shelf belongs to the launch snapshot, not the current runtime tree. A 17-resource fixture checks paging, resets the selection on page changes and transitions to another scene with Enter before checking the original badge.
+- **Review fixes.** Ignore nested-class inheritance when inferring a script's own base. Remove links to cards omitted by the JSON byte limit. Both issues were reproduced by failing tests before correction. Extend the browser test across matching and non-matching sessions, including returning to an unchanged preview. Bump the changed library, project-scope and agent-frame contracts to v2. Pi's server, web and worker facets are installed together; mixed-generation clients are not supported. The plugin package stays at its alpha version.

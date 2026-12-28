@@ -13,6 +13,16 @@ Turkish UI labels appear in parentheses.
 - **Quote** (Alıntıla): In a project, preview a snapshot of the selected node’s context. Choose **Add to draft** (Taslağa ekle) to insert that snapshot into your Pi message. Neither selecting nor quoting sends a message. Check the text and destination session before sending project data.
 - **Relay Point:** The demo also lets you preview quotes before adding them. You may see the demo when you open Studio in a standalone session. The home icon takes you back to the project library.
 
+## Asset Browser · Varlıklar
+
+Open a local project and choose **Varlıklar** below the Inspect viewport. This first version shows resources already included in the **current scene’s launch package**. It does not scan the whole disk. Choosing a different launch scene or reopening the preview refreshes the snapshot. An in-game transition does not change the launch package. The **Launch scene** (Açılış sahnesi) badge always marks the original entry point. Play hides the drawer.
+
+- Search by relative path, type or class. Filter scenes, scripts, resources or shaders. Pages contain up to 12 cards. Move focus with the arrow keys, Home and End; select a card with Enter or Space. Escape closes the drawer when focus is inside.
+- Select a card to see its relative path, type and size, plus available static hints: node count, up to five literal colors and up to six direct links. Hints are not a Godot parser or a rendered preview. Colors show RGB, not opacity or dynamic material effects. Unrecognized names, unsupported formats and some literal references may be absent.
+- **Quote** (Alıntıla) freezes a local reference containing the resource path, type, byte count and SHA-256 of the packaged bytes. Check the preview and target session, then **Add to draft** (Taslağa ekle) and send manually. Adding a reference does not attach file contents, start sharing, create an editing grant or change the project. Finish or remove the current quote before preparing a different one.
+
+This increment is read-only. External imports, model/image thumbnails and drag-and-drop into scenes or chat are not included.
+
 ## Share a single frame with the agent
 
 Frame sharing is off by default. In the current project session, choose **Quote → Share with agent tools** (Alıntıla → Agent araçlarıyla paylaş…) to preview everything the agent could read. **Share frame for 2 minutes** (Kareyi paylaş · 2 dk) gives the session’s main agent immediate read access to that snapshot through two tools. It doesn’t send a message or start the agent. You don’t need this permission to send text alone.

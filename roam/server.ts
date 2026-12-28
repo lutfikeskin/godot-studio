@@ -20,6 +20,7 @@ import { StageLaunch } from "./launch.ts";
 import { createProject, libraryError, projectPack, readProject } from "./library.ts";
 import { framePath, studioPlugin } from "./plugin.ts";
 import { Library } from "./projects.ts";
+import { type ResourceShelf, resourceShelf } from "./resource-cards.ts";
 import { sourceCatalog } from "./source-server.ts";
 
 const frame = "frame.html";
@@ -130,14 +131,17 @@ export default defineFacet((host) => {
 							bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));
 						const token = randomUUID();
 						const signIn = caller.signIn;
+						let shelf: ResourceShelf | undefined;
 						const zip = (
-							await projectPack(folder, scene, bridge, (root, files) =>
-								sources.record(token, signIn, root, files),
-							)
+							await projectPack(folder, scene, bridge, (root, files) => {
+								sources.record(token, signIn, root, files);
+								// No second disk read, extra files or additional game execution.
+								shelf = resourceShelf(files, scene);
+							})
 						).toString("base64");
 						const { url } = await signIns.urlToken({ signIn: caller.signIn, path: assetPath(opaque) }, ctx);
 						const wasm = await signIns.urlToken({ signIn: caller.signIn, path: assetPath("stage.wasm") }, ctx);
-						return { frame: { url, wasm: wasm.url, zip, token } };
+						return { frame: { url, wasm: wasm.url, zip, token, shelf } };
 					} catch (e) {
 						return { error: libraryError(e) };
 					}

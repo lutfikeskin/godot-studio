@@ -137,7 +137,7 @@ export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
 export const ProjectScope = studioPlugin.remote("project-scope", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId, view: grant },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -170,7 +170,7 @@ export const ProjectScope = studioPlugin.remote("project-scope", {
 // No seed. Only a person may opt a session into this interface. The marker
 // persists, not the contents. No path parameter or command contract.
 export const FrameKind = studioPlugin.thing("frame", {
-	version: 1,
+	version: 2,
 	make: { atLeast: editor, for: "people" },
 	override: true,
 	input: obj({}),

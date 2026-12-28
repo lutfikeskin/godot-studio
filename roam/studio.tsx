@@ -1,11 +1,13 @@
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { AssetBrowser } from "./asset-browser.tsx";
 import { sharedFrame } from "./context.ts";
 import { hierarchy } from "./hierarchy.ts";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
 import { type Command, decode, quote, type Runtime, type Scene, type SceneItem } from "./protocol.ts";
+import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import s from "./studio.module.css";
-export type Preview = { url: string; wasm: string; token: string; zip: string };
+export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
 export type Game = {
 	destination: string;
 	createBound?: () => Promise<string | undefined>;
@@ -265,15 +267,15 @@ export function Studio({
 		toggleRight(true);
 	});
 	const meter = useRef<HTMLOutputElement>(null);
-	type Pending = { text: string; run?: string; body?: string };
+	type Pending = { text: string; run?: string; body?: string; asset?: boolean };
 	const [pending, saveDraft] = useState(() => new Map<string | undefined, Pending>());
 	const heldDraft = pending.get(sessionKey);
 	const draft = heldDraft?.text ?? "";
 	const [binding, lock] = useState(false);
-	function setDraft(text: string, body?: string) {
+	function setDraft(text: string, body?: string, asset = false) {
 		saveDraft((old) => {
 			const next = new Map(old);
-			if (text) next.set(sessionKey, { text, run: scene?.run, body });
+			if (text) next.set(sessionKey, { text, run: scene?.run, body, asset });
 			else next.delete(sessionKey);
 			return next;
 		});
@@ -313,7 +315,7 @@ export function Studio({
 		async (): Promise<Preview | string> =>
 			game ? game.open() : typeof frameUrl === "string" ? frameUrl : frameUrl(),
 	);
-	const [source, setSource] = useState<{ cycle: number; scene?: string; url: string }>();
+	const [source, setSource] = useState<{ cycle: number; scene?: string; url: string; shelf?: ResourceShelf }>();
 	const port = useRef<MessagePort | undefined>(undefined);
 	const resource = game?.scene;
 	useEffect(() => {
@@ -430,7 +432,7 @@ export function Studio({
 			if (!current) return;
 			token = result.token;
 			zip = Uint8Array.from(atob(result.zip), (c) => c.charCodeAt(0));
-			setSource({ cycle, scene: resource, url: result.url });
+			setSource({ cycle, scene: resource, url: result.url, shelf: result.shelf });
 		}
 		void start().catch((e: unknown) => fail(e instanceof Error ? e.message : "Godot sahnesine erişilemedi."));
 		const timeout = setTimeout(() => {
@@ -493,7 +495,29 @@ export function Studio({
 		send(last);
 		setHistory((h) => h.slice(0, -1));
 	}
+	function attachResource(card: ResourceCard) {
+		if (!game || !scene?.run || playing || draft || binding || !source?.shelf?.cards.includes(card)) return;
+		// A resource reference is only inert, immutable text. Invalidate any
+		// in-flight node quote. Never attach a frame grant or include source bytes.
+		waitingFor.current = undefined;
+		const reference = JSON.stringify(
+			{ resource: `res://${card.key}`, kind: card.kind, bytes: card.bytes, sha256: card.sha256 },
+			null,
+			2,
+		);
+		setDraft(
+			`Godot Studio · Varlık referansı (açılış anı)\n${reference}\nYalnız referans · dosya içeriği veya erişim izni eklenmedi.`,
+			undefined,
+			true,
+		);
+		toggleRight(true);
+	}
 	function attach() {
+		if (heldDraft?.asset) {
+			setFeedback("Önce varlık alıntısını taslağa ekle veya kaldır.");
+			toggleRight(true);
+			return;
+		}
 		if (!scene || !node) return;
 		if (game && scene.run) {
 			const request = ++quoteRequest.current;
@@ -723,6 +747,21 @@ export function Studio({
 						)}
 						{feedback && <output className={s.toast}>{feedback}</output>}
 					</div>
+					{game &&
+						scene?.run &&
+						!playing &&
+						!error &&
+						source?.cycle === cycle &&
+						source.scene === resource &&
+						!!source.shelf?.cards.length && (
+							<AssetBrowser
+								key={source.url}
+								shelf={source.shelf}
+								scene={game.scene}
+								blocked={!!draft || binding}
+								quote={attachResource}
+							/>
+						)}
 					<div className={s.help}>
 						{game
 							? playing

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const shots = ["inspect", "review", "play", "compare"];
+const shots = ["inspect", "review", "play", "compare", "assets"];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
 const publish = process.argv.slice(2).includes("--publish");
@@ -30,7 +30,7 @@ for (const name of shots) {
 	const bytes = readFileSync(join(staging, name + ".png"));
 	assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 	const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
-	assert(w >= 500 && h >= 300 && bytes.length >= 12000, name + ": inspect capture before publishing");
+	assert(w >= 500 && h >= (name==="assets"?130:300) && bytes.length >= 12000, name + ": inspect capture before publishing");
 	console.log(name, w, h, bytes.length);
 	hashes[name] = createHash("sha256").update(bytes).digest("hex");
 	images.set(name,bytes);

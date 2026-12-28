@@ -33,6 +33,7 @@ Additional integration runs (POSIX shell or Git Bash):
 ```sh
 STUDIO_TRIAL=1 npm run test:projects
 STUDIO_LAMP=1 ONLY_WORKBENCH=1 npm run test:projects
+STUDIO_ASSET_TOUR=1 npm run test:projects
 STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_VISUALS=1 ONLY_WORKBENCH=1 npm run test:projects
@@ -52,4 +53,4 @@ git status --short --untracked-files=all -- docs/gallery
 git diff --stat -- docs/gallery
 ```
 
-The harness runs its own temporary Pi, demo and disposable Orbit Post project. It captures Inspect, Review, Play and the three-frame comparison. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.
+The harness runs its own temporary Pi, demo and disposable Orbit Post project. It captures Inspect, Review, Play, the three-frame comparison and the local asset drawer. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.

@@ -25,7 +25,7 @@
     "lab:gl": "node lab/probe.mjs gl",
     "test:projects": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs",
     "test:tree": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/tree-test.mjs",
-    "test:library": "node --test test/library.test.mjs",
+    "test:library": "node --test test/library.test.mjs test/resource-cards.test.mjs",
     "test:transactions": "node --test test/transaction.test.mjs",
     "test:playtest": "node --test test/test-plan.test.mjs test/input.test.mjs test/trial.test.mjs test/pictures.test.mjs",
     "test:workbench": "node --test test/workbench.test.mjs test/scene-build.test.mjs test/bundle-commit.test.mjs test/uid.test.mjs test/commit-review.test.mjs",
