@@ -1,0 +1,22 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://level.gd" id="1"]
+
+[node name="Level" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Ripples" type="Node2D" parent="."]
+position = Vector2(408, 198)
+
+[node name="Lighthouse" type="Node2D" parent="."]
+position = Vector2(558, 258)
+
+[node name="Beam" type="Node2D" parent="Lighthouse"]
+visible = false
+position = Vector2(0, -126)
+
+[node name="Key" type="Node2D" parent="."]
+position = Vector2(90, 223)
+
+[node name="Gate" type="Node2D" parent="."]
+position = Vector2(452, 258)

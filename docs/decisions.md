@@ -14,3 +14,8 @@ Record consequential product and engineering choices here. This is not a changel
 - **Read back after a real draw, in the disposable Web game only.** Bound the larger dimension to 640 and the area to 230,400 pixels. The sandbox sends RGB, not an arbitrary compressed image. Construct PNGs with built-in Node primitives on the server. A SHA-256 binds the gallery to a particular result, not to the honesty of the game.
 - **One upload per frame.** A single request with three 640 × 360 images disconnected the isolated browser at Pi's 1 MiB inbound limit. Send them sequentially under the private completion token; do not raise global server limits. Publish only after checking the complete report or the observed prefix through the first failure.
 - **Keep visual judgment distinct from assertion status.** Use native Pi image blocks, not a string of base64; report exactly which pictures were actually seen. Treat content in pixels as untrusted. Test selection, previews, composer drafts and Review do not automatically transmit pictures to a model.
+
+## Phase 5 · Gameplay verification
+
+- **Include a false positive as the main example.** A transparent player can finish a level and still make it unplayable. Keep the gameplay plan identical across the repair. Separate the blind exercise from its deterministic regression replay and from Pi transport verification.
+- **Use a small original game.** Lamp Route is self-contained and playable without the plugin. Only the disposable baseline uses the visual defect. Keep the example ZIP byte-for-byte consistent with the sources.

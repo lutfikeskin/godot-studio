@@ -10,6 +10,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { testServer, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {mission as beacon,summary as beaconSummary} from "../test/beacon.mjs";
+import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
 import { launch } from "./browser.mjs";
 import { withReviewFixtures, verifyMismatch, verifyExport } from "../test/review-play.mjs";
@@ -106,7 +107,8 @@ const makeSession = async (id, name, input = {}) =>
 	}, ctx);
 async function buildGame(){
     const orbit=!!process.env.STUDIO_ORBIT;
-    const visual=!!process.env.STUDIO_VISUALS;
+    const lamp=process.env.STUDIO_LAMP==="1";
+    const visual=lamp||!!process.env.STUDIO_VISUALS;
     const leave=visual&&process.env.STUDIO_LEAVE==="1";
     const testDrive=visual||!!process.env.STUDIO_TRIAL;
     const review=!!process.env.STUDIO_REVIEW_FIXES;
@@ -155,6 +157,7 @@ async function buildGame(){
         let {revision}=parse(await ref.project({at,query:{}},c));
         let pictureTrial;
         if(visual)await enablePictures({page,click,ref,c,at,parse,revision});
+        if(lamp)return replayRoute({ref,c,at,page,click,read,initial,parse,revision});
         for(const edit of mission){
             revision=parse(await ref.stage({at,edit:{...edit,revision}},c)).revision;
         }
@@ -232,7 +235,7 @@ async function buildGame(){
         if(visual)await verifyRevoke({click,ref,at,id:pictureTrial,c,page});
     },ctx,{principal:{kind:"worker",session}});
     await send();
-    if(leave)return;
+    if(leave||lamp){assert.deepEqual(errors,[]);return;}
     await click("Farkı incele");
     const dialog=page.getByRole("dialog",{name:"Godot Studio Review"});
     if(testDrive)await dialog.locator('[data-trial-state="passed"]').waitFor();

@@ -1,0 +1,53 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="LabelSettings" id="Heading"]
+resource_local_to_scene = true
+font_size = 42
+font_color = Color(1, 0.96, 0.83, 1)
+outline_size = 2
+outline_color = Color(1, 0.96, 0.83, 1)
+shadow_size = 2
+shadow_color = Color(0.11, 0.09, 0.25, 0.75)
+shadow_offset = Vector2(1, 4)
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="Chapter" type="Label" parent="."]
+offset_left = 47.0
+offset_top = 16.0
+offset_right = 272.0
+offset_bottom = 36.0
+theme_override_colors/font_color = Color(1, 0.81, 0.5, 1)
+theme_override_font_sizes/font_size = 13
+text = "C A P E   L U M A"
+vertical_alignment = 1
+
+[node name="Title" type="Label" parent="."]
+offset_left = 25.0
+offset_top = 32.0
+offset_right = 316.0
+offset_bottom = 88.0
+text = "Lamp Route"
+label_settings = SubResource("Heading")
+vertical_alignment = 1
+
+[node name="Status" type="Label" parent="."]
+offset_left = 32.0
+offset_top = 301.0
+offset_right = 395.0
+offset_bottom = 341.0
+theme_override_colors/font_color = Color(1, 0.96, 0.86, 1)
+theme_override_font_sizes/font_size = 17
+text = "Guide the keeper to the lighthouse."
+vertical_alignment = 1
+
+[node name="Controls" type="Label" parent="."]
+offset_left = 402.0
+offset_top = 301.0
+offset_right = 615.0
+offset_bottom = 341.0
+theme_override_colors/font_color = Color(1, 0.81, 0.5, 1)
+theme_override_font_sizes/font_size = 14
+text = "Enter or Space to start"
+horizontal_alignment = 2
+vertical_alignment = 1

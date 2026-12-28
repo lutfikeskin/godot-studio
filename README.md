@@ -30,6 +30,12 @@ If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Buil
 
 Image sharing is a separate, optional permission. Pick up to three checks per run and inspect the actual game viewport beside the agent. No desktop capture. A passing check does not mean the layout looks right.
 
+### Lamp Route · a visual regression case
+
+![Keeper at the locked gate in Lamp Route](docs/lamp-route/after-gate.png)
+
+[Download Lamp Route](examples/lamp-route.zip) or open [its Godot project](examples/lamp-route/project.godot). Find the key, unlock the gate and light the lighthouse. [See how an invisible character passed every gameplay assertion](docs/lamp-route.md) and what the visual test caught.
+
 ## Run the standalone demo
 
 Use Godot **4.7.2 stable**, Node.js **26.15.1** and npm. Set `GODOT_BIN` if the engine is not at the expected path. Set `CHROMIUM_BIN` for browser checks if necessary.

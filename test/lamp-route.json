@@ -1,0 +1,22 @@
+[
+  {"op":"check","path":"HUD/Title","property":"text","cmp":"eq","value":"Lamp Route","ms":250},
+  {"op":"press","key":"Enter","ms":180},
+  {"op":"press","key":"ArrowRight","ms":850},
+  {"op":"check","path":"HUD/Status","property":"text","cmp":"contains","value":"Gate locked!","ms":250},
+  {"op":"check","path":"Hero","property":"x","cmp":"eq","value":408,"ms":250},
+  {"op":"press","key":"ArrowLeft","ms":2600},
+  {"op":"check","path":"Level/Key","property":"visible","cmp":"eq","value":false,"ms":250},
+  {"op":"check","path":"HUD/Status","property":"text","cmp":"contains","value":"Key found!","ms":250},
+  {"op":"press","key":"ArrowRight","ms":2600},
+  {"op":"check","path":"HUD/Status","property":"text","cmp":"contains","value":"to unlock","ms":250},
+  {"op":"press","key":"Space","ms":200},
+  {"op":"check","path":"Level/Gate","property":"visible","cmp":"eq","value":false,"ms":250},
+  {"op":"check","path":"HUD/Status","property":"text","cmp":"contains","value":"Gate open.","ms":250},
+  {"op":"press","key":"ArrowRight","ms":1500},
+  {"op":"check","path":"Level/Lighthouse/Beam","property":"visible","cmp":"eq","value":true,"ms":250},
+  {"op":"check","path":"HUD/Status","property":"text","cmp":"contains","value":"Lamp lit!","ms":250},
+  {"op":"press","key":"R","ms":220},
+  {"op":"check","path":"Hero","property":"x","cmp":"eq","value":356,"ms":250},
+  {"op":"check","path":"Level/Key","property":"visible","cmp":"eq","value":true,"ms":250},
+  {"op":"check","path":"HUD/Title","property":"text","cmp":"eq","value":"Lamp Route","ms":250}
+]

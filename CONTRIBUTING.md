@@ -32,6 +32,7 @@ Additional integration runs (POSIX shell or Git Bash):
 
 ```sh
 STUDIO_TRIAL=1 npm run test:projects
+STUDIO_LAMP=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
 STUDIO_VISUALS=1 ONLY_WORKBENCH=1 npm run test:projects
