@@ -1,6 +1,8 @@
 import { IconButton, Search } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { useRef } from "react";
+import { browserCopy } from "./browser-copy.ts";
+import { useLanguage } from "./locale.tsx";
 
 // Pi's SearchField uses this Elanor control with a 200-character query limit.
 // Resource keys can be 230 characters; Godot node paths can be longer still.
@@ -18,6 +20,7 @@ export function PathSearch({
 	asset?: boolean;
 	onDown?: () => void;
 }) {
+	const t = browserCopy[useLanguage()];
 	const input = useRef<HTMLInputElement>(null);
 	function clear() {
 		onChange("");
@@ -48,7 +51,7 @@ export function PathSearch({
 			}}
 			endAdornment={
 				value ? (
-					<IconButton aria-label="Aramayı temizle" onClick={clear}>
+					<IconButton aria-label={t.clearSearch} onClick={clear}>
 						<CloseIcon />
 					</IconButton>
 				) : undefined

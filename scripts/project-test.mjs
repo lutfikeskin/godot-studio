@@ -16,6 +16,7 @@ import { checkViewportFocus } from "../test/focus-probe.mjs";
 import { checkShelf, checkPilotShelf, checkTransition } from "../test/assets-probe.mjs";
 import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
+import { checkLanguage } from "../test/language-probe.mjs";
 import { launch } from "./browser.mjs";
 import { withReviewFixtures, verifyMismatch, verifyExport } from "../test/review-play.mjs";
 
@@ -28,9 +29,11 @@ cpSync("test/scenes", copy, {
 });
 const unchanged = () => Object.fromEntries(readdirSync(copy).map((f) => [f, readFileSync(join(copy, f), "utf8")]));
 const before = unchanged();
-const pi = await testServer({ plugins: [resolve(process.argv[2] ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
+const language=process.argv[2]==="--language";
+const plugin=language ? process.argv[3] : process.argv[2];
+const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 1496, height: 950 } });
+const page = await browser.newPage({ locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } });
 page.setDefaultTimeout(11000);
 const errors = [];
 page.on("pageerror", (e) => errors.push((e.stack || e.message).slice(0, 240)));
@@ -58,9 +61,17 @@ async function galleryDemo() {
     assert.equal(await library.locator("#game-folder").inputValue(), "");
     assert.equal(await library.locator("[data-project]").count(), 0);
     await library.getByText("Relay Point", {exact:true}).waitFor();
-    const { x, y, width, height } = await library.boundingBox();
-    const clip = { x:x-24, y:y-24, width:width+48, height:height+48 };
-    await page.screenshot({path:".cache/gallery/projects.png", clip, animations:"disabled"});
+    for(const [tag,button,name] of [["en-GB","New game","projects-en"],["tr-TR","Yeni oyun","projects"]]){
+        await page.evaluate(tag=>{
+            Object.defineProperty(navigator,"languages",{value:[tag],configurable:true});
+            window.dispatchEvent(new Event("languagechange"));
+        },tag);
+        await library.getByText(button,{exact:true}).waitFor();
+        assert.equal(await library.locator("#game-name").inputValue(),"Kuzey Adası");
+        const { x,y,width,height }=await library.boundingBox();
+        const clip={x:x-24,y:y-24,width:width+48,height:height+48};
+        await page.screenshot({path:".cache/gallery/"+name+".png",clip,animations:"disabled"});
+    }
     await click("Proje aç");
     await find("[data-demo]").click();
     await find('[data-node="Beacon"]').click({timeout:45000});
@@ -402,7 +413,8 @@ try {
 	if(gallery)await galleryDemo();
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
-    if(ux){
+    if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(ux){
         await checkCreate({dir,page,find,click,open,waitNode,makeSession});
         const lamp=join(dir,"route");
         cpSync("examples/lamp-route",lamp,{recursive:true,filter:p=>!p.endsWith(".godot")||p.endsWith("project.godot")});
@@ -838,14 +850,14 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux)await buildGame();
+    if(!tour&&!ux&&!language)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",
 		e.message.slice(0, 480),
 		e.stack
 			.split("\n")
-			.filter((l) => l.includes("project-test"))
+			.filter((l) => l.includes("project-test")||l.includes("language-probe"))
 			.pop(),
 		errors,
 	);

@@ -47,7 +47,7 @@ export function initialOpen(tree: Hierarchy) {
 	}
 	return result;
 }
-const fold = (value: string) => value.toLowerCase().replaceAll("ı", "i").replaceAll("\u0307", "");
+const fold = (value: string) => value.normalize("NFC").toLowerCase().replaceAll("ı", "i").replaceAll("\u0307", "");
 export function rowsFor(tree: Hierarchy, open: ReadonlySet<string>, filter: string) {
 	const term = fold(filter.trim());
 	const matching = new Set<string>();

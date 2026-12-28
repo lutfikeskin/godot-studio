@@ -20,7 +20,7 @@ export function isolatedFrame(loader: string, style: string, start: string) {
 	// Godot 4.7's PWA check only tests for an API property, but Chromium
 	// throws on access inside an opaque sandbox. Never grant same-origin.
 	const offline = loader.replaceAll('"serviceWorker"in navigator', "false");
-	const body = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Godot Studio</title><style nonce="${nonce}">${style}</style></head><body><canvas id="scene" tabindex="0" aria-label="Godot"></canvas><div id="boot">Godot hazırlanıyor…</div><script nonce="${nonce}">${offline}\n</script><script nonce="${nonce}">${start}\n</script></body></html>`;
+	const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Godot Studio</title><style nonce="${nonce}">${style}</style></head><body><canvas id="scene" tabindex="0" aria-label="Godot"></canvas><div id="boot">Godot…</div><script nonce="${nonce}">${offline}\n</script><script nonce="${nonce}">${start}\n</script></body></html>`;
 	return {
 		kind: "html" as const,
 		body,

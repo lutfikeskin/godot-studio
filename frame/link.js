@@ -4,7 +4,8 @@
 	const post = (data) => window.parent.postMessage({ channel: "studio.1", ...data }, location.origin);
 	let command;
 	const fail = (err) => {
-		status.hidden = false;
+		// Studio presents the localized error. Keep a diagnostic for direct loads.
+		status.hidden = window.parent !== window;
 		status.textContent = String(err);
 		post({ type: "failure", message: String(err) });
 	};
@@ -59,7 +60,7 @@
 		canvasResizePolicy: 2,
 		focusCanvas: false,
 		onProgress: (got, total) => {
-			if (total > 0) status.textContent = "Godot yükleniyor · %" + Math.floor((100 * got) / total);
+			if (total > 0) status.textContent = "Godot · " + Math.floor((100 * got) / total) + "%";
 		},
 		onExit: (code) => fail("Godot kapandı: " + code),
 		onPrintError: (line) => console.error(line),

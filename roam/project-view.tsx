@@ -40,7 +40,10 @@ import {
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { localizeIssue } from "./issues.ts";
 import s from "./library.module.css";
+import { libraryCopy } from "./library-copy.ts";
+import { useLanguage } from "./locale.tsx";
 import { Library, type ProjectInfo } from "./projects.ts";
 import shell from "./studio.module.css";
 import type { Game } from "./studio.tsx";
@@ -49,6 +52,7 @@ const CONTAINERS = { containers: true } as const;
 const ALL = {};
 const DEVICES = { kind: ThisDevice } as const;
 const READ = [] as const;
+type LibraryError = keyof typeof libraryCopy.tr.errors | { issue: string };
 type Recent = { id: WorkspaceId; scene: string; session?: SessionId };
 type Found = { id: WorkspaceId; name: string; folder: string };
 type LocationReport = (id: WorkspaceId, location: Location | null | "failed") => void;
@@ -107,24 +111,23 @@ function Loading({ children }: { children: string }) {
 		</Stack>
 	);
 }
-const NEW_SESSION = "Yeni oturum";
-function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[]) {
-	// Match the whitespace that browsers display in an option or preview.
-	const shown = rows.map((row) => ({ ...row, name: row.name.trim().replace(/\s+/gu, " ") || "Oturum" }));
-	const groups = Map.groupBy(shown, (row) => row.name);
-	const labels = new Map<WorkspaceId, string>();
+function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[], t: typeof libraryCopy.tr) {
+	// Match browser whitespace for collisions only. Keep the original session name in the label.
+	const shown = rows.map(({ workspace, name }) => ({ workspace, name: name.trim() ? name : t.session }));
+	const groups = Map.groupBy(shown, (row) => row.name.trim().replace(/\s+/gu, " "));
+	const prefixes = new Map<WorkspaceId, string>();
 	for (const [name, group] of groups) {
-		if (group.length === 1 && name !== NEW_SESSION) continue;
+		if (group.length === 1 && name !== t.newSession) continue;
 		// Number by stable key, not display order. Never expose keys or shadow a real name.
 		let n = 0;
 		for (const id of group.map((row) => row.workspace).sort()) {
-			let label: string;
-			do label = `#${++n} · ${name}`;
-			while (groups.has(label));
-			labels.set(id, label);
+			let prefix: string;
+			do prefix = `#${++n} · `;
+			while (groups.has(prefix + name));
+			prefixes.set(id, prefix);
 		}
 	}
-	return shown.map(({ workspace, name }) => ({ workspace, label: labels.get(workspace) ?? name }));
+	return shown.map(({ workspace, name }) => ({ workspace, label: (prefixes.get(workspace) ?? "") + name }));
 }
 function Editor({
 	project,
@@ -141,6 +144,8 @@ function Editor({
 	open: Game["open"];
 	back: () => void;
 }) {
+	const lang = useLanguage();
+	const t = libraryCopy[lang];
 	const { info, id, scene } = project;
 	const sessions = useRolePlaces(id, ALL);
 	const location = useWorkspace(id, READ);
@@ -152,6 +157,7 @@ function Editor({
 		sessions.kind === "ready"
 			? sessions.rows.filter((r) => r.kind === SessionWorkspace.name && r.path.at(-2)?.workspace === id)
 			: [],
+		t,
 	);
 	const want = chosen === undefined ? project.last : chosen;
 	const active = list.find((r) => sessionOf(r.workspace) === want);
@@ -161,17 +167,17 @@ function Editor({
 	}, [sessions.kind, id, scene, session, save, want, chosen]);
 	if (sessions.kind === "loading")
 		return (
-			<div className={shell.splash}>
-				<Loading>Proje oturumları açılıyor…</Loading>
+			<div className={shell.splash} lang={lang} dir="ltr">
+				<Loading>{t.openingSessions}</Loading>
 			</div>
 		);
-	const destination = active?.label ?? NEW_SESSION;
+	const destination = active?.label ?? t.newSession;
 	const toolbar = (
 		<>
 			<Stack className={s.sessions} direction="row" align="center" gap="small">
 				<select
 					className={shell.select}
-					aria-label="Proje oturumu"
+					aria-label={t.projectSession}
 					title={destination}
 					disabled={creating}
 					value={session ?? ""}
@@ -180,7 +186,7 @@ function Editor({
 						select(match ? sessionOf(match.workspace) : null);
 					}}
 				>
-					<option value="">{NEW_SESSION}</option>
+					<option value="">{t.newSession}</option>
 					{list.map((row) => (
 						<option key={row.workspace} value={row.workspace}>
 							{row.label}
@@ -190,15 +196,15 @@ function Editor({
 				<IconButton
 					hierarchy="tertiary"
 					density="compact"
-					aria-label={NEW_SESSION}
+					aria-label={t.newSession}
 					disabled={creating}
-					title={NEW_SESSION}
+					title={t.newSession}
 					onClick={() => select(null)}
 				>
 					<AddIcon />
 				</IconButton>
 			</Stack>
-			{sessions.kind !== "ready" && <ErrorLine text="Proje oturumları okunamadı." />}
+			{sessions.kind !== "ready" && <ErrorLine text={t.sessionsUnavailable} />}
 		</>
 	);
 	return draw({
@@ -263,19 +269,20 @@ function ProjectLink({
 	match?: Found;
 	onChange: (id?: WorkspaceId) => void;
 }) {
-	if (!ready) return error ? <ErrorLine text={error} /> : <Loading>Pi proje klasörleri kontrol ediliyor…</Loading>;
+	const t = libraryCopy[useLanguage()];
+	if (!ready) return error ? <ErrorLine text={error} /> : <Loading>{t.checkingFolders}</Loading>;
 	if (matches.length > 1)
 		return (
 			<Field.Root>
-				<Field.Label htmlFor="godot-project">Pi projesi</Field.Label>
+				<Field.Label htmlFor="godot-project">{t.piProject}</Field.Label>
 				<select
 					className={shell.select}
 					id="godot-project"
-					aria-label="Pi projesi"
+					aria-label={t.piProject}
 					value={match?.id ?? ""}
 					onChange={(e) => onChange(matches.find((p) => p.id === e.target.value)?.id)}
 				>
-					<option value="">Pi projesini seç</option>
+					<option value="">{t.chooseProject}</option>
 					{matches.map((p) => (
 						<option key={p.id} value={p.id}>
 							{p.name} · {p.id.slice(-5)}
@@ -284,9 +291,9 @@ function ProjectLink({
 				</select>
 			</Field.Root>
 		);
-	if (match) return <RowNote Icon={ChatBubbleIcon}>Pi oturumları: {match.name}</RowNote>;
+	if (match) return <RowNote Icon={ChatBubbleIcon}>{t.piSessions(match.name)}</RowNote>;
 	if (error) return <ErrorLine text={error} />;
-	return <RowNote Icon={LockIcon}>Bu klasöre bağlı özel bir Pi projesi oluşturulacak.</RowNote>;
+	return <RowNote Icon={LockIcon}>{t.privateProject}</RowNote>;
 }
 export function Projects({
 	root,
@@ -303,6 +310,8 @@ export function Projects({
 	draw: Draw;
 	demo: (back: () => void) => ReactNode;
 }) {
+	const lang = useLanguage();
+	const t = libraryCopy[lang];
 	const lib = useHeld(Library, {}, READ);
 	const held = lib.kind === "ready" ? lib.held : undefined;
 	const action = useAction(held);
@@ -323,7 +332,7 @@ export function Projects({
 	const [path, setPath] = useState("");
 	const [picking, pick] = useState<Location | null>(null);
 	const [creating, create] = useState(false);
-	const [error, fail] = useState("");
+	const [error, fail] = useState<LibraryError>();
 	const [busy, lock] = useState(false);
 	const inFlight = useRef(false);
 	const [info, setInfo] = useState<ProjectInfo>();
@@ -370,7 +379,7 @@ export function Projects({
 	function clear() {
 		setInfo(undefined);
 		trust(false);
-		fail("");
+		fail(undefined);
 		prefer(undefined);
 	}
 	function back() {
@@ -382,9 +391,9 @@ export function Projects({
 		if (busy || inFlight.current) return;
 		inFlight.current = true;
 		lock(true);
-		fail("");
+		fail(undefined);
 		void task()
-			.catch((e: unknown) => fail(e instanceof Error ? e.message : "İşlem yapılamadı."))
+			.catch((e: unknown) => fail(e instanceof Error ? { issue: e.message } : "operationFailed"))
 			.finally(() => {
 				inFlight.current = false;
 				lock(false);
@@ -403,14 +412,13 @@ export function Projects({
 		guard(async () => {
 			clear();
 			prefer(which);
-			if (!held) throw Error("Pi proje erişimi yok.");
+			if (!held) return fail("noAccess");
 			const response = await action.overlap((ctx) =>
 				newGame ? held.plain.create({ parent: folder, name, kind }, ctx) : held.plain.scan({ folder }, ctx),
 			);
-			if (response.kind !== "done") throw Error("Proje okunamadı. Pi bağlantısını kontrol et.");
-			const value = response.value;
-			const project = value.project;
-			if (!project) throw Error(value.error ?? "Açılabilir sahne yok.");
+			if (response.kind !== "done") return fail("readFailed");
+			const { project, error } = response.value;
+			if (!project) return fail(error === undefined ? "noScenes" : { issue: error });
 			setInfo(project);
 			setPath(project.folder);
 			pick(null);
@@ -428,25 +436,26 @@ export function Projects({
 		if (!info || !ready || !trusted || !scene || !held) return;
 		guard(async () => {
 			const workspace = match?.id;
-			if (!workspace && incomplete) throw Error("Pi proje listesi eksik. Yenileyip tekrar dene.");
-			if (!workspace && matches.length) throw Error("Bir Pi projesi seç.");
+			if (!workspace && incomplete) return fail("incomplete");
+			if (!workspace && matches.length) return fail("chooseProject");
 			let id = workspace;
 			if (!id) {
 				const api = target?.can.make;
-				if (!api) throw Error("Bu konumda Pi projesi oluşturulamıyor.");
+				if (!api) return fail("cannotCreate");
 				const result = await make.overlap((ctx) =>
 					api.makeWorkspace(
 						{ kind: Project.name, name: info.name, input: { folder: info.folder, private: true } },
 						ctx,
 					),
 				);
-				if (result.kind !== "done") throw Error("Özel Pi projesi oluşturulamadı.");
+				if (result.kind !== "done") return fail("createFailed");
 				id = result.value.workspace;
 			}
 			const last = preferred === id && requested ? requested : recent.find((item) => item.id === id)?.session;
 			setActive({ machine: String(device), info, id, scene, last });
 		});
 	}
+	// Studio localizes these errors when it renders them, including after a language switch.
 	async function open() {
 		if (!held || !active) throw Error("Proje kapalı.");
 		const response = await action.overlap((ctx) =>
@@ -480,15 +489,13 @@ export function Projects({
 		);
 	const order = [...(preferred ? [preferred] : []), ...recent.map((item) => item.id)];
 	const cards = Array.from(new Set(order)).flatMap((id) => known.filter((p) => p.id === id));
-	const actionError =
-		lib.kind !== "ready" && lib.kind !== "loading"
-			? "Yerel proje erişimi için Pi sahibi olarak giriş yap."
-			: error || undefined;
+	const errorText = typeof error === "string" ? t.errors[error] : error && localizeIssue(error.issue, lang);
+	const actionError = lib.kind !== "ready" && lib.kind !== "loading" ? t.ownerOnly : errorText || undefined;
 	const listError =
 		(projects.kind !== "ready" && projects.kind !== "loading") || (devices.kind !== "loading" && !device)
-			? "Pi proje listesi okunamadı. Sayfayı yenileyip tekrar dene."
+			? t.listUnavailable
 			: incomplete
-				? "Bazı Pi projeleri doğrulanamadı. Sayfayı yenileyip tekrar dene."
+				? t.listIncomplete
 				: undefined;
 	const recentRows = cards.map((p) => {
 		const lastScene = recent.find((r) => r.id === p.id)?.scene;
@@ -521,7 +528,7 @@ export function Projects({
 					name={info.name}
 					actions={
 						<Button density="compact" hierarchy="tertiary" iconStart={<ArrowBackIcon />} onClick={clear}>
-							Geri
+							{t.back}
 						</Button>
 					}
 				/>
@@ -530,7 +537,7 @@ export function Projects({
 				</code>
 			</Stack>
 			<Field.Root>
-				<Field.Label htmlFor="godot-scene">Açılış sahnesi</Field.Label>
+				<Field.Label htmlFor="godot-scene">{t.launchScene}</Field.Label>
 				<select
 					ref={sceneSelect}
 					className={shell.select}
@@ -553,10 +560,10 @@ export function Projects({
 						</Checkbox.Root>
 					}
 				>
-					Bu projeye güveniyorum. Kodun önizlemede çalışmasına izin veriyorum.
+					{t.trust}
 				</SelectionControlAndLabel>
 				<div id="godot-trust-note" className={s.status}>
-					Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir. Inspector değişiklikleri dosyalara yazılmaz.
+					{t.trustNote}
 				</div>
 			</Stack>
 			<Button
@@ -568,13 +575,13 @@ export function Projects({
 				disabled={!trusted || busy || !ready || (!match && (incomplete || matches.length > 1))}
 				onClick={enter}
 			>
-				Studio’da aç
+				{t.openInStudio}
 			</Button>
 		</>
 	) : (
 		<>
 			<SegmentedControl.Root
-				aria-label="Proje işlemi"
+				aria-label={t.projectAction}
 				density="compact"
 				value={[creating ? "create" : "open"]}
 				disabled={busy}
@@ -584,55 +591,55 @@ export function Projects({
 					create(next === "create");
 				}}
 			>
-				<SegmentedControl.Item value="open">Proje aç</SegmentedControl.Item>
-				<SegmentedControl.Item value="create">Yeni oyun</SegmentedControl.Item>
+				<SegmentedControl.Item value="open">{t.openProject}</SegmentedControl.Item>
+				<SegmentedControl.Item value="create">{t.newGame}</SegmentedControl.Item>
 			</SegmentedControl.Root>
 			{creating && (
 				<>
 					<Field.Root>
-						<Field.Label>Oyun adı</Field.Label>
+						<Field.Label>{t.gameName}</Field.Label>
 						<Input
 							id="game-name"
 							value={name}
 							maxLength={64}
-							placeholder="Örn. Kuzey Adası"
+							placeholder={t.gameExample}
 							onValueChange={(value) => {
-								fail("");
+								fail(undefined);
 								rename(value);
 							}}
 							onKeyDown={onEnter}
 						/>
 					</Field.Root>
 					<Fieldset.Root>
-						<Fieldset.Legend>Oyun şablonu</Fieldset.Legend>
+						<Fieldset.Legend>{t.gameTemplate}</Fieldset.Legend>
 						<SegmentedControl.Root
 							className={s.templates}
-							aria-label="Oyun şablonu"
+							aria-label={t.gameTemplate}
 							density="compact"
 							value={[kind]}
 							onValueChange={([next]) => {
 								if (next) setKind(next);
 							}}
 						>
-							<SegmentedControl.Item value="2d">2D · Körfez</SegmentedControl.Item>
-							<SegmentedControl.Item value="3d">3D · Plato</SegmentedControl.Item>
-							<SegmentedControl.Item value="b2">Boş 2D</SegmentedControl.Item>
-							<SegmentedControl.Item value="b3">Boş 3D</SegmentedControl.Item>
+							<SegmentedControl.Item value="2d">{t.bay2d}</SegmentedControl.Item>
+							<SegmentedControl.Item value="3d">{t.plateau3d}</SegmentedControl.Item>
+							<SegmentedControl.Item value="b2">{t.blank2d}</SegmentedControl.Item>
+							<SegmentedControl.Item value="b3">{t.blank3d}</SegmentedControl.Item>
 						</SegmentedControl.Root>
 					</Fieldset.Root>
 				</>
 			)}
 			<Field.Root>
-				<Field.Label>{creating ? "Üst klasör" : "Proje klasörü"}</Field.Label>
+				<Field.Label>{creating ? t.parentFolder : t.projectFolder}</Field.Label>
 				<Stack direction="row" align="center" gap="small">
 					<Input
 						ref={folderInput}
 						className={s.folder}
 						id="game-folder"
-						placeholder={creating ? "Mevcut klasörün tam yolu" : "Klasör veya project.godot yolu"}
+						placeholder={creating ? t.parentPath : t.projectPath}
 						value={path}
 						onValueChange={(value) => {
-							fail("");
+							fail(undefined);
 							setPath(value);
 							pick(null);
 						}}
@@ -644,20 +651,16 @@ export function Projects({
 						look="icon"
 						onChange={(location) => {
 							if (String(device) !== String(location.machine)) {
-								fail("Yalnız bu cihazdaki klasörler destekleniyor.");
+								fail("localOnly");
 								return;
 							}
-							fail("");
+							fail(undefined);
 							pick(location);
 							setPath(location.folder);
 						}}
 					/>
 				</Stack>
-				<Field.Description>
-					{creating
-						? "Seçtiğin konumda oyun adıyla yeni bir klasör açılır. Mevcut dosyalara yazılmaz."
-						: "Bu cihazdaki küçük, metin tabanlı Godot 4 projeleri. Haricî varlık, eklenti veya C# gerektirmeyen sahneler."}
-				</Field.Description>
+				<Field.Description>{creating ? t.createHint : t.openHint}</Field.Description>
 			</Field.Root>
 			<Button
 				hierarchy="primary"
@@ -668,12 +671,12 @@ export function Projects({
 				disabled={disabled}
 				onClick={submit}
 			>
-				{busy ? "Hazırlanıyor…" : creating ? "Proje dosyalarını oluştur" : "Sahneleri bul"}
+				{busy ? t.preparing : creating ? t.createFiles : t.findScenes}
 			</Button>
 		</>
 	);
 	return (
-		<div className={shell.studio}>
+		<div className={shell.studio} lang={lang} dir="ltr">
 			{rows.map((r) => (
 				<ProjectPlace key={r.workspace} id={r.workspace} report={report} />
 			))}
@@ -683,34 +686,30 @@ export function Projects({
 						level={1}
 						mark={<LayersIcon />}
 						name="Godot Studio"
-						line={<span className={s.subtitle}>Godot 4 · 2D ve 3D</span>}
+						line={<span className={s.subtitle}>{t.subtitle}</span>}
 					/>
 					<div className={s.layout}>
 						<Stack className={s.form} align="stretch" gap="medium">
 							{form}
 							{lib.kind === "loading" ? (
-								<Loading>Yerel proje erişimi bekleniyor…</Loading>
+								<Loading>{t.waitingForAccess}</Loading>
 							) : (
 								<ErrorLine text={actionError} />
 							)}
 						</Stack>
 						<Stack align="stretch" gap="medium">
-							<TitleRow level={2} mark={<HistoryIcon />} name="Son projeler" />
+							<TitleRow level={2} mark={<HistoryIcon />} name={t.recentProjects} />
 							{!info && listError && <ErrorLine text={listError} />}
 							{!listError &&
 								!cards.length &&
-								(ready ? (
-									<RowNote>Açtığın projeler ve son sahnelerin burada görünür.</RowNote>
-								) : (
-									<Loading>Projeler aranıyor…</Loading>
-								))}
+								(ready ? <RowNote>{t.noRecentProjects}</RowNote> : <Loading>{t.findingProjects}</Loading>)}
 							{cards.length > 0 && <RowList>{recentRows}</RowList>}
 							<RowList>
 								<ChoiceRow
 									data={{ "data-demo": "" }}
 									Icon={ShapesIcon}
 									name={<b className={s.name}>Relay Point</b>}
-									description="Örnek sahneyi aç"
+									description={t.openSample}
 									end={
 										<>
 											3D · DEMO <ChevronRightIcon />

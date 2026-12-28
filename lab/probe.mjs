@@ -17,7 +17,7 @@ const round = (v) => Math.round(v * 10) / 10;
 const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 async function measure(url, stats, lab, pack) {
 	const browser = await launch();
-	const page = await browser.newPage({ viewport: { width: width + 660, height: height + 211 } });
+	const page = await browser.newPage({ locale:"tr-TR", viewport: { width: width + 660, height: height + 211 } });
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(String(e)));
 	page.on("console", (msg) => {

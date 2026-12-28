@@ -12,9 +12,9 @@
 	function fail(detail) {
 		if (failed) return;
 		failed = true;
-		boot.hidden = false;
-		boot.textContent = String(detail).slice(0, 350);
-		post({ type: "failure", message: boot.textContent });
+		// The parent owns localized error presentation, not the game frame.
+		boot.hidden = true;
+		post({ type: "failure", message: String(detail).slice(0, 350) });
 	}
 	window.StudioTransport = {
 		bind(handler) {

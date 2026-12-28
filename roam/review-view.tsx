@@ -4,6 +4,9 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { CloseIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ReviewDesk, type ReviewPreview, type ReviewStatus } from "./frame-access.ts";
+import { localizeIssue } from "./issues.ts";
+import { useLanguage } from "./locale.tsx";
+import { permissionCopy } from "./permission-copy.ts";
 import s from "./studio.module.css";
 import { Evidence } from "./trial-view.tsx";
 
@@ -38,13 +41,14 @@ export function closeOnPendingEscape(event: KeyboardEvent<HTMLDialogElement>) {
 }
 
 function Diff({ edit }: { edit: ReviewPreview }) {
+	const t = permissionCopy[useLanguage()].review;
 	const [key, choose] = useState("");
 	if (edit.files?.length) {
 		const file = edit.files.find((f) => f.key === key) ?? edit.files[0];
 		return (
 			<>
-				<p data-selectable="">Agent’ın notu: {edit.summary}</p>
-				<strong data-selectable="">{edit.files.length} dosya · tek işlem</strong>
+				<p data-selectable="">{t.note(edit.summary)}</p>
+				<strong data-selectable="">{t.fileCount(edit.files.length)}</strong>
 				<div className={s.fileTabs}>
 					{edit.files.map((f) => (
 						<button type="button" key={f.key} aria-pressed={f === file} onClick={() => choose(f.key)}>
@@ -53,7 +57,7 @@ function Diff({ edit }: { edit: ReviewPreview }) {
 					))}
 				</div>
 				<small data-selectable="">
-					{file.created ? "Yeni dosya" : file.base.slice(0, 12)} → {file.next.slice(0, 12)} · {file.key}
+					{file.created ? t.newFile : file.base.slice(0, 12)} → {file.next.slice(0, 12)} · {file.key}
 				</small>
 				<div className={s.diff} data-testid="bundle-diff" key={file.key}>
 					{!file.created && (
@@ -71,10 +75,10 @@ function Diff({ edit }: { edit: ReviewPreview }) {
 	return (
 		<>
 			<strong data-selectable="">
-				{edit.script} · satır {edit.line}
+				{edit.script} · {t.line(edit.line)}
 			</strong>
 			<div data-selectable="">{edit.node}</div>
-			<p data-selectable="">Agent’ın notu: {edit.summary}</p>
+			<p data-selectable="">{t.note(edit.summary)}</p>
 			<div className={s.diff} data-testid="review-diff">
 				<pre data-selectable="" data-part="before">
 					{edit.before}
@@ -84,11 +88,11 @@ function Diff({ edit }: { edit: ReviewPreview }) {
 						{edit.after}
 					</pre>
 				) : (
-					<small data-selectable="">Bu satırlar kaldırılacak.</small>
+					<small data-selectable="">{t.removed}</small>
 				)}
 			</div>
 			<small data-selectable="">
-				{edit.base.slice(0, 12)} → {edit.next.slice(0, 12)} · Bu kaynak başka örneklerde de kullanılabilir.
+				{edit.base.slice(0, 12)} → {edit.next.slice(0, 12)} · {t.otherInstances}
 			</small>
 		</>
 	);
@@ -109,11 +113,13 @@ export function ReviewBar({
 	refresh?: () => Promise<void>;
 	children: (status?: ReviewStatus) => ReactNode;
 }) {
+	const lang = useLanguage();
+	const { close, review: t } = permissionCopy[lang];
 	const link = useHeld(ReviewDesk, { session, machine: at.machine, folder: at.folder }, READ);
 	const held = link.kind === "ready" ? link.held : undefined;
 	const status = held?.data.status;
 	const action = useAction(held);
-	const [message, say] = useState("");
+	const [message, say] = useState<keyof typeof t.notices | { issue: string }>();
 	const [operation, lock] = useState<Operation>();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [discard, confirm] = useState(false);
@@ -125,7 +131,7 @@ export function ReviewBar({
 		if (disabled || !held || !status?.desk) return;
 		const desk = status.desk;
 		lock(op);
-		say("");
+		say(undefined);
 		try {
 			const result = await action.overlap(async (ctx) => {
 				if (op === "apply" && pending && opened === pending.id)
@@ -138,19 +144,19 @@ export function ReviewBar({
 					(await held.plain.finish({ desk, ...(undo ? { discard: undo.id } : {}) }, ctx))
 				)
 					return "";
-				return "İşlem artık geçerli değil.";
+				return undefined;
 			});
 			if (result.kind !== "done") throw Error();
 			if (op === "apply" || op === "undo") void refresh?.().catch(() => {});
-			if (result.value) {
-				say(result.value);
+			if (result.value !== "") {
+				say(result.value ? { issue: result.value } : "expired");
 				return;
 			}
 			confirm(false);
-			if (op === "undo") say("Değişiklik geri alındı. Açık sahne kendiliğinden yenilenmez.");
-			if (op === "reject") say("Reddedildi. Dosya değişmedi.");
+			if (op === "undo") say("undone");
+			if (op === "reject") say("rejected");
 		} catch {
-			say("İşlem sonucu doğrulanamadı. Tekrar denemeden önce dosyayı kontrol et.");
+			say("unverified");
 		} finally {
 			lock(undefined);
 		}
@@ -159,19 +165,19 @@ export function ReviewBar({
 		<>
 			{status?.armed && (
 				<div className={s.reviewBar} data-testid="review-bar" onKeyDownCapture={requireNewPress}>
-					<strong>Review · {pending ? "Öneri hazır" : undo ? "Uygulandı" : "Araç kilidi açık"}</strong>
+					<strong>Review · {pending ? t.ready : undo ? t.applied : t.locked}</strong>
 					<Button
 						density="compact"
 						hierarchy={pending ? "secondary" : "tertiary"}
 						aria-haspopup="dialog"
 						onClick={() => {
-							say("");
+							say(undefined);
 							confirm(false);
 							view(pending?.id);
 							dialog.current?.showModal();
 						}}
 					>
-						{pending ? "Farkı incele" : undo ? "Geri alma" : "Yönet"}
+						{pending ? t.diff : undo ? t.undo : t.manage}
 					</Button>
 					<dialog
 						className={s.reviewDialog}
@@ -180,10 +186,8 @@ export function ReviewBar({
 						onKeyDown={closeOnPendingEscape}
 					>
 						<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
-							<strong>
-								Review · {pending ? "Değişiklik önerisi" : undo ? "Dosyaya uygulandı" : "Oturum koruması"}
-							</strong>
-							<IconButton aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+							<strong>Review · {pending ? t.proposal : undo ? t.written : t.guard}</strong>
+							<IconButton aria-label={close} title={close} onClick={() => dialog.current?.close()}>
 								<CloseIcon />
 							</IconButton>
 						</Stack>
@@ -191,21 +195,15 @@ export function ReviewBar({
 							<>
 								{pending ? (
 									<>
-										<small data-selectable="">Proje: {at.folder}</small>
+										<small data-selectable="">{t.project(at.folder)}</small>
 										{pending.trial ? (
 											<Evidence test={JSON.parse(pending.trial)} />
 										) : (
-											<small data-selectable="">Bu sürüm için oyun testi kaydı yok.</small>
+											<small data-selectable="">{t.untested}</small>
 										)}
 										<Diff key={pending.id} edit={pending} />
-										{opened !== pending.id && (
-											<output data-selectable="">
-												Öneri değişti. Onaylamak için pencereyi kapatıp yeni farkı aç.
-											</output>
-										)}
-										<p data-selectable="">
-											Uygula, gerçek proje dosyalarına yazar. Sahne otomatik çalıştırılmaz.
-										</p>
+										{opened !== pending.id && <output data-selectable="">{t.changed}</output>}
+										<p data-selectable="">{t.applyTerms}</p>
 										<Stack className={s.reviewButtons} direction="row" gap="small" align="center" wrap="wrap">
 											<Button
 												hierarchy="secondary"
@@ -213,7 +211,7 @@ export function ReviewBar({
 												pending={operation === "reject"}
 												onClick={() => perform("reject")}
 											>
-												Reddet
+												{t.reject}
 											</Button>
 											<Button
 												hierarchy="primary"
@@ -221,35 +219,35 @@ export function ReviewBar({
 												pending={operation === "apply"}
 												onClick={() => perform("apply")}
 											>
-												{pending.files ? "Paketi uygula" : "Dosyaya uygula"}
+												{pending.files ? t.applyBundle : t.applyFile}
 											</Button>
 										</Stack>
 									</>
 								) : undo ? (
 									<>
-										<small data-selectable="">Proje: {at.folder}</small>
-										<strong data-selectable="">{undo.script}</strong>
+										<small data-selectable="">{t.project(at.folder)}</small>
+										<strong data-selectable="">
+											{undo.script.startsWith("res://") ? undo.script : localizeIssue(undo.script, lang)}
+										</strong>
 										<div data-selectable="">{undo.node}</div>
-										<p data-selectable="">
-											Kayıt diskte. Geri alma kopyası yalnız bu Pi sunucusunun belleğinde. Sunucu veya
-											eklenti yeniden başlatılırsa silinir.
-										</p>
+										<p data-selectable="">{t.undoTerms}</p>
 										<Button
 											hierarchy="secondary"
 											disabled={disabled}
 											pending={operation === "undo"}
 											onClick={() => perform("undo")}
 										>
-											Dosya değişikliğini geri al
+											{t.undoChange}
 										</Button>
 									</>
 								) : (
-									<p data-selectable="">
-										Bu oturumda yeni araç çağrıları Godot Studio ile sınırlı. Kaynak izninin bitmesi kilidi
-										kaldırmaz. Bekleyen öneri yok.
-									</p>
+									<p data-selectable="">{t.lockTerms}</p>
 								)}
-								{message && <output data-selectable="">{message}</output>}
+								{message && (
+									<output data-selectable="">
+										{typeof message === "string" ? t.notices[message] : localizeIssue(message.issue, lang)}
+									</output>
+								)}
 								{((!pending && undo) || (!pending && message)) && (
 									<Button
 										hierarchy="secondary"
@@ -259,19 +257,16 @@ export function ReviewBar({
 											reload();
 										}}
 									>
-										Sahneyi yeniden aç
+										{t.reopen}
 									</Button>
 								)}
 								{!pending && (
 									<>
 										<hr />
-										<small data-selectable="">
-											Review’dan çıkmadan önce agent’ın işini bitirmesini bekle. Çıkışta bu oturumun diğer Pi
-											araçları tekrar kullanılabilir.
-										</small>
+										<small data-selectable="">{t.exitTerms}</small>
 										{undo && !discard ? (
 											<Button hierarchy="tertiary" disabled={disabled} onClick={() => confirm(true)}>
-												Review’dan çık…
+												{t.confirmExit}
 											</Button>
 										) : (
 											<Button
@@ -281,16 +276,14 @@ export function ReviewBar({
 												pending={operation === "finish"}
 												onClick={() => perform("finish")}
 											>
-												{undo ? "Geri alma kaydını sil ve çık" : "Review’dan çık"}
+												{undo ? t.discard : t.exit}
 											</Button>
 										)}
 									</>
 								)}
 							</>
 						) : (
-							<p data-selectable="">
-								Review bu oturumun açıldığı proje klasöründen ve aynı Pi girişinden yönetilebilir.
-							</p>
+							<p data-selectable="">{t.ownerOnly}</p>
 						)}
 					</dialog>
 				</div>

@@ -13,9 +13,13 @@ Build, inspect and play Godot games inside Pi Roam. The **real Godot engine** re
 
 ## Try it
 
-If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Building from source does not install it. The current interface is in Turkish. See the [user guide](roam/README.md) for exact labels, controls and permission boundaries.
+If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Building from source does not install it. Studio uses **English or Turkish** automatically. It follows Pi’s language setting, including the default **Browser language**. Other Pi languages use English in Studio. The standalone demo follows the browser’s preferred languages. See the [user guide](roam/README.md) for exact labels, controls and permission boundaries.
 
-![Pi Roam project library with the New Game form and the Relay Point demo](docs/gallery/projects.png)
+| English | Türkçe |
+| --- | --- |
+| ![New game in English](docs/gallery/projects-en.png) | ![The same new game form in Turkish, with the name preserved](docs/gallery/projects.png) |
+
+Changing language does not restart the game or rewrite project names, scripts, game text, captured quotes or unsent messages.
 
 - **Explore a 3D scene.** Open the Relay Point demo. Orbit with the middle mouse button, pan with Shift + middle mouse, or fly with right mouse + WASD. In Play, collect the crystal and press E at the gate. Return to Inspect without resetting the game.
 - **Open a project.** Choose a trusted local Godot 4 folder or `project.godot`. Inspect 2D and 3D scenes, including HUD elements above a 3D world. Open a scripted node or a reusable scene and follow its dependencies.
@@ -33,11 +37,11 @@ If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Buil
 
 ![The scene's six local resources, with game.gd selected and a preview of its color palette](docs/gallery/assets.png)
 
-Open **Varlıklar** in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
+Open **Assets** (Varlıklar) in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
 
 ### Combine references in one task
 
-Drag a card onto the agent panel or use **Alıntıla**. Add a second asset and quote a node in the Inspector. **Düzenle** lets you check the destination and the exact text, reorder references or remove them. **Taslağa ekle** inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
+Drag a card onto the agent panel or use **Quote** (Alıntıla). Add a second asset and quote a node in the Inspector. **Edit** (Düzenle) lets you check the destination and the exact text, reorder references or remove them. **Add to draft** (Taslağa ekle) inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
 
 ![Two asset paths and two scene nodes in one local quote preview, with reorder and remove buttons](docs/gallery/references.png)
 

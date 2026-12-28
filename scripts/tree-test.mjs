@@ -28,7 +28,7 @@ const unchanged = () => Object.fromEntries(readdirSync(copy).map((f) => [f, read
 const before = unchanged();
 const pi = await testServer({ plugins: [resolve(process.argv[2] ?? "roam")] }, ctx);
 const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 1496, height: 950 } });
+const page = await browser.newPage({ locale: "tr-TR", viewport: { width: 1496, height: 950 } });
 page.setDefaultTimeout(11000);
 const errors = [];
 page.on("pageerror", (e) => errors.push((e.stack || e.message).slice(0, 240)));

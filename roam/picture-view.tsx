@@ -2,7 +2,9 @@ import { Button, IconButton, SegmentedControl, Stack } from "@earendil-works/ela
 import { CloseIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { evidenceCopy } from "./evidence-copy.ts";
 import type { PictureResult } from "./frame-access.ts";
+import { useLanguage } from "./locale.tsx";
 import s from "./studio.module.css";
 import type { Trial } from "./trial.ts";
 
@@ -47,6 +49,7 @@ async function checkedPng(test: Trial, picture: Picture, reply?: PictureResult) 
 }
 
 export function PictureStrip({ test, load }: Props) {
+	const t = evidenceCopy[useLanguage()];
 	const { pictures } = test;
 	if (!pictures?.length) return null;
 	if (
@@ -70,13 +73,14 @@ export function PictureStrip({ test, load }: Props) {
 				/^[a-f0-9]{64}$/.test(p.sha256),
 		)
 	)
-		return <ErrorLine text="Kare bilgileri doğrulanamadı." />;
+		return <ErrorLine text={t.invalidFrames} />;
 	// A different report must never inherit a previous selection or pending request.
 	const key = JSON.stringify([test.id, test.revision, pictures]);
 	return <Gallery key={key} test={test} load={load} pictures={pictures} />;
 }
 
 function Gallery({ test, load, pictures }: Props & { pictures: Picture[] }) {
+	const t = evidenceCopy[useLanguage()];
 	const [state, setState] = useState<"hidden" | "loading" | "error" | LoadedPicture[]>("hidden");
 	const request = useRef<LoadedPicture[] | null>(null);
 	const release = useCallback(() => {
@@ -117,20 +121,21 @@ function Gallery({ test, load, pictures }: Props & { pictures: Picture[] }) {
 					aria-expanded={loaded}
 					onClick={loaded || state === "loading" ? () => clear("hidden") : show}
 				>
-					{loaded ? "Kareleri gizle" : state === "loading" ? "İptal" : "Kareleri göster"}
+					{loaded ? t.hideFrames : state === "loading" ? t.cancel : t.showFrames}
 				</Button>
 				<Stack direction="row" align="center" gap="xSmall">
 					{state === "loading" && <WorkingMark working />}
-					<output>{state === "loading" ? "Kareler yükleniyor…" : `${pictures.length} kare`}</output>
+					<output>{state === "loading" ? t.loadingFrames : t.frameCount(pictures.length)}</output>
 				</Stack>
 			</Stack>
-			{state === "error" && <ErrorLine text="Kareler yüklenemedi. İzni kontrol edip yeniden deneyin." />}
+			{state === "error" && <ErrorLine text={t.loadFailed} />}
 			{loaded && <Viewer test={test} pictures={state} onError={() => clear("error")} />}
 		</div>
 	);
 }
 
 function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPicture[]; onError: () => void }) {
+	const t = evidenceCopy[useLanguage()];
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [view, select] = useState<number | "all">();
 	return (
@@ -141,38 +146,38 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 						key={index}
 						type="button"
 						aria-haspopup="dialog"
-						aria-label={`${index + 1}. adımdaki kareyi büyüt`}
+						aria-label={t.enlarge(index + 1)}
 						onClick={() => {
 							select(index);
 							dialog.current?.showModal();
 						}}
 					>
 						<img data-testid="test-picture" src={url} alt="" draggable={false} onError={onError} />
-						{index + 1}. adım
+						{t.step(index + 1)}
 					</button>
 				))}
 			</div>
-			<small data-selectable="">Test sonucu görsel değerlendirme içermez.</small>
+			<small data-selectable="">{t.visualNote}</small>
 			<dialog
 				ref={dialog}
-				aria-label="Test kareleri"
+				aria-label={t.testFrames}
 				className={s.pictureDialog}
 				data-compare={view === "all"}
 				onClose={() => select(undefined)}
 			>
 				<Stack className={s.pictureBar} direction="row" align="center" gap="xSmall">
-					<strong>Test kareleri</strong>
-					<IconButton aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+					<strong>{t.testFrames}</strong>
+					<IconButton aria-label={t.close} title={t.close} onClick={() => dialog.current?.close()}>
 						<CloseIcon />
 					</IconButton>
 				</Stack>
 				<small data-selectable="">
-					{test.scene} · sürüm {test.revision.slice(0, 8)}
+					{test.scene} · {t.revision(test.revision.slice(0, 8))}
 				</small>
 				{pictures.length > 1 && (
 					<SegmentedControl.Root
 						className={s.pictureTabs}
-						aria-label="Kare görünümü"
+						aria-label={t.frameView}
 						density="compact"
 						value={view === undefined ? [] : [String(view)]}
 						onValueChange={([next]) => {
@@ -181,10 +186,10 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 					>
 						{pictures.map(({ index }) => (
 							<SegmentedControl.Item key={index} value={String(index)}>
-								{index + 1}. adım
+								{t.step(index + 1)}
 							</SegmentedControl.Item>
 						))}
-						<SegmentedControl.Item value="all">Karşılaştır</SegmentedControl.Item>
+						<SegmentedControl.Item value="all">{t.compare}</SegmentedControl.Item>
 					</SegmentedControl.Root>
 				)}
 				<div className={s.pictureGrid} aria-live="polite">
@@ -194,12 +199,12 @@ function Viewer({ test, pictures, onError }: { test: Trial; pictures: LoadedPict
 								<img
 									data-testid="enlarged-picture"
 									src={url}
-									alt={`${index + 1}. adımın karesi`}
+									alt={t.frameAlt(index + 1)}
 									onError={onError}
 									draggable={false}
 								/>
 								<figcaption data-selectable="">
-									{index + 1}. adım · {test.observations[index].elapsed} ms · {width} × {height}
+									{t.step(index + 1)} · {test.observations[index].elapsed} ms · {width} × {height}
 								</figcaption>
 							</figure>
 						) : null,

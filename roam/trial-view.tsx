@@ -2,34 +2,32 @@ import { Stack } from "@earendil-works/elanor-react";
 import { ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type EvidenceCopy, evidenceCopy } from "./evidence-copy.ts";
 import type { PictureResult } from "./frame-access.ts";
+import { localizeIssue } from "./issues.ts";
+import { useLanguage } from "./locale.tsx";
 import { PictureStrip } from "./picture-view.tsx";
 import s from "./studio.module.css";
 import type { Preview } from "./studio.tsx";
 import { assess, type Observation, type Step } from "./test-plan.ts";
 import { isGodotError, type Trial, validRgb } from "./trial.ts";
 
-const titles: Record<Trial["state"], string> = {
-	queued: "Sırada",
-	running: "Çalışıyor",
-	passed: "Geçti",
-	failed: "Beklenti karşılanmadı",
-	error: "Motor veya test hatası",
-	timeout: "Süre doldu",
-};
-const compare = { eq: "=", lte: "≤", gte: "≥", contains: "içerir" };
-function instruction(step: Step) {
+const compare = { eq: "=", lte: "≤", gte: "≥" };
+function instruction(step: Step, t: EvidenceCopy) {
 	switch (step.op) {
 		case "wait":
-			return `Bekle · ${step.ms} ms`;
+			return t.wait(step.ms);
 		case "press":
 			return `${step.key} · ${step.ms} ms`;
 		case "click":
-			return `Tıkla · ${step.x}, ${step.y}`;
-		case "check":
-			return `${step.path} · ${step.property} ${compare[step.cmp]} ${JSON.stringify(step.value)}`;
+			return t.click(step.x, step.y);
+		case "check": {
+			const operator = step.cmp === "contains" ? t.contains : compare[step.cmp];
+			return `${step.path} · ${step.property} ${operator} ${JSON.stringify(step.value)}`;
+		}
 	}
 }
+
 export function Evidence({
 	test,
 	previous = false,
@@ -39,43 +37,42 @@ export function Evidence({
 	previous?: boolean;
 	load?: (id: string, index: number) => Promise<PictureResult | undefined>;
 }) {
+	const lang = useLanguage();
+	const t = evidenceCopy[lang];
 	return (
 		<details className={s.evidence} data-trial-state={test.state}>
 			<summary>
-				{previous ? "Önceki · " : ""}
-				{test.steps.some((step) => step.op === "press" || step.op === "click") ? "Oyun testi" : "Durum kontrolü"} ·{" "}
-				{titles[test.state]} · {test.observations.length}/{test.steps.length}
+				{previous ? `${t.previous} · ` : ""}
+				{test.steps.some((step) => step.op === "press" || step.op === "click") ? t.playtest : t.stateCheck} ·{" "}
+				{t.titles[test.state]} · {test.observations.length}/{test.steps.length}
 			</summary>
 			<small data-selectable="">
-				{test.scene} · sürüm {test.revision.slice(0, 8)} · {test.steps.length} adım
+				{test.scene} · {t.revision(test.revision.slice(0, 8))} · {t.stepCount(test.steps.length)}
 			</small>
 			{test.pictures?.length ? (
 				load ? (
 					<PictureStrip test={test} load={(index) => load(test.id, index)} />
 				) : (
-					<small data-selectable="">
-						Bu testte {test.pictures.length} görüntü alındı. İzin açıkken agent panelindeki testten
-						inceleyebilirsin.
-					</small>
+					<small data-selectable="">{t.captured(test.pictures.length)}</small>
 				)
 			) : null}
 			<ol data-selectable="">
 				{test.steps.map((step, i) => {
 					const seen = test.observations[i];
 					return (
-						<li key={`${test.id}:${instruction(step)}:${i}`}>
-							{instruction(step)}
+						<li key={`${test.id}:${i}`}>
+							{instruction(step, t)}
 							{seen && (
 								<div>
-									{seen.elapsed} ms{step.op === "check" && ` · Gözlenen: ${JSON.stringify(seen.actual)}`}
+									{seen.elapsed} ms{step.op === "check" && ` · ${t.observed(JSON.stringify(seen.actual))}`}
 								</div>
 							)}
 						</li>
 					);
 				})}
 			</ol>
-			{test.error && <pre data-selectable="">{test.error}</pre>}
-			<small data-selectable="">Yalnız bu testin gözlemleri. Oyun kodu ve çıktıları güvenilir olmayabilir.</small>
+			{test.error && <pre data-selectable="">{localizeIssue(test.error, lang)}</pre>}
+			<small data-selectable="">{t.warning}</small>
 		</details>
 	);
 }
@@ -92,6 +89,7 @@ export function TrialRunner({
 	begin: () => Promise<Preview | undefined>;
 	complete: (token: string, observations: string, error: string, captures?: string[]) => Promise<void>;
 }) {
+	const t = evidenceCopy[useLanguage()];
 	const frame = useRef<HTMLIFrameElement>(null);
 	const container = useRef<HTMLDivElement>(null);
 	// A picture should preserve the game aspect ratio, not that of the narrow
@@ -123,8 +121,8 @@ export function TrialRunner({
 		return () => observer.disconnect();
 	}, [visual, width, height]);
 	const [url, load] = useState("");
-	const [progress, show] = useState("Godot hazırlanıyor…");
-	const [error, fail] = useState("");
+	const [progress, show] = useState<Step>();
+	const [error, fail] = useState<keyof EvidenceCopy["errors"]>();
 	const launch = useEffectEvent(begin),
 		send = useEffectEvent(complete);
 	const [test] = useState(job);
@@ -143,6 +141,7 @@ export function TrialRunner({
 		const captures: Array<{ index: number; width: number; height: number; rgb: string }> = [];
 		const diagnostics: string[] = [];
 		const abort = new AbortController();
+		// Keep report reasons and raw diagnostics independent of the UI language.
 		function stop(error = "") {
 			if (dead || stopped) return;
 			stopped = true;
@@ -158,9 +157,9 @@ export function TrialRunner({
 					reason.slice(0, 1450),
 					test.frames && !reason ? captures.map((c) => JSON.stringify(c)) : undefined,
 				).catch(() => {
-					if (!dead) fail("Sonuç iletilemedi.");
+					if (!dead) fail("delivery");
 				});
-			else fail("Test isteği alınamadı.");
+			else fail("request");
 		}
 		function end() {
 			if (ending) return;
@@ -181,7 +180,7 @@ export function TrialRunner({
 			if (data.type === "error") return stop(String(data.message).slice(0, 350));
 			if (data.type === "ready" && !ready) {
 				ready = true;
-				show(instruction(test.steps[0]));
+				show(test.steps[0]);
 				channel?.postMessage({
 					channel: "host.1",
 					op: "start",
@@ -212,7 +211,7 @@ export function TrialRunner({
 					const result = assess(test.steps, [...observations, sample]);
 					observations.push(sample);
 					if (result === "failed") end();
-					else if (test.steps[observations.length]) show(instruction(test.steps[observations.length]));
+					else if (test.steps[observations.length]) show(test.steps[observations.length]);
 				} catch {
 					stop("Geçersiz test gözlemi.");
 				}
@@ -278,7 +277,7 @@ export function TrialRunner({
 			<div style={visual ? { height: height * factor, overflow: "hidden" } : undefined}>
 				{url && (
 					<iframe
-						title="Godot oyun testi"
+						title={t.runnerTitle}
 						style={
 							visual
 								? { width, height, maxWidth: "none", transformOrigin: "0 0", transform: `scale(${factor})` }
@@ -293,11 +292,11 @@ export function TrialRunner({
 				)}
 			</div>
 			{error ? (
-				<ErrorLine text={error} />
+				<ErrorLine text={t.errors[error]} />
 			) : (
 				<Stack direction="row" align="center" gap="xSmall" role="status">
 					<WorkingMark working />
-					<small data-selectable="">{progress}</small>
+					<small data-selectable="">{progress ? instruction(progress, t) : t.preparing}</small>
 				</Stack>
 			)}
 		</div>

@@ -4,7 +4,7 @@ Record consequential product and engineering choices here. This is not a changel
 
 ## Repository and workflow · following 9ef2874
 
-- **English repository, localized product.** English documentation and commit messages keep development accessible. Turkish UI strings and sample data stay intact so the working app and tests do not change language by accident. Full UI localization is a separate design choice.
+- **English repository, localized product.** English documentation and commit messages keep development accessible. The original product and regression journeys used Turkish. Keep that coverage and preserve authored sample data when adding languages.
 - **Real screenshots, not mockups.** Capture the demo and a disposable project through a headless Pi harness. Review screenshots before publishing and retain historic evidence under its original filenames. Do not expose a real workspace, desktop, account details or filesystem paths in the gallery.
 - **One verified increment per checkpoint.** Apply the [phase loop](../CONTRIBUTING.md) before starting the next change. A passing test is evidence for its scenario only. Live installation is distinct from committing source.
 
@@ -43,3 +43,9 @@ Record consequential product and engineering choices here. This is not a changel
 - **Keep Godot interactions specialized.** Reuse Elanor Search directly for node and resource paths: Pi 1.12's SearchField cuts input at 200 characters, shorter than a valid resource key. Keep native selects for long lists of paths and project/session identities. Preserve the virtual tree's fixed row height, independent disclosure control, drag targets, numeric validation and native modal boundaries. No theme filters on game canvases or evidence images.
 - **Focus is not renewed consent.** Pending Elanor buttons can keep keyboard focus as an action changes. Ignore repeated activation keys in approval controls: holding Enter while revoking must not regrant, and discarding Undo requires a new action. Reveal the active playtest in both nested scroll areas; Chromium can suspend a fully clipped game. The native Pi conversation keeps its own keyboard and selection behavior.
 - **Keep standalone builds independent.** Only the demo and renderer lab bundle Pi design tokens, Elanor and a small host adapter. The actual plugin imports its controls from the Pi page. Neither build needs a network theme service.
+
+## Follow the user's language · after e2407ca
+
+- **One decision per view, not a separate preference.** Read the resolved locale from Pi's `useMessages` subscription. Pi owns the explicit preference, browser matching and language changes. Studio uses Turkish for `tr` and English for other Pi locales. Only the host-free standalone page subscribes to browser changes directly; it takes the first supported English or Turkish variant, then defaults to English. Never set another app's document language.
+- **Localize presentation, not project data.** Keep typed per-area labels and feedback keys. Translate known Studio errors when displayed, preserving arbitrary diagnostic text and path suffixes. The game and its data, identifiers, stored messages, frozen quotes and permission records are not localization targets. Capture new quote headings when requested. Changing the UI language does not replace an iframe, invoke tools or restart a test.
+- **Exercise both language paths.** Existing UI journeys declare Turkish explicitly. The bilingual probe uses a disposable Pi owner and the native preferences UI, plus a separate host-free browser. It checks a real running scene, live permissions, session draft, mixed reference text and standalone note; no real user setting is touched.

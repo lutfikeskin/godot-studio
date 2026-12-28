@@ -28,7 +28,9 @@ import type { ReactNode } from "react";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { frameLabels as messages } from "./frame-access.ts";
 import { FramePanel } from "./frame-view.tsx";
+import { studioLanguage } from "./language.ts";
 import { StageLaunch } from "./launch.ts";
+import { StudioLocale, useLanguage } from "./locale.tsx";
 import { StudioApp, studioPlugin } from "./plugin.ts";
 import { comparable, Projects } from "./project-view.tsx";
 import { type Game, Studio } from "./studio.tsx";
@@ -94,7 +96,18 @@ function DraftAt({
 	return null;
 }
 const NO_READ = [] as const;
-function StudioView({ path, root }: AppProps) {
+function StudioView(props: AppProps) {
+	const { locale } = useMessages(messages);
+	const language = studioLanguage(locale, navigator.languages);
+	return (
+		<StudioLocale value={language}>
+			<WorkspaceView {...props} />
+		</StudioLocale>
+	);
+}
+
+function WorkspaceView({ path, root }: AppProps) {
+	const lang = useLanguage();
 	const last = path.at(-1);
 	const session = last?.kind === SessionWorkspace.name ? sessionOf(last.workspace) : undefined;
 	const who = useMe();
@@ -110,10 +123,27 @@ function StudioView({ path, root }: AppProps) {
 		return answer.value.url;
 	}
 	if (launch.kind !== "ready" && launch.kind !== "loading")
-		return <div>Godot Studio · Sahneyi açmak için Pi oturumunu kontrol edin.</div>;
-	if (!place || !held) return <div>Godot Studio · Çalışma alanı bekleniyor…</div>;
+		return (
+			<div lang={lang} dir="ltr">
+				Godot Studio ·{" "}
+				{lang === "tr"
+					? "Sahneyi açmak için Pi oturumunu kontrol edin."
+					: "Check your Pi session to open the scene."}
+			</div>
+		);
+	if (!place || !held)
+		return (
+			<div lang={lang} dir="ltr">
+				Godot Studio · {lang === "tr" ? "Çalışma alanı bekleniyor…" : "Waiting for workspace…"}
+			</div>
+		);
 
-	if (pi.kind !== "ready" || !who) return <div>Godot Studio · Pi bekleniyor…</div>;
+	if (pi.kind !== "ready" || !who)
+		return (
+			<div lang={lang} dir="ltr">
+				Godot Studio · {lang === "tr" ? "Pi bekleniyor…" : "Waiting for Pi…"}
+			</div>
+		);
 	const preferred = path.findLast((row) => row.kind === Project.name)?.workspace;
 	if (who.kind !== "person" || !who.owner) return <AgentStudio place={place} session={session} start={startFrame} />;
 	return (

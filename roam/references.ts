@@ -1,3 +1,5 @@
+import type { Language } from "./language.ts";
+import { quoteCopy } from "./quote-copy.ts";
 import type { ResourceCard } from "./resource-cards.ts";
 
 // A local preview is a list of frozen snapshots, never a list of live selectors.
@@ -13,7 +15,8 @@ export type PreviewList = readonly Reference[];
 export const MAX_REFERENCES = 8;
 export const MAX_TEXT = 32_000;
 
-export function assetReference(card: ResourceCard, run: string): Reference {
+export function assetReference(card: ResourceCard, run: string, lang: Language = "tr"): Reference {
+	const t = quoteCopy[lang];
 	const text = JSON.stringify(
 		{ resource: `res://${card.key}`, kind: card.kind, bytes: card.bytes, sha256: card.sha256 },
 		null,
@@ -23,7 +26,7 @@ export function assetReference(card: ResourceCard, run: string): Reference {
 		id: JSON.stringify(["asset", run, card.key]),
 		run,
 		label: card.key,
-		text: `Godot Studio · Varlık referansı (açılış anı)\n${text}\nYalnız referans · dosya içeriği veya erişim izni eklenmedi.`,
+		text: `Godot Studio · ${t.asset}\n${text}\n${t.only}`,
 	};
 }
 
@@ -31,6 +34,20 @@ export function compose(items: PreviewList) {
 	return items.map((item) => item.text).join("\n\n");
 }
 
+const reasons = new Map<string, string>([
+	[
+		"Bu alıntı zaten önizlemede. Yenilemek için önce kaldır.",
+		"This quote is already in the preview. Remove it first to refresh it.",
+	],
+	["Önizlemeye en fazla 8 alıntı eklenebilir.", "The preview can hold up to 8 quotes."],
+	[
+		"Önizleme 32.000 karakteri aşıyor. Daha az veya daha kısa alıntı seç.",
+		"The preview exceeds 32,000 characters. Choose fewer or shorter quotes.",
+	],
+]);
+export function referenceWarning(notice: string | undefined, lang: Language) {
+	return notice && lang === "en" ? (reasons.get(notice) ?? notice) : notice;
+}
 export function addReference(items: PreviewList, item: Reference) {
 	if (items.some((existing) => existing.id === item.id))
 		return "Bu alıntı zaten önizlemede. Yenilemek için önce kaldır.";

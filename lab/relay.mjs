@@ -37,14 +37,14 @@ export async function viewport(lab, run, { port = 0, rate = 120 } = {}) {
 	for (const [key, [mime, file]] of Object.entries(assets)) {
 		let body = readFileSync(file, "utf8");
 		if (key === "/")
-			body = body.replace('<html lang="tr">', '<html lang="tr" data-method="' + lab.info.method + '">');
+			body = body.replace("<html ", '<html data-method="' + lab.info.method + '" ');
 		if (key === "/live.html") {
 			body = body
 				.replace(
 					'<script src="./stage.js"></script><script src="./link.js"></script>',
 					'<script src="./live.js"></script>',
 				)
-				.replace("Godot yükleniyor…", "Native Godot · Görüntü bekleniyor…");
+				.replace("Godot…", "Native Godot…");
 		}
 		files.set(key, [mime, body]);
 	}

@@ -1,4 +1,6 @@
 import { hierarchy } from "./hierarchy.ts";
+import type { Language } from "./language.ts";
+import { quoteCopy } from "./quote-copy.ts";
 export type Mode = "inspect" | "play";
 export type Vector = [number, number] | [number, number, number];
 export interface SceneItem {
@@ -142,7 +144,8 @@ export function decode(data: unknown, token?: string): Message | undefined {
 	}
 	return;
 }
-export function quote(scene: Scene, item: SceneItem, project?: string): string {
+export function quote(scene: Scene, item: SceneItem, project?: string, lang: Language = "tr"): string {
+	const t = quoteCopy[lang];
 	const live = scene.run !== undefined;
 	const tree = hierarchy(scene.items);
 	const children = tree.children.get(item.id) ?? [];
@@ -167,35 +170,35 @@ export function quote(scene: Scene, item: SceneItem, project?: string): string {
 	});
 	return [
 		live
-			? `[Godot Studio · ${project} · Inspect · kare ${scene.frame}]`
-			: `[Godot Studio · Relay Point · Demo · çalışma anı · kare ${scene.frame}]`,
+			? `[Godot Studio · ${project} · Inspect · ${t.frame} ${scene.frame}]`
+			: `[Godot Studio · Relay Point · Demo · ${t.runtime} · ${t.frame} ${scene.frame}]`,
 		`${item.name} (${item.type}) · ${item.path}`,
-		live ? `Açık sahne: ${scene.resource} · Çalışma: ${scene.run} · Nesne: ${item.id}` : null,
-		item.runtimeOnly
-			? "Yalnızca bu karede · Kalıcı kaynak doğrulanmadı; çalışma yolunu dosya hedefi olarak kullanma."
-			: `Sahne: ${item.source || "çalışma anında oluşturuldu"}`,
-		item.origin && !item.runtimeOnly ? `Sahne örneği: ${item.origin} · Kaynak yolu: ${item.relative}` : null,
-		item.owner ? `Sahip: ${item.owner}` : null,
-		item.parent ? `Üst düğüm: ${item.parent}${parent ? ` (${parent.type})` : ""}` : null,
-		controller?.script ? `En yakın üst betik: ${controller.path} · ${controller.script}` : null,
+		live ? `${t.open}: ${scene.resource} · ${t.run}: ${scene.run} · ${t.object}: ${item.id}` : null,
+		item.runtimeOnly ? t.temp : `${t.scene}: ${item.source || t.generated}`,
+		item.origin && !item.runtimeOnly ? `${t.instance}: ${item.origin} · ${t.source}: ${item.relative}` : null,
+		item.owner ? `${t.owner}: ${item.owner}` : null,
+		item.parent ? `${t.parent}: ${item.parent}${parent ? ` (${parent.type})` : ""}` : null,
+		controller?.script ? `${t.ancestor}: ${controller.path} · ${controller.script}` : null,
 		peers.length
-			? `Aynı kaynakta diğer örnekler (${peers.length}, seçili değil): ${peers
+			? `${t.peers} (${peers.length}, ${t.notSelected}): ${peers
 					.slice(0, 4)
 					.map((n) => n.path)
 					.join("; ")}${peers.length > 4 ? "…" : ""}`
 			: null,
 		children.length
-			? `Doğrudan alt düğümler (${count}): ${parts.join("; ")}${count > parts.length ? `; +${count - parts.length} daha` : ""}`
+			? `${t.children} (${count}): ${parts.join("; ")}${count > parts.length ? `; +${count - parts.length} ${t.more}` : ""}`
 			: null,
-		live && scene.truncated ? "Not: kaynak dizini kısmi; diğer örneklerin listesi eksik olabilir." : null,
-		item.controller ? `Sahne kodu: ${item.controller}` : null,
-		item.script ? `Script: ${item.script}` : null,
-		item.rect ? `Arayüz (x, y, genişlik, yükseklik): (${item.rect.join(", ")}) px` : null,
-		item.position ? `Dünya konumu: (${item.position.join(", ")})` : null,
-		item.local ? `Yerel konum: (${item.local.join(", ")})` : null,
-		item.visible !== undefined ? `Görünür: ${item.visible ? "evet" : "hayır"}` : null,
-		item.links?.length ? `Sinyaller: ${item.links.join(" · ")}` : null,
-		!live ? `Kristal: ${scene.powered ? "alındı" : "alınmadı"} · Geçit: ${scene.opened ? "açık" : "kapalı"}` : null,
+		live && scene.truncated ? t.partial : null,
+		item.controller ? `${t.controller}: ${item.controller}` : null,
+		item.script ? `${t.script}: ${item.script}` : null,
+		item.rect ? `${t.rect}: (${item.rect.join(", ")}) px` : null,
+		item.position ? `${t.world}: (${item.position.join(", ")})` : null,
+		item.local ? `${t.local}: (${item.local.join(", ")})` : null,
+		item.visible !== undefined ? `${t.visible}: ${item.visible ? t.yes : t.no}` : null,
+		item.links?.length ? `${t.signals}: ${item.links.join(" · ")}` : null,
+		!live
+			? `${t.crystal}: ${scene.powered ? t.taken : t.notTaken} · ${t.gate}: ${scene.opened ? t.opened : t.closed}`
+			: null,
 	]
 		.filter(Boolean)
 		.join("\n");

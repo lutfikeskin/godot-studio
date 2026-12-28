@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const shots = ["projects", "inspect", "inspect-dark", "review", "play", "compare", "assets", "references"];
+const shots = ["projects-en", "projects", "inspect", "inspect-dark", "review", "play", "compare", "assets", "references"];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
 const publish = process.argv.slice(2).includes("--publish");

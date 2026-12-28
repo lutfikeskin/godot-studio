@@ -1,6 +1,6 @@
 # Development workflow
 
-This is a private development repository. Use English for changesets, documentation, internal comments and review notes. Preserve the product's localized labels and real game text. Work on one independently verifiable increment at a time.
+This is a private development repository. Use English for changesets, documentation, internal comments and review notes. Keep Studio controls and accessibility text in both English and Turkish. Preserve real game text, identifiers, code, engine output and frozen quotes. Use `useLanguage()` for display, not as an effect dependency or a React key for a game, grant or playtest. No worker or global language state. Work on one independently verifiable increment at a time.
 
 ## The phase loop
 
@@ -26,6 +26,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:visual` | WebGL: precise post-draw observation and idle/physics input edges after readback |
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
+| `npm run test:language` | Bilingual Pi and standalone browser journeys, preference changes, preserved grants, quotes and drafts |
 | `npm run test:viewport` · `npm run test:display` | Standalone demo interaction and display selection logic |
 
 Additional integration runs (POSIX shell or Git Bash):

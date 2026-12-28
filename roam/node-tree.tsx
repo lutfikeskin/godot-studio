@@ -1,7 +1,9 @@
 import { IconButton } from "@earendil-works/elanor-react";
 import { CompressIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type BrowserCopy, browserCopy } from "./browser-copy.ts";
 import { type Hierarchy, initialOpen, planRows } from "./hierarchy.ts";
+import { useLanguage } from "./locale.tsx";
 import { PathSearch } from "./path-search.tsx";
 import type { Command, SceneItem } from "./protocol.ts";
 import s from "./studio.module.css";
@@ -11,6 +13,7 @@ const rawName = (node: SceneItem) => node.path.split("/").at(-1) || node.name;
 
 // The breadcrumb uses Godot names, even if a game has a friendlier display label.
 export function NodeTrail({ trail, select }: { trail: SceneItem[]; select: Select }) {
+	const t = browserCopy[useLanguage()];
 	const strip = useRef<HTMLElement>(null);
 	const current = trail.at(-1);
 	const path = current?.path;
@@ -18,7 +21,7 @@ export function NodeTrail({ trail, select }: { trail: SceneItem[]; select: Selec
 		if (path && strip.current) strip.current.scrollLeft = strip.current.scrollWidth;
 	}, [path]);
 	return (
-		<nav ref={strip} className={s.trail} aria-label="Seçili düğüm yolu" title={path}>
+		<nav ref={strip} className={s.trail} aria-label={t.selectedPath} title={path}>
 			{trail.map((n) => (
 				<button
 					type="button"
@@ -47,6 +50,7 @@ export function ChildPicker({
 	parent: string;
 	send: (cmd: Command) => void;
 }) {
+	const t = browserCopy[useLanguage()];
 	const total = count ?? nodes.length;
 	const [at, turn] = useState(0);
 	const offset = at < total ? at : 0;
@@ -58,7 +62,7 @@ export function ChildPicker({
 	return (
 		<select
 			className={`${s.select} ${s.children}`}
-			aria-label="Doğrudan alt düğümler"
+			aria-label={t.directChildren}
 			value=""
 			onChange={(e) => {
 				const id = e.target.value;
@@ -70,15 +74,16 @@ export function ChildPicker({
 			}}
 		>
 			<option disabled value="">
-				{total} alt düğüm{total > PAGE ? ` · ${offset + 1}–${Math.min(total, offset + PAGE)}` : ""}
+				{t.children(total)}
+				{total > PAGE ? ` · ${offset + 1}–${Math.min(total, offset + PAGE)}` : ""}
 			</option>
-			{offset > 0 && <option value="prev">← Önceki</option>}
+			{offset > 0 && <option value="prev">← {t.previous}</option>}
 			{visible.map((n) => (
 				<option value={n.id} key={n.id}>
 					{rawName(n)} · {n.type}
 				</option>
 			))}
-			{offset + PAGE < total && <option value="next">Sonraki →</option>}
+			{offset + PAGE < total && <option value="next">{t.next} →</option>}
 		</select>
 	);
 }
@@ -142,6 +147,7 @@ export function NodeTree({
 	select: Select;
 	pick: number;
 }) {
+	const t = browserCopy[useLanguage()];
 	const [open, setOpen] = useState(() => initialOpen(tree));
 	const [filter, search] = useState("");
 	const [cursor, move] = useState(selected);
@@ -294,7 +300,7 @@ export function NodeTree({
 			<div className={s.treeTools}>
 				<search className={s.filter}>
 					<PathSearch
-						label="Nesne ara"
+						label={t.searchNodes}
 						onDown={!playing ? () => jump(0) : undefined}
 						value={filter}
 						onChange={(next) => {
@@ -306,8 +312,8 @@ export function NodeTree({
 					/>
 				</search>
 				<IconButton
-					aria-label="Dalları topla"
-					title="Dalları topla"
+					aria-label={t.collapseBranches}
+					title={t.collapseBranches}
 					onClick={() => {
 						search("");
 						const folded = new Set(tree.roots.map((n) => n.id));
@@ -345,7 +351,7 @@ export function NodeTree({
 					if (btn.hasAttribute("data-toggle")) expand(row.node.id, !row.expanded);
 					else if (btn.dataset.node === row.node.id) go(row.node.id);
 				}}
-				aria-label="Sahne ağacı"
+				aria-label={t.sceneTree}
 				data-full={!selected && !playing}
 				data-size={rows.length}
 				onScroll={(e) => setTop(Math.floor(e.currentTarget.scrollTop / ROW))}
@@ -362,6 +368,7 @@ export function NodeTree({
 					return (
 						<TreeRow
 							key={row.node.id}
+							t={t}
 							{...row}
 							i={i}
 							selectedHere={selected === row.node.id && !playing}
@@ -376,11 +383,11 @@ export function NodeTree({
 			</div>
 			{searching &&
 				(!indexed ? (
-					<small>Diğer dallar taranıyor…</small>
+					<small>{t.searchingBranches}</small>
 				) : limited ? (
-					<small>İlk 20.000 düğüm arandı.</small>
+					<small>{t.searchLimited}</small>
 				) : !rows.length ? (
-					<small>Bu aramayla eşleşen düğüm yok.</small>
+					<small>{t.noNodes}</small>
 				) : null)}
 		</>
 	);
@@ -389,6 +396,7 @@ export function NodeTree({
 // Keep the common path (a hit in an already loaded window) to two changed
 // rows. Events bubble to the tree, which owns the current plan and revision.
 const TreeRow = memo(function TreeRow({
+	t,
 	node,
 	i,
 	depth,
@@ -401,6 +409,7 @@ const TreeRow = memo(function TreeRow({
 	tab,
 	selectedHere,
 }: {
+	t: BrowserCopy;
 	node: SceneItem;
 	i: number;
 	depth: number;
@@ -435,8 +444,8 @@ const TreeRow = memo(function TreeRow({
 					className={s.twist}
 					data-toggle={node.path}
 					disabled={searching}
-					aria-label={`${node.name} · ${expanded ? "Dalını kapat" : "Dalını aç"}`}
-					title={`${count} alt düğüm`}
+					aria-label={`${node.name} · ${expanded ? t.collapseBranch : t.expandBranch}`}
+					title={t.children(count)}
 				>
 					<svg
 						aria-hidden="true"

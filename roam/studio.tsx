@@ -12,6 +12,9 @@ import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useM
 import { AssetBrowser } from "./asset-browser.tsx";
 import { sharedFrame } from "./context.ts";
 import { hierarchy } from "./hierarchy.ts";
+import { localizeIssue } from "./issues.ts";
+import type { Language } from "./language.ts";
+import { useLanguage } from "./locale.tsx";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
 import { type Command, decode, quote, type Runtime, type Scene, type SceneItem } from "./protocol.ts";
@@ -28,6 +31,7 @@ import {
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
 import s from "./studio.module.css";
+import { type Feedback, studioCopy } from "./studio-copy.ts";
 export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
 export type Game = {
 	destination: string;
@@ -89,6 +93,7 @@ function Details({
 	undo: () => void;
 	hasUndo: boolean;
 }) {
+	const t = studioCopy[useLanguage()];
 	return (
 		<section className={s.details} data-testid="inspector">
 			<div className={s.label}>
@@ -108,19 +113,19 @@ function Details({
 			</div>
 			{node.position && (
 				<fieldset className={s.axes}>
-					<legend>Konum · dünya</legend>
+					<legend>{t.world}</legend>
 					{(["x", "y", "z"] as const).slice(0, node.position.length).map((axis, i) => (
 						<Field.Root data-axis={axis} key={axis}>
 							<Field.Label>
 								{axis.toUpperCase()}
-								<span className={s.srOnly}> konumu</span>
+								<span className={s.srOnly}> {t.axis}</span>
 							</Field.Label>
 							<Field.Control
-								aria-label={`${axis.toUpperCase()} konumu`}
+								aria-label={`${axis.toUpperCase()} ${t.axis}`}
 								key={node.id + axis + numeric(node.position?.[i])}
 								type="number"
 								readOnly={node.readOnly}
-								title={node.readOnly ? "Demo · salt okunur" : undefined}
+								title={node.readOnly ? t.readOnly : undefined}
 								min={node.layer ? -1000000 : -6}
 								max={node.layer ? 1000000 : 6}
 								step={0.1}
@@ -150,42 +155,42 @@ function Details({
 			)}
 			<Stack className={s.quoteActions} gap="small" align="stretch">
 				<Button hierarchy="secondary" onClick={attach} iconStart={<Icon name="quote" />}>
-					Alıntıla
+					{t.quote}
 				</Button>
 				{hasUndo && (
 					<Button density="compact" hierarchy="tertiary" onClick={undo} iconStart={<UndoIcon />}>
-						Son konumu geri al
+						{t.undo}
 					</Button>
 				)}
 			</Stack>
 			<dl data-selectable="">
-				<dt>Node</dt>
+				<dt>{t.node}</dt>
 				<dd>{node.path}</dd>
 				{node.rect && (
 					<>
-						<dt>Arayüz · px</dt>
+						<dt>{t.ui}</dt>
 						<dd>
 							{node.rect[0]}, {node.rect[1]} · {node.rect[2]} × {node.rect[3]}
 						</dd>
 					</>
 				)}
-				<dt>Sahne</dt>
-				<dd>{node.runtimeOnly ? "Yalnızca bu karede" : node.source || "Kaynak doğrulanmadı"}</dd>
+				<dt>{t.scene}</dt>
+				<dd>{node.runtimeOnly ? t.transient : node.source || t.unknown}</dd>
 				{(node.script || node.controller) && (
 					<>
-						<dt>{node.script ? "Script" : "Sahne kodu"}</dt>
+						<dt>{node.script ? t.script : t.sceneCode}</dt>
 						<dd>{node.script || node.controller}</dd>
 					</>
 				)}
 				{node.origin && node.origin !== node.path && (
 					<>
-						<dt>Sahne örneği</dt>
+						<dt>{t.instance}</dt>
 						<dd>{node.origin}</dd>
 					</>
 				)}
 				{node.links?.length ? (
 					<>
-						<dt>Sinyaller</dt>
+						<dt>{t.signals}</dt>
 						<dd>{node.links.join(" · ")}</dd>
 					</>
 				) : null}
@@ -195,38 +200,48 @@ function Details({
 }
 
 function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
+	const lang = useLanguage();
+	const t = studioCopy[lang];
 	const [note, setNote] = useState("");
-	const [result, setResult] = useState("");
+	const [result, setResult] = useState<"copied" | "manual" | "">("");
 	const combined = [value, note].filter(Boolean).join("\n\n");
 	useEffect(() => {
 		if (value) setResult("");
 	}, [value]);
 	return (
 		<section className={s.book}>
-			<div className={s.label}>Agent taslağı</div>
+			<div className={s.label}>{t.draft}</div>
 			{value ? (
 				<>
 					<pre data-selectable="" data-testid="draft">
 						{value}
 					</pre>
 					<Button density="compact" hierarchy="tertiary" onClick={onClear}>
-						Alıntıyı kaldır
+						{t.remove}
 					</Button>
 				</>
 			) : (
 				<p>
-					Bir nesne seçip <b>Alıntıla</b> ile o andaki bilgilerini buraya ekle.
+					{lang === "tr" ? (
+						<>
+							Bir nesne seçip <b>Alıntıla</b> ile o andaki bilgilerini buraya ekle.
+						</>
+					) : (
+						<>
+							Select an object and choose <b>Quote</b> to add a snapshot here.
+						</>
+					)}
 				</p>
 			)}
 			<div className={s.composer}>
 				<TextArea
-					aria-label="Not"
+					aria-label={t.note}
 					value={note}
 					onChange={(e) => {
 						setNote(e.target.value);
 						setResult("");
 					}}
-					placeholder="Bu nesnede neyi değiştirmek istiyorsun?"
+					placeholder={t.noteHint}
 				/>
 				<Button
 					type="button"
@@ -235,16 +250,16 @@ function Notebook({ value, onClear }: { value: string; onClear: () => void }) {
 					onClick={async () => {
 						try {
 							await navigator.clipboard.writeText(combined);
-							setResult("Kopyalandı");
+							setResult("copied");
 						} catch {
-							setResult("Elle kopyala");
+							setResult("manual");
 						}
 					}}
 				>
-					{result || "Taslağı kopyala"}
+					{result ? t[result] : t.copy}
 				</Button>
 			</div>
-			<small>Yerel önizleme · Pi’a bağlı değil. Hiçbir mesaj gönderilmez.</small>
+			<small>{t.local}</small>
 		</section>
 	);
 }
@@ -268,10 +283,14 @@ export function Studio({
 	agent?: ReactNode;
 	onQuote?: (text: string) => boolean;
 }) {
+	const lang = useLanguage();
+	const t = studioCopy[lang];
 	const [scene, setScene] = useState<Scene>();
 	const [outline, showOutline] = useState<TreeView>();
 	const quoteRequest = useRef(0);
-	const waitingFor = useRef<{ request: number; session?: string; run: string; id: string } | undefined>(undefined);
+	const waitingFor = useRef<
+		{ request: number; session?: string; run: string; id: string; lang: Language } | undefined
+	>(undefined);
 	const receiveQuote = useEffectEvent((snapshot: Runtime) => {
 		const pending = waitingFor.current;
 		if (
@@ -289,7 +308,7 @@ export function Studio({
 			id: JSON.stringify(["node", snapshot.run, item.id]),
 			label: item.path,
 			run: snapshot.run,
-			text: quote(snapshot, item, game?.title),
+			text: quote(snapshot, item, game?.title, pending.lang),
 			body: sharedFrame(snapshot, item),
 		});
 	});
@@ -315,7 +334,7 @@ export function Studio({
 	}
 	function append(item: Reference) {
 		if (item.text.length > MAX_TEXT) {
-			setFeedback("Alıntı 32.000 karakteri aşıyor.");
+			setFeedback("tooLong");
 			return;
 		}
 		saveDraft((old) => {
@@ -334,7 +353,7 @@ export function Studio({
 		try {
 			const session = await game.createBound();
 			if (!session) {
-				setFeedback("Oturum açılamadı. Önizleme korunuyor.");
+				setFeedback("kept");
 				return;
 			}
 			saveDraft((old) => {
@@ -345,7 +364,7 @@ export function Studio({
 				return next;
 			});
 		} catch {
-			setFeedback("Oturum açılamadı. Önizleme korunuyor.");
+			setFeedback("kept");
 		} finally {
 			lock(false);
 		}
@@ -356,7 +375,7 @@ export function Studio({
 	const [cycle, reload] = useState(0);
 	const [history, setHistory] = useState<Command[]>([]);
 	const [pick, setPick] = useState(0);
-	const [feedback, setFeedback] = useState("");
+	const [feedback, setFeedback] = useState<Feedback | "">("");
 	const view = useRef<HTMLIFrameElement>(null);
 	const cameraHome = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
@@ -446,16 +465,16 @@ export function Studio({
 				}
 				if (msg.status === "hit") setPick((p) => p + 1);
 				if (msg.run !== undefined && msg.status) {
-					const notice: Record<string, string> = {
-						ambiguous_2d: "Birden fazla hedef var. Sahne ağacından seç.",
-						gone: "Bu nesne artık sahnede değil.",
-						conflict: "Konum başka yerde değişti. Üzerine yazılmadı.",
-						stale: "Sahne ağacı değişti. Güncel hedefi tekrar seç.",
-						deep: "Bu dal 128 katmandan daha derin.",
-						stale_pointer: "Fareyi nesneye getirip tekrar tıkla.",
-						foreign_ui: "Bu arayüz sahnenin dışında.",
-					};
-					if (Object.hasOwn(notice, msg.status)) setFeedback(notice[msg.status]);
+					switch (msg.status) {
+						case "ambiguous_2d":
+						case "gone":
+						case "conflict":
+						case "stale":
+						case "deep":
+						case "stale_pointer":
+						case "foreign_ui":
+							setFeedback(msg.status);
+					}
 				}
 			} else if (msg.type === "metrics") {
 				if (meter.current) meter.current.textContent = `${msg.fps} FPS  ·  p95 ${msg.p95} ms`;
@@ -578,19 +597,19 @@ export function Studio({
 			!source.shelf?.cards.includes(card)
 		)
 			return;
-		append(assetReference(card, scene.run));
+		append(assetReference(card, scene.run, lang));
 	}
 	const drag = useResourceDrag(!playing && !binding && !error ? scene?.run : undefined, sessionKey, attachResource);
 	function attach() {
 		if (!scene || !node || playing || binding) return;
 		if (game && scene.run) {
 			const request = ++quoteRequest.current;
-			waitingFor.current = { session: sessionKey, request, id: node.id, run: scene.run };
+			waitingFor.current = { session: sessionKey, request, id: node.id, run: scene.run, lang };
 			send({ op: "quote", id: node.id, request });
 			return;
 		}
 		toggleRight(true);
-		changePreview([{ id: node.id, label: node.path, text: quote(scene, node) }]);
+		changePreview([{ id: node.id, label: node.path, text: quote(scene, node, undefined, lang) }]);
 	}
 	const body = useRef<HTMLDivElement>(null);
 	const [widthMode, compact] = useState(0);
@@ -620,17 +639,17 @@ export function Studio({
 			(overlay ? agentButton : inspectorButton).current?.focus({ preventScroll: true });
 	}, [covered, overlay]);
 	return (
-		<section className={s.studio} data-lifting={drag.dragging} aria-labelledby={titleId}>
+		<section className={s.studio} lang={lang} dir="ltr" data-lifting={drag.dragging} aria-labelledby={titleId}>
 			<header className={s.top}>
 				{onBack && (
-					<IconButton type="button" title="Projeler" aria-label="Projeler" onClick={onBack}>
+					<IconButton type="button" title={t.projects} aria-label={t.projects} onClick={onBack}>
 						<FolderOpenIcon />
 					</IconButton>
 				)}
 				<IconButton
 					type="button"
 					ref={inspectorButton}
-					aria-label="Inspector paneli"
+					aria-label={t.inspectorPanel}
 					title="Inspector"
 					aria-pressed={left}
 					onClick={() => {
@@ -653,7 +672,7 @@ export function Studio({
 				<SegmentedControl.Root
 					density="compact"
 					className={s.modes}
-					aria-label="Çalışma modu"
+					aria-label={t.mode}
 					value={[playing ? "play" : "inspect"]}
 					disabled={!scene}
 					// Pressing the active item emits []. Play still needs to uncover
@@ -679,8 +698,8 @@ export function Studio({
 				</SegmentedControl.Root>
 				<IconButton
 					type="button"
-					aria-label={game ? "Önizlemeyi yeniden başlat" : "Oyuncuyu sıfırla"}
-					title={game ? "Önizlemeyi yeniden başlat" : "Oyuncuyu sıfırla"}
+					aria-label={game ? t.restart : t.reset}
+					title={game ? t.restart : t.reset}
 					disabled={!scene}
 					onClick={() => {
 						setHistory([]);
@@ -693,8 +712,8 @@ export function Studio({
 				<IconButton
 					type="button"
 					ref={agentButton}
-					aria-label="Agent paneli"
-					title={drag.dragging ? "Alıntı önizlemesine bırak" : "Agent"}
+					aria-label={t.agentPanel}
+					title={drag.dragging ? t.drop : "Agent"}
 					data-dropping={drag.dragging}
 					{...drag.target}
 					aria-pressed={right}
@@ -707,32 +726,18 @@ export function Studio({
 				{left && (
 					<aside className={s.side} inert={widthMode === 2 && right}>
 						<div className={s.label}>
-							Sahne{" "}
-							{game ? (
-								<span>
-									{outline
-										? outline.total === -2
-											? "20.000+"
-											: outline.total === -1
-												? "…"
-												: outline.total
-										: 0}{" "}
-									düğüm
-								</span>
-							) : (
-								<span>relay.tscn</span>
-							)}
+							{t.scene} {game ? <span>{t.nodes(outline?.total ?? 0)}</span> : <span>relay.tscn</span>}
 						</div>
 						{game && (
 							<select
 								className={`${s.select} ${s.sceneSelect}`}
-								aria-label="Sahne seç"
+								aria-label={t.choose}
 								value={game.scene}
 								onChange={(e) => game.choose(e.currentTarget.value)}
 							>
 								{!game.scenes.includes(game.scene) && (
 									<option disabled value={game.scene}>
-										{game.scene} · diskte yok
+										{game.scene} · {t.missing}
 									</option>
 								)}
 								{game.scenes.map((n) => (
@@ -760,17 +765,17 @@ export function Studio({
 						)}
 						{playing ? (
 							<section className={s.details}>
-								<div className={s.label}>{game ? "Oyun" : "Görev"}</div>
+								<div className={s.label}>{game ? t.game : t.objective}</div>
 								<p>
 									{scene?.run !== undefined
-										? "Kontrol oyunda. Klavye için sahneye tıkla."
+										? t.clickScene
 										: scene?.opened
-											? "Geçit açıldı. Görev tamamlandı."
+											? t.missionDone
 											: scene?.powered
-												? "Geçide yaklaş ve E’ye bas."
-												: "WASD ile gezgini turuncu kristale götür."}
+												? t.atGate
+												: t.goToCrystal}
 								</p>
-								<small>Sahneyi düzenlemek için Inspect’e dön.</small>
+								<small>{t.back}</small>
 							</section>
 						) : (
 							node && (
@@ -793,15 +798,15 @@ export function Studio({
 						{!playing && node ? (
 							<NodeTrail trail={tree.trail(node.id)} select={select} />
 						) : (
-							<span>{playing ? "Oyun kamerası" : "İnceleme kamerası"}</span>
+							<span>{playing ? t.gameCam : t.inspectCam}</span>
 						)}
 						<div className={s.spacer} />
 						{!playing && (
 							<>
 								<IconButton
 									type="button"
-									title="Seçime odaklan"
-									aria-label="Seçime odaklan"
+									title={t.focus}
+									aria-label={t.focus}
 									disabled={
 										!node?.position ||
 										(node.readOnly && node.type === "Camera3D") ||
@@ -814,8 +819,8 @@ export function Studio({
 								<IconButton
 									ref={cameraHome}
 									type="button"
-									title="Kamera başlangıcı"
-									aria-label="Kamera başlangıcı"
+									title={t.home}
+									aria-label={t.home}
 									onClick={() => send({ op: "home" })}
 								>
 									<HomeIcon />
@@ -839,12 +844,12 @@ export function Studio({
 						{!error && !scene && (
 							<output className={s.loading}>
 								<WorkingMark working />
-								Godot hazırlanıyor…
+								{t.loading}
 							</output>
 						)}
 						{error && (
 							<div className={s.cover}>
-								<ErrorLine text={error} />
+								<ErrorLine text={localizeIssue(error, lang)} />
 								<Button
 									type="button"
 									onClick={() => {
@@ -854,11 +859,11 @@ export function Studio({
 										reload((x) => x + 1);
 									}}
 								>
-									Tekrar dene
+									{t.retry}
 								</Button>
 							</div>
 						)}
-						{feedback && !covered && <output className={s.toast}>{feedback}</output>}
+						{feedback && !covered && <output className={s.toast}>{feedback && t.notices[feedback]}</output>}
 					</div>
 					{game &&
 						scene?.run &&
@@ -880,28 +885,28 @@ export function Studio({
 					<div className={s.help}>
 						{game
 							? playing
-								? "Klavye için sahneye tıkla · Inspect ile duraklat"
+								? t.playHelp
 								: scene?.run !== undefined && scene.camera === "3d"
-									? "Tıkla   Seç    ·    Orta tuş   Döndür    ·    Sağ + WASD   Gezin    ·    Tekerlek   Yaklaş"
-									: "Tıkla   Seç    ·    Orta tuş   Kaydır    ·    Tekerlek   Yaklaş"
+									? t.orbitHelp
+									: t.panHelp
 							: playing
-								? "WASD   Hareket    ·    E   Geçidi aç"
-								: "Tıkla   Seç    ·    Orta tuş   Döndür    ·    Sağ + WASD   Gezin    ·    Tekerlek   Yaklaş"}
+								? t.demoHelp
+								: t.orbitHelp}
 					</div>
 				</div>
-				{feedback && covered && <output className={s.toast}>{feedback}</output>}
+				{feedback && covered && <output className={s.toast}>{feedback && t.notices[feedback]}</output>}
 				{covered && (
 					<button
 						type="button"
 						className={s.dismissOverlay}
 						data-agent={overlay}
 						tabIndex={-1}
-						aria-label={overlay ? "Agent panelini kapat" : "Inspector panelini kapat"}
+						aria-label={overlay ? t.closeAgent : t.closeInspector}
 						onClick={() => (overlay ? toggleRight(false) : toggleLeft(false))}
 					/>
 				)}
 				<aside hidden={!right} className={s.agent} data-testid="agent-panel" {...drag.target}>
-					{drag.dragging && <div className={s.dropHint}>Alıntı önizlemesine bırak · Mesaj gönderilmez</div>}
+					{drag.dragging && <div className={s.dropHint}>{t.dropHint}</div>}
 					<div className={s.agentTools}>
 						{agent && draft && (
 							<QuotePreview
@@ -920,17 +925,14 @@ export function Studio({
 								insert={() => {
 									if (onQuote?.(draft)) {
 										changePreview([]);
-										setFeedback("Pi taslağına eklendi. Göndermek sana ait.");
-									} else
-										setFeedback(
-											"Hedef hazır değil veya klasörü farklı. Bu proje klasöründeki bir oturum seç.",
-										);
+										setFeedback("added");
+									} else setFeedback("mismatch");
 								}}
 							/>
 						)}
 						{game?.createBound && !draft && !playing && (
 							<div className={s.reviewBar}>
-								<strong>Proje Review</strong>
+								<strong>{t.review}</strong>
 								<Button
 									pending={binding}
 									hierarchy="secondary"
@@ -939,15 +941,15 @@ export function Studio({
 										if (binding || !game?.createBound) return;
 										lock(true);
 										try {
-											if (!(await game.createBound())) setFeedback("Oturum açılamadı.");
+											if (!(await game.createBound())) setFeedback("noSession");
 										} catch {
-											setFeedback("Oturum açılamadı.");
+											setFeedback("noSession");
 										} finally {
 											lock(false);
 										}
 									}}
 								>
-									Boş oturum aç
+									{t.openSession}
 								</Button>
 							</div>
 						)}
@@ -961,9 +963,7 @@ export function Studio({
 			</div>
 			<footer className={s.foot}>
 				<span>{engineLabel}</span>
-				<span>
-					{game ? "Inspector geçici · Review onayı dosyaya yazar" : "Geçici sahne · Değişiklikler kaydedilmez"}
-				</span>
+				<span>{game ? t.reviewWarning : t.demoWarning}</span>
 				<output ref={meter} />
 			</footer>
 		</section>

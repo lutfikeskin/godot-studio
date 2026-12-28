@@ -49,7 +49,7 @@ it("mounts the studio on a test Pi and quotes a running node without sending", a
 			false,
 		);
 		await ui.evaluate(
-			'Array.from(document.querySelectorAll("button")).find(b=>b.textContent.includes("Alıntıla")).click()',
+			'Array.from(document.querySelectorAll("[data-testid=inspector] button")).find(b=>["Alıntıla","Quote"].includes(b.textContent.trim())).click()',
 		);
 		await expect('!!document.querySelector("[data-testid=quote-preview]")');
 		assert.equal(
@@ -96,7 +96,7 @@ it("mounts the studio on a test Pi and quotes a running node without sending", a
 		await ui.click('[data-node="Portal"]');
 		await expect('document.querySelector("[data-testid=inspector]")?.innerText.includes("res://gate.gd")');
 		await ui.evaluate(
-			'Array.from(document.querySelectorAll("button")).find(b=>b.textContent.includes("Alıntıla")).click()',
+			'Array.from(document.querySelectorAll("[data-testid=inspector] button")).find(b=>["Alıntıla","Quote"].includes(b.textContent.trim())).click()',
 		);
 		await expect('!!document.querySelector("[data-testid=quote-preview]")');
 		assert.equal(await ui.evaluate(`${fields}.includes("res://gate.gd")`), false);

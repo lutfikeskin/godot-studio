@@ -104,7 +104,7 @@ async function launchStudio(page, pi) {
 async function web(pi) {
 	const browser = await launch();
 	try {
-		const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
+		const page = await browser.newPage({ locale:"tr-TR", viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
 		await page.addInitScript(
 			({ width, height }) => {
 				// Use identical internal render targets independently of the height of Pi's header.

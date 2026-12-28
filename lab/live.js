@@ -6,7 +6,7 @@
 	const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
 	const post = (data) => parent.postMessage({ ...data, channel: "studio.1" }, location.origin);
 	const fail = (message) => {
-		status.hidden = false;
+		status.hidden = window.parent !== window;
 		status.textContent = message;
 		post({ type: "failure", message });
 	};

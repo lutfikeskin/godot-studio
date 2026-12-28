@@ -4,7 +4,7 @@ import { launch } from "./browser.mjs";
 const server = await serve();
 const browser = await launch();
 try {
-	const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+	const page = await browser.newPage({ locale: "tr-TR", viewport: { width: 1440, height: 900 } });
 	const errors = [];
 	page.on("console", (m) => {
 		if (m.type() === "error" && !m.text().includes("404")) errors.push(m.text().slice(0, 220));

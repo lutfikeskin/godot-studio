@@ -7,6 +7,9 @@ import {
 	LayersIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { browserCopy } from "./browser-copy.ts";
+import type { Language } from "./language.ts";
+import { useLanguage } from "./locale.tsx";
 import { PathSearch } from "./path-search.tsx";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import s from "./studio.module.css";
@@ -21,7 +24,6 @@ type Props = {
 };
 
 const PAGE = 12;
-const kinds = { scene: "Sahne", script: "Betik", resource: "Kaynak", shader: "Gölgelendirici" };
 const icons = {
 	scene: "M3 9h18v11H3zM3 9 2 5l18-3 1 4zM7 4l3 3.5M14 3l3 3.5M10 13l4 2-4 2z",
 	script: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
@@ -48,6 +50,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
 }
 
 export function AssetBrowser(props: Props) {
+	const t = browserCopy[useLanguage()];
 	const [open, setOpen] = useState(false);
 	const toggle = useRef<HTMLButtonElement>(null);
 	const id = useId();
@@ -71,7 +74,7 @@ export function AssetBrowser(props: Props) {
 					tabIndex={-1}
 					data-testid="asset-browser"
 					className={s.assetDrawer}
-					aria-label="Açılış paketindeki kaynaklar"
+					aria-label={t.launchResources}
 					onKeyDown={(e) => {
 						if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
 						e.preventDefault();
@@ -96,36 +99,45 @@ export function AssetBrowser(props: Props) {
 				}}
 			>
 				<LayersIcon />
-				<strong>Varlıklar</strong>
+				<strong>{t.assets}</strong>
 				<span>
 					{cards.length}
 					{total > cards.length && ` / ${total}`}
 				</span>
-				<small>Yalnızca yerel · Açılış paketindeki kaynaklar</small>
+				<small>
+					{t.localOnly} · {t.launchResources}
+				</small>
 				{open ? <ExpandMoreIcon /> : <ExpandLessIcon />}
 			</button>
 		</div>
 	);
 }
 
-// Match both Turkish labels and the ASCII spelling of Godot identifiers.
-function fold(text: string) {
-	return text.toLocaleLowerCase("tr").replaceAll("ı", "i");
+// Match dotted and dotless I in Turkish labels and ASCII Godot identifiers.
+function fold(text: string, language: Language) {
+	return text.normalize("NFC").toLocaleLowerCase(language).replaceAll("ı", "i").replaceAll("\u0307", "");
 }
 
 function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
+	const language = useLanguage();
+	const t = browserCopy[language];
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState("");
 	const [start, setStart] = useState(0);
 	const [selection, select] = useState<ResourceCard>();
 	const results = useMemo(() => {
-		const term = fold(query.trim());
-		return shelf.cards.filter(
-			(card) =>
-				(!kind || kind === card.kind) &&
-				(!term || fold(`${card.key} ${card.root ?? ""} ${kinds[card.kind]}`).includes(term)),
-		);
-	}, [shelf, kind, query]);
+		const term = fold(query.trim(), language);
+		return shelf.cards.filter((card) => {
+			if (kind && kind !== card.kind) return false;
+			if (!term) return true;
+			// Both labels stay searchable so switching languages keeps the current page and selection.
+			const prefix = `${card.key} ${card.root ?? ""} `;
+			return (
+				fold(prefix + browserCopy.tr.kinds[card.kind], language).includes(term) ||
+				fold(prefix + browserCopy.en.kinds[card.kind], language).includes(term)
+			);
+		});
+	}, [shelf, kind, query, language]);
 	const page = results.slice(start, start + PAGE);
 	// A quote must refer to the exact card still visible in this snapshot and page.
 	const item = page.find((card) => card === selection);
@@ -138,7 +150,7 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 			<div className={s.assetTools}>
 				<div className={s.filter}>
 					<PathSearch
-						label="Varlık ara"
+						label={t.searchAssets}
 						asset
 						value={query}
 						onChange={(next) => {
@@ -150,15 +162,15 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 				<select
 					className={s.select}
 					data-testid="asset-kind"
-					aria-label="Varlık türü"
+					aria-label={t.assetType}
 					value={kind}
 					onChange={(e) => {
 						setKind(e.currentTarget.value);
 						turn(0);
 					}}
 				>
-					<option value="">Tüm türler</option>
-					{Object.entries(kinds).map(([value, label]) => (
+					<option value="">{t.allTypes}</option>
+					{Object.entries(t.kinds).map(([value, label]) => (
 						<option key={value} value={value}>
 							{label}
 						</option>
@@ -167,15 +179,15 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 				<output>
 					{results.length > PAGE
 						? `${start + 1}–${start + page.length} / ${results.length}`
-						: `${results.length} sonuç`}
+						: t.results(results.length)}
 				</output>
 				{results.length > PAGE && (
 					<>
-						<IconButton aria-label="Önceki sayfa" disabled={!start} onClick={() => turn(start - PAGE)}>
+						<IconButton aria-label={t.previousPage} disabled={!start} onClick={() => turn(start - PAGE)}>
 							<ChevronLeftIcon />
 						</IconButton>
 						<IconButton
-							aria-label="Sonraki sayfa"
+							aria-label={t.nextPage}
 							disabled={start + PAGE >= results.length}
 							onClick={() => turn(start + PAGE)}
 						>
@@ -200,15 +212,22 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 							<div data-selectable="" aria-live="polite">
 								<strong>{item.key}</strong>
 								<div>
-									{kinds[item.kind]}
+									{t.kinds[item.kind]}
 									{item.root && ` · ${item.root}`}
-									{item.nodes !== undefined && ` · ${item.nodes} düğüm`} · {item.bytes.toLocaleString("tr")}{" "}
-									bayt
+									{item.nodes !== undefined && ` · ${t.nodes(item.nodes)}`} · {t.bytes(item.bytes)}
 								</div>
-								{item.colors.length > 0 && <div>Renkler: {item.colors.join(" · ")}</div>}
-								{item.links.length > 0 && <div>Bağlantılar: {item.links.join(" · ")}</div>}
+								{item.colors.length > 0 && (
+									<div>
+										{t.colors}: {item.colors.join(" · ")}
+									</div>
+								)}
+								{item.links.length > 0 && (
+									<div>
+										{t.links}: {item.links.join(" · ")}
+									</div>
+								)}
 							</div>
-							{blocked && <output>Oturum hazırlanıyor.</output>}
+							{blocked && <output>{t.preparingSession}</output>}
 							<Button
 								density="compact"
 								hierarchy="secondary"
@@ -217,15 +236,15 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 								disabled={blocked}
 								onClick={() => quote(item)}
 							>
-								Alıntıla
+								{t.quote}
 							</Button>
 						</div>
 					) : (
-						<div className={s.assetHint}>Bir varlık seç veya alıntı için Agent paneline sürükle.</div>
+						<div className={s.assetHint}>{t.assetHint}</div>
 					)}
 				</div>
 			) : (
-				<div className={s.assetHint}>Eşleşen varlık yok.</div>
+				<div className={s.assetHint}>{t.noAssets}</div>
 			)}
 		</>
 	);
@@ -247,6 +266,7 @@ function Cards({
 	selected?: ResourceCard;
 	select: (item: ResourceCard) => void;
 }) {
+	const t = browserCopy[useLanguage()];
 	const [cursor, move] = useState(0);
 	function navigate(e: KeyboardEvent<HTMLButtonElement>, index: number) {
 		const buttons = Array.from(e.currentTarget.parentElement!.querySelectorAll("button"));
@@ -278,7 +298,7 @@ function Cards({
 		buttons[next]?.focus();
 	}
 	return (
-		<div className={s.assetCards} role="toolbar" aria-label="Varlıklar">
+		<div className={s.assetCards} role="toolbar" aria-label={t.assets}>
 			{page.map((card, i) => (
 				<button
 					type="button"
@@ -287,9 +307,9 @@ function Cards({
 					data-key={card.key}
 					data-kind={card.kind}
 					aria-pressed={card === selected}
-					aria-label={`${card.key} · ${card.key === scene ? "Açılış sahnesi" : kinds[card.kind]}`}
+					aria-label={`${card.key} · ${card.key === scene ? t.launchScene : t.kinds[card.kind]}`}
 					tabIndex={cursor === i ? 0 : -1}
-					title={`${card.key} · Agent’a sürükle`}
+					title={`${card.key} · ${t.dragToAgent}`}
 					draggable
 					onDragStart={(e) => start(e, card)}
 					onDragEnd={clear}
@@ -300,7 +320,7 @@ function Cards({
 					<Icon name={card.kind} />
 					<strong>{card.key.split("/").at(-1)}</strong>
 					<small>
-						{card.key === scene ? "Açılış sahnesi" : kinds[card.kind]}
+						{card.key === scene ? t.launchScene : t.kinds[card.kind]}
 						{card.root && ` · ${card.root}`}
 					</small>
 					{card.colors.length > 0 && (

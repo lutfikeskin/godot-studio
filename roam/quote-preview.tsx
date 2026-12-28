@@ -1,7 +1,9 @@
 import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
 import { ArrowDownwardIcon, ArrowUpwardIcon, CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { useLayoutEffect, useRef } from "react";
-import { compose, MAX_REFERENCES, moveReference, type PreviewList } from "./references.ts";
+import { browserCopy } from "./browser-copy.ts";
+import { useLanguage } from "./locale.tsx";
+import { compose, MAX_REFERENCES, moveReference, type PreviewList, referenceWarning } from "./references.ts";
 import s from "./studio.module.css";
 
 export function QuotePreview({
@@ -23,6 +25,8 @@ export function QuotePreview({
 	change: (items: PreviewList) => void;
 	insert: () => void;
 }) {
+	const language = useLanguage();
+	const t = browserCopy[language];
 	const dialog = useRef<HTMLDialogElement>(null);
 	const container = useRef<HTMLElement>(null);
 	const text = compose(items);
@@ -30,11 +34,8 @@ export function QuotePreview({
 	const stale = items.some((item) => item.run && item.run !== run);
 	const count = items.length;
 	const names = items.map((item) => item.label.split("/").at(-1)).join(" · ");
-	const info = stale
-		? "Önceki çalışmadan alıntı var."
-		: nodes > 1
-			? "Kare paylaşımı için tek düğüm bırak."
-			: undefined;
+	const info = stale ? t.staleQuote : nodes > 1 ? t.singleNode : undefined;
+	// A translated warning must not scroll an active trial out of view.
 	useLayoutEffect(() => {
 		if ((items.length || notice) && container.current?.parentElement) container.current.parentElement.scrollTop = 0;
 	}, [items, notice]);
@@ -43,10 +44,10 @@ export function QuotePreview({
 			ref={container}
 			className={`${s.pending} ${s.quotes}`}
 			data-testid="reference-list"
-			aria-label="Alıntı önizlemesi"
+			aria-label={t.quotePreview}
 		>
 			<div className={s.label}>
-				<strong title={names}>{count > 1 ? `${count} alıntı · ${names}` : `Alıntı · ${names}`}</strong>
+				<strong title={names}>{t.quoteTitle(count, names)}</strong>
 				<Button
 					density="compact"
 					hierarchy="tertiary"
@@ -55,22 +56,22 @@ export function QuotePreview({
 					disabled={busy}
 					onClick={() => dialog.current?.showModal()}
 				>
-					{count > 1 ? "Düzenle" : "Genişlet"}
+					{count > 1 ? t.edit : t.expand}
 				</Button>
 			</div>
-			{target && <small title={target}>Hedef: {target}</small>}
+			{target && <small title={target}>{t.target(target)}</small>}
 			<pre data-selectable="" key={text} data-testid="quote-preview" dir="ltr">
 				{text}
 			</pre>
-			{bind && <small>Alıntı için boş oturum aç. Mevcut yazı taşınmaz.</small>}
-			{(info || notice) && <output>{info || notice}</output>}
+			{bind && <small>{t.bindHint}</small>}
+			{(info || notice) && <output>{info || referenceWarning(notice, language)}</output>}
 			<Stack direction="row" align="center" wrap="wrap" gap="xSmall" className={s.quoteButtons}>
 				<Button density="compact" hierarchy="tertiary" type="button" disabled={busy} onClick={() => change([])}>
-					Kaldır
+					{t.remove}
 				</Button>
 				{bind ? (
 					<Button density="compact" hierarchy="primary" type="button" pending={busy} onClick={bind}>
-						Projeye bağlı oturum aç
+						{t.openProjectSession}
 					</Button>
 				) : (
 					<Button
@@ -81,31 +82,31 @@ export function QuotePreview({
 						disabled={busy}
 						onClick={insert}
 					>
-						Taslağa ekle
+						{t.addToDraft}
 					</Button>
 				)}
 			</Stack>
-			<dialog className={s.reviewDialog} aria-label="Alıntıları düzenle" ref={dialog}>
+			<dialog className={s.reviewDialog} aria-label={t.editQuotes} ref={dialog}>
 				<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
 					<b>
-						Alıntılar · {count} / {MAX_REFERENCES}
+						{t.quotes} · {count} / {MAX_REFERENCES}
 					</b>
-					<IconButton type="button" aria-label="Kapat" title="Kapat" onClick={() => dialog.current?.close()}>
+					<IconButton type="button" aria-label={t.close} title={t.close} onClick={() => dialog.current?.close()}>
 						<CloseIcon />
 					</IconButton>
 				</Stack>
-				{target && <span data-selectable="">Hedef: {target}</span>}
+				{target && <span data-selectable="">{t.target(target)}</span>}
 				<div className={s.quoteRows}>
 					{items.map((item, i) => (
 						<div key={item.id} data-testid="reference-row">
 							<span data-selectable="">
 								{i + 1}. <bdi>{item.label}</bdi>
-								{item.run && item.run !== run && " · Önceki çalışma"}
+								{item.run && item.run !== run && ` · ${t.previousRun}`}
 							</span>
 							<IconButton
 								type="button"
-								aria-label="Yukarı taşı"
-								title="Yukarı taşı"
+								aria-label={t.moveUp}
+								title={t.moveUp}
 								disabled={!i}
 								onClick={() => change(moveReference(items, i, -1))}
 							>
@@ -113,8 +114,8 @@ export function QuotePreview({
 							</IconButton>
 							<IconButton
 								type="button"
-								aria-label="Aşağı taşı"
-								title="Aşağı taşı"
+								aria-label={t.moveDown}
+								title={t.moveDown}
 								disabled={i + 1 === count}
 								onClick={() => change(moveReference(items, i, 1))}
 							>
@@ -123,8 +124,8 @@ export function QuotePreview({
 							<IconButton
 								type="button"
 								data-remove-quote=""
-								aria-label="Alıntıyı sil"
-								title="Alıntıyı sil"
+								aria-label={t.removeQuote}
+								title={t.removeQuote}
 								onClick={() => {
 									if (count === 1) dialog.current?.close();
 									else {
@@ -141,11 +142,11 @@ export function QuotePreview({
 						</div>
 					))}
 				</div>
-				<b>Taslağa eklenecek metin</b>
+				<b>{t.draftText}</b>
 				<pre data-selectable="" dir="ltr">
 					{text}
 				</pre>
-				<small>Yalnızca metin eklenir. Mesaj gönderilmez, erişim izni verilmez.</small>
+				<small>{t.textOnly}</small>
 			</dialog>
 		</section>
 	);
