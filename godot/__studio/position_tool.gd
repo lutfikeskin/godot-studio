@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Gizmo = preload("res://__studio/move_gizmo.gd")
+const Properties = preload("res://__studio/property_values.gd")
 const MAX_EDITS := 30
 const THRESHOLD := 3.0
 
@@ -13,6 +14,7 @@ var limit := 1000000.0
 var edits: Array[Dictionary] = []
 var future: Array[Dictionary] = []
 var status := ""
+var _properties := Properties.new()
 var _drag := {}
 var _hover := -1
 var _hover_id := 0
@@ -22,6 +24,7 @@ func active() -> bool:
 
 func reset() -> void:
     cancel()
+    _properties.clear()
     edits.clear()
     future.clear()
     status = ""
@@ -83,10 +86,46 @@ func _remember(entry: Dictionary, node: Node) -> void:
         return
     entry.after = node.global_position
     entry.local_after = node.position
+    _push(entry)
+
+# All temporary edits share the same chronology and redo branch.
+func _push(entry: Dictionary) -> void:
     edits.append(entry)
     if edits.size()>MAX_EDITS:
         edits.pop_front()
     future.clear()
+
+func inspect_values(node: Node) -> Dictionary:
+    if not editable(node):
+        _properties.clear()
+        return {}
+    return _properties.inspect(node)
+
+func set_property_value(node: Node, msg: Dictionary) -> void:
+    status = "conflict"
+    if active() or not editable(node):
+        return
+    var entry := _identity(node)
+    var receipt := _properties.change(node,msg)
+    if receipt.is_empty():
+        return
+    if not _resolve(entry):
+        status = "gone"
+        return
+    if not receipt.has("unchanged"):
+        entry.property = receipt
+        _push(entry)
+    status = ""
+
+static func _translate(node: Node, local: Variant) -> void:
+    if node is Node2D:
+        # position= decomposes a Transform2D and recomposes the basis.
+        # Even one ULP of angle drift invalidates the previous pose receipt.
+        var exact: Transform2D = node.transform
+        exact.origin = local
+        node.transform = exact
+    else:
+        node.position = local
 
 func _assign(entry: Dictionary, next: Variant, exact_local: Variant = null) -> Node:
     var node := _resolve(entry)
@@ -110,7 +149,7 @@ func _assign(entry: Dictionary, next: Variant, exact_local: Variant = null) -> N
         var camera := view.get_camera_2d() if node is Node2D else null
         var follow := camera!=null and (node==camera or node.is_ancestor_of(camera))
         var canvas := view.canvas_transform
-        node.position = local
+        _translate(node,local)
         if follow and is_instance_valid(camera) and camera.is_inside_tree() and camera.get_viewport()==view:
             camera.force_update_transform()
             if is_instance_valid(view):
@@ -134,7 +173,7 @@ func _assign(entry: Dictionary, next: Variant, exact_local: Variant = null) -> N
                     actual[i] = base[i]
             var back: Variant = space.affine_inverse()*actual
             if actual!=node.global_position and back.is_finite():
-                node.position = back
+                _translate(node,back)
         return null
     return node
 
@@ -166,6 +205,18 @@ func history(root: Node, redo: bool) -> Node:
     if not node or not is_instance_valid(root) or not (node==root or root.is_ancestor_of(node)) or node.get_viewport()!=root.get_viewport():
         status = "gone"
         return null
+    if entry.has("property"):
+        if not Properties.history(node,entry.property,redo):
+            status = "conflict"
+            return null
+        if not _resolve(entry):
+            status = "gone"
+            return null
+        if redo:
+            edits.append(entry)
+        else:
+            future.append(entry)
+        return node
     var before: Variant = entry.before if redo else entry.after
     var after: Variant = entry.after if redo else entry.before
     var next: Variant = node.global_position
@@ -179,6 +230,11 @@ func history(root: Node, redo: bool) -> Node:
     var space: Variant = _space(node)
     var local: Variant = null
     if previous==before and space==entry.space:
+        # A tiny local update can disappear entirely in world-space float
+        # rounding under a distant or very small parent.
+        if previous_local!=(entry.local_before if redo else entry.local_after):
+            status = "conflict"
+            return null
         local = entry.local_after if redo else entry.local_before
     var last := _assign(entry,next,local)
     if last:
@@ -210,7 +266,7 @@ func cancel() -> bool:
         status = "gone"
     elif node.position==_drag.local_last:
         _assign(_drag.entry,_drag.before,_drag.entry.local_before)
-    elif _space(node)!=_drag.entry.space:
+    elif _space(node)!=_drag.entry.space or node.global_position==_drag.last:
         status = "conflict"
     else:
         # Restore only changes we still own. Never replay a stale pose over
@@ -242,7 +298,7 @@ func _preview(node: Node, event: InputEventMouse, eye: Camera3D) -> void:
     if not editable(node) or _resolve(_drag.entry)!=node:
         _reject("gone")
         return
-    if (node.global_position!=_drag.last or _space(node)!=_drag.entry.space or not _view_matches(node,eye)
+    if (node.position!=_drag.local_last or node.global_position!=_drag.last or _space(node)!=_drag.entry.space or not _view_matches(node,eye)
             or node.get_viewport().get_visible_rect()!=_drag.viewport or not node.is_visible_in_tree()):
         _reject("conflict")
         return

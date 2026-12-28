@@ -5,6 +5,7 @@ import { studioLanguage } from "../roam/language.ts";
 import { quote } from "../roam/protocol.ts";
 import { addReference, assetReference, compose, referenceWarning } from "../roam/references.ts";
 import { quoteCopy } from "../roam/quote-copy.ts";
+import { propertiesCopy } from "../roam/properties-copy.ts";
 import { studioCopy } from "../roam/studio-copy.ts";
 import { libraryCopy } from "../roam/library-copy.ts";
 import { permissionCopy } from "../roam/permission-copy.ts";
@@ -29,7 +30,7 @@ test("both catalogs expose matching typed leaves, including UI-only errors and c
 		}
 		return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)]));
 	}
-	for (const c of [quoteCopy, studioCopy, libraryCopy, permissionCopy, evidenceCopy, browserCopy])
+	for (const c of [quoteCopy, studioCopy, propertiesCopy, libraryCopy, permissionCopy, evidenceCopy, browserCopy])
 		assert.deepEqual(shape(c.en), shape(c.tr));
 });
 test("normalize Turkish searches but never the matching node name or path", () => {

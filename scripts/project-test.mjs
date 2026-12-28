@@ -32,7 +32,8 @@ const unchanged = () => Object.fromEntries(readdirSync(copy).map((f) => [f, read
 const before = unchanged();
 const language=process.argv[2]==="--language";
 const moveTest=process.argv[2]==="--move";
-const plugin=language||moveTest ? process.argv[3] : process.argv[2];
+const propertyTest=process.argv[2]==="--properties";
+const plugin=language||moveTest||propertyTest ? process.argv[3] : process.argv[2];
 const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const page = await browser.newPage({ locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } });
@@ -80,6 +81,8 @@ async function galleryDemo() {
     await find('[data-testid=inspector]').getByText("/root/Relay/Beacon",{exact:true}).waitFor();
     await click("Alıntıla");
     await find("[data-add-quote]").waitFor();
+    // Leave the transform fields in view after scrolling down to Quote.
+    await find("[data-testid=inspector]").evaluate(panel=>panel.scrollTo({top:0,behavior:"instant"}));
     await page.waitForFunction(()=>document.querySelector("footer")?.textContent?.includes("FPS"));
     const scheme = await page.evaluate(()=>document.documentElement.getAttribute("data-color-scheme"));
     try {
@@ -416,6 +419,7 @@ try {
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
     if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(propertyTest){const { checkProperties }=await import("../test/properties-probe.mjs");await checkProperties({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(moveTest){await checkMove({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(ux){
         await checkCreate({dir,page,find,click,open,waitNode,makeSession});
@@ -472,7 +476,7 @@ try {
 	await axis("X").press("Enter");
 	await coord("X", 192);
 	assert.equal(await quote.innerText(), text);
-	await click("Son konumu geri al");
+	await click("Düzenlemeyi geri al");
 	await coord("X", 160);
 	await click("Projeye bağlı oturum aç");
 	await page.getByRole("button", { name: "Taslağa ekle", exact: true }).waitFor();
@@ -675,7 +679,7 @@ try {
 	await coord("X", 2.3);
 	await press(left);
 	await coord("X", 0);
-	await click("Son konumu geri al");
+	await click("Düzenlemeyi geri al");
 	await check(right);
 	await coord("X", 2);
 	await click("Alıntıla");
@@ -853,14 +857,14 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux&&!language&&!moveTest)await buildGame();
+    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",
 		e.message.slice(0, 480),
 		e.stack
 			.split("\n")
-			.filter((l) => /project-test|language-probe|move-probe/.test(l))
+			.filter((l) => /project-test|language-probe|move-probe|properties-probe/.test(l))
 			.slice(0,3).join("\n"),
 		errors,
 	);

@@ -23,7 +23,7 @@ export async function checkReset(page) {
 	const button = (name) => page.getByRole("button", { name, exact: true });
 	const gate = page.locator('[data-path="/root/LampRoute/Level/Gate"]');
 	const x = page.getByLabel("X konumu");
-	const undo = button("Son konumu geri al");
+	const undo = button("Düzenlemeyi geri al");
 	const play = async () => {
 		await button("Play").click();
 		await page.locator('[data-path="/root/LampRoute"]:disabled').waitFor();

@@ -18,6 +18,7 @@ const allowed = new Set([
 	"select",
 	"home",
 	"set",
+    "property",
 	"undo",
 	"redo",
 	"cancel",

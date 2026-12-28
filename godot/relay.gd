@@ -1,6 +1,7 @@
 extends Node3D
 
 const LABELS := {"Portal":"Geçit", "Beacon":"Enerji kristali", "Courier":"Gezgin", "Pine":"Çam", "HUD/Objective":"Görev göstergesi"}
+const Gizmo = preload("res://__studio/move_gizmo.gd")
 const MOVABLE := ["Portal","Beacon","Courier","Pine"]
 const YAW := 0.34
 var focus := Vector3(0, 1.0, 0)
@@ -227,6 +228,10 @@ func command(msg: Dictionary) -> void:
     var op = msg.get("op")
     if mode!="inspect" and op not in ["blur","resume","mode","reset"]:
         return
+    if op=="property" and moves.active():
+        moves.cancel()
+        publish(false,false,"conflict")
+        return
     if op in ["blur","mode","reset","move","select","set","undo","redo","focus","home"]:
         moves.cancel()
     var key := str(msg.get("id",""))
@@ -274,6 +279,11 @@ func command(msg: Dictionary) -> void:
                 return
             moves.set_axis(node,axis,value,expected)
             status = moves.status
+        "property":
+            if key!=chosen or not (MOVABLE.has(key) or (msg.get("field")=="tint" and tint_target(key))):
+                return
+            moves.set_property_value(indexed[key],msg)
+            status = moves.status
         "undo","redo":
             var target := moves.history(self,op=="redo")
             if target:
@@ -288,9 +298,21 @@ func command(msg: Dictionary) -> void:
             input_owned = true
             return
         "reset":
-            moves.reset()
+            # Reset Courier only. Its fixed child meshes start with no
+            # surface overrides. Keep the other actors' edits undoable.
+            for part in actor.get_children():
+                if part is MeshInstance3D and part.get_surface_override_material(0):
+                    part.set_surface_override_material(0,null)
+            moves.inspect_values(null)
+            for stack in [moves.edits,moves.future]:
+                for i in range(stack.size()-1,-1,-1):
+                    var owner := instance_from_id(stack[i].id) as Node
+                    if not owner or owner==actor or actor.is_ancestor_of(owner):
+                        stack.remove_at(i)
             actor.position = Vector3(1.35,0,3)
             actor.rotation = Vector3.ZERO
+            actor.scale = Vector3.ONE
+            actor.show()
             gate.opened = false
             gate.powered = false
             barrier.position.y = 1.81
@@ -309,12 +331,19 @@ func place_camera(offset: Vector3 = Vector3.ZERO) -> void:
 
 func focus_selection() -> void:
     var target: Node = indexed.get(chosen)
+    if not target is Node3D or target==camera:
+        return
+    focus = target.global_position
+    radius = 8.0
     if MOVABLE.has(chosen):
-        focus = target.global_position + Vector3.UP*1.15
-        radius = 10
-    elif target is Node3D and target!=camera:
-        focus = target.global_position
-        radius = 8
+        var bounds: Variant = Gizmo.bounds(target,camera)
+        if bounds is AABB:
+            var box: AABB = bounds.expand(focus)
+            focus = box.get_center()
+            var projection := camera.get_camera_projection()
+            var span := maxf(absf(projection.x.x),absf(projection.y.y))
+            var reach := box.size.length()*0.5
+            radius = clampf(reach*1.35*sqrt(1.0+span*span),3.0,camera.far*0.75)
 
 func refresh() -> void:
     hud.text = "GEÇİT AÇIK" if gate.opened else ("1/1   ·   E   Aç" if gate.powered else "0/1   ·   Kristal")
@@ -356,6 +385,11 @@ func state_of(key: String) -> Dictionary:
             item["screen"] = [screen.x,screen.y]
     return item
 
+# Decorative parts remain position-locked. Only their own tint is
+# adjustable, not other instances of a shared demo material.
+func tint_target(key: String) -> bool:
+    return MOVABLE.has(key.get_slice("/",0)) and indexed.get(key) is MeshInstance3D
+
 func publish(with_structure: bool = false, picked: bool = false, status: String = "") -> void:
     if transport==null or moves.active():
         return
@@ -370,6 +404,13 @@ func publish(with_structure: bool = false, picked: bool = false, status: String 
     payload["undo"] = not moves.edits.is_empty()
     payload["redo"] = not moves.future.is_empty()
     payload["move"] = moves.enabled
+    var allow := MOVABLE.has(chosen)
+    var values := moves.inspect_values(indexed[chosen] if mode=="inspect" and (allow or tint_target(chosen)) else null)
+    if not allow:
+        values.erase("pose")
+        values.erase("visibility")
+    if not values.is_empty():
+        payload["inspector"] = values
     if status:
         payload["status"] = status
     elif picked:
@@ -454,7 +495,7 @@ func _input(event: InputEvent) -> void:
         if event.button_index==MOUSE_BUTTON_WHEEL_UP:
             radius = maxf(radius*0.91,3.0)
         elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
-            radius = minf(radius*1.09,40.0)
+            radius = minf(radius*1.09,camera.far*0.75)
         elif event.button_index==MOUSE_BUTTON_LEFT:
             pick(event.position)
 
@@ -463,9 +504,9 @@ func pick(point: Vector2) -> void:
         chosen = "HUD/Objective"
     else:
         var origin := camera.project_ray_origin(point)
-        var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(point)*90)
+        var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(point)*camera.far)
         var hit := get_world_3d().direct_space_state.intersect_ray(query)
-        if hit.is_empty():
+        if hit.is_empty() or not hit.collider.is_visible_in_tree():
             return
         chosen = str(get_path_to(hit.collider))
     refresh()

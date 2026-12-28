@@ -1,0 +1,36 @@
+export const propertiesCopy = {
+	en: {
+		transform: "Local transform",
+		angle: "Angle (°)",
+		scaleAxis: "Scale",
+		rotation: "Local rotation (°)",
+		scale: "Local scale",
+		visible: "Visible (local)",
+		hidden: "Hidden by an ancestor",
+		self: "Self tint",
+		surface: "Surface tint",
+		picker: "Choose tint",
+		hints: {
+			rotation: "Enter an angle from −360° to 360°.",
+			scale: "Enter a scale from 0.01 to 100.",
+			tint: "Enter #rrggbb. Opacity stays the same.",
+		},
+	},
+	tr: {
+		transform: "Yerel dönüşüm",
+		angle: "Açı (°)",
+		scaleAxis: "Ölçek",
+		rotation: "Dönüş · yerel (°)",
+		scale: "Ölçek · yerel",
+		visible: "Görünür (yerel)",
+		hidden: "Üst düğüm gizli",
+		self: "Düğüm rengi",
+		surface: "Yüzey rengi",
+		picker: "Renk seç",
+		hints: {
+			rotation: "−360° ile 360° arasında bir açı gir.",
+			scale: "0,01 ile 100 arasında bir ölçek gir.",
+			tint: "Rengi #rrggbb biçiminde gir. Saydamlık değişmez.",
+		},
+	},
+} as const;

@@ -177,6 +177,7 @@ export function sceneFeed(token: string) {
 		if (p.kind === "quote") {
 			if (
 				!scene ||
+				scene.inspector !== undefined ||
 				!state ||
 				scene.mode !== "inspect" ||
 				state.mode !== "inspect" ||

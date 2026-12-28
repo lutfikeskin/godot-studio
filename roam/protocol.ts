@@ -26,7 +26,15 @@ export interface SceneItem {
 	count?: number;
 	runtimeOnly?: boolean;
 }
+// Local Inspector metadata is deliberately outside SceneItem: it must not
+// become part of a quote, a hierarchy record, or a structured frame grant.
+export interface InspectorValues {
+	pose?: { stamp: number; rotation: [number] | [number, number, number]; scale: Vector };
+	visibility?: { stamp: number; visible: boolean; effective: boolean };
+	tint?: { stamp: number; hex: string; kind: "self" | "surface" };
+}
 interface BaseScene {
+	inspector?: InspectorValues;
 	move?: boolean;
 	undo?: boolean;
 	redo?: boolean;
@@ -63,6 +71,14 @@ export type Command =
 	| { op: "quote"; id: string; request: number }
 	| { op: "mode"; id: Mode }
 	| { op: "home" | "reset" | "focus" | "undo" | "redo" }
+	| {
+			op: "property";
+			id: string;
+			stamp: number;
+			field: "rotation" | "scale" | "visible" | "tint";
+			index: number;
+			value: number | string | boolean;
+	  }
 	| { op: "set"; id: string; axis: "x" | "y" | "z"; value: number; expected?: number };
 
 export function field(x: unknown): x is string {
@@ -70,6 +86,49 @@ export function field(x: unknown): x is string {
 }
 function vector(x: unknown, dim: number) {
 	return Array.isArray(x) && x.length === dim && Array.from(x).every(Number.isFinite);
+}
+function validInspector(values: InspectorValues, selected: SceneItem | undefined, runtime: boolean) {
+	if (
+		!values ||
+		typeof values !== "object" ||
+		!selected?.position ||
+		(selected.readOnly && (runtime || values.pose || values.visibility))
+	)
+		return false;
+	const { pose, visibility, tint } = values;
+	const validStamp = (stamp: number) => Number.isSafeInteger(stamp) && stamp > 0;
+	const dim = selected.position.length;
+	if (
+		pose !== undefined &&
+		(!pose ||
+			!validStamp(pose.stamp) ||
+			!vector(pose.rotation, dim === 2 ? 1 : 3) ||
+			!vector(pose.scale, dim) ||
+			!pose.rotation.every((angle) => Math.abs(angle) <= 360) ||
+			!pose.scale.every((scale) => scale >= 0.01 && scale <= 100))
+	)
+		return false;
+	if (
+		visibility !== undefined &&
+		(!visibility ||
+			!validStamp(visibility.stamp) ||
+			typeof visibility.visible !== "boolean" ||
+			typeof visibility.effective !== "boolean" ||
+			(!visibility.visible && visibility.effective) ||
+			(runtime && selected.visible !== visibility.effective))
+	)
+		return false;
+	if (
+		tint !== undefined &&
+		(!tint ||
+			!validStamp(tint.stamp) ||
+			typeof tint.hex !== "string" ||
+			!/^#[0-9a-f]{6}$/i.test(tint.hex) ||
+			tint.kind !== (dim === 2 ? "self" : "surface"))
+	)
+		return false;
+	const stamps = [pose, visibility, tint].flatMap((group) => (group ? [group.stamp] : []));
+	return stamps.length > 0 && new Set(stamps).size === stamps.length;
 }
 function validNode(o: unknown, runtime: boolean): o is SceneItem {
 	if (!o || typeof o !== "object") return false;
@@ -119,6 +178,16 @@ export function decode(data: unknown, token?: string): Message | undefined {
 		paths.add(item.path);
 	}
 	if (packet.selected && !ids.has(packet.selected)) return;
+	if (
+		packet.inspector !== undefined &&
+		(packet.mode !== "inspect" ||
+			!validInspector(
+				packet.inspector,
+				packet.items.find((item) => item.id === packet.selected),
+				packet.run !== undefined,
+			))
+	)
+		return;
 	if (packet.run !== undefined) {
 		if (
 			token &&

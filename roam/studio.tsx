@@ -17,6 +17,7 @@ import type { Language } from "./language.ts";
 import { useLanguage } from "./locale.tsx";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
+import { Properties } from "./properties.tsx";
 import { type Command, decode, quote, type Runtime, type Scene, type SceneItem } from "./protocol.ts";
 import { QuotePreview } from "./quote-preview.tsx";
 import {
@@ -78,12 +79,14 @@ function numeric(value?: number) {
 	return value === undefined ? undefined : Number(value.toPrecision(7));
 }
 function Details({
+	values,
 	total,
 	kids,
 	node,
 	send,
 	attach,
 }: {
+	values: Scene["inspector"];
 	node: SceneItem;
 	kids: SceneItem[];
 	total?: number;
@@ -119,7 +122,7 @@ function Details({
 							</Field.Label>
 							<Field.Control
 								aria-label={`${axis.toUpperCase()} ${t.axis}`}
-								key={node.id + axis + numeric(node.position?.[i])}
+								key={node.id + axis + node.position?.[i]}
 								type="number"
 								readOnly={node.readOnly}
 								title={node.readOnly ? (node.layer ? t.locked : t.readOnly) : undefined}
@@ -129,6 +132,7 @@ function Details({
 								defaultValue={numeric(node.position?.[i])}
 								onKeyDown={(e) => {
 									if (!(e.currentTarget instanceof HTMLInputElement)) return;
+									if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
 									if (e.key === "Enter") e.currentTarget.blur();
 									if (e.key === "Escape") {
 										e.currentTarget.value = String(numeric(node.position?.[i]));
@@ -138,10 +142,8 @@ function Details({
 								onBlur={(e) => {
 									if (!(e.currentTarget instanceof HTMLInputElement)) return;
 									const n = e.currentTarget.valueAsNumber;
-									if (!Number.isFinite(n) || Math.abs(n) > (node.layer ? 1000000 : 6)) {
-										e.currentTarget.value = String(numeric(node.position?.[i]));
-										return;
-									}
+									e.currentTarget.value = String(numeric(node.position?.[i]));
+									if (!Number.isFinite(n) || Math.abs(n) > (node.layer ? 1000000 : 6)) return;
 									if (!node.readOnly && n !== numeric(node.position?.[i]))
 										send({ op: "set", id: node.id, axis, value: n });
 								}}
@@ -150,6 +152,7 @@ function Details({
 					))}
 				</fieldset>
 			)}
+			{values && <Properties id={node.id} values={values} send={send} />}
 			<Stack className={s.quoteActions} gap="small" align="stretch">
 				<Button hierarchy="secondary" onClick={attach} iconStart={<Icon name="quote" />}>
 					{t.quote}
@@ -770,6 +773,8 @@ export function Studio({
 						) : (
 							node && (
 								<Details
+									key={JSON.stringify([scene?.run, node.id])}
+									values={scene?.inspector}
 									kids={tree.children.get(node.id) ?? []}
 									total={tree.ids.get(node.id)?.count}
 									node={node}

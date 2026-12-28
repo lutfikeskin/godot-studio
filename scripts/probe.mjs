@@ -59,8 +59,63 @@ try {
 		await input.press("Enter");
 		await wait(() => window.log.at(-1).items[1].position[0] === -2.5);
 		assert.match(await get("draft").innerText(), /-3.2/);
-		await button("Son konumu geri al").click();
+		await button("Düzenlemeyi geri al").click();
 		await wait(() => window.log.at(-1).items[1].position[0] === -3.2);
+		const frozen = await get("draft").innerText();
+		await input.fill("-3.20000001");
+		await input.press("Enter");
+		await page.waitForFunction(() => document.querySelector('[aria-label="X konumu"]').value === "-3.2");
+		// Hold the next real pose response at the host boundary. Start the
+		// following field before it arrives; never splice or submit a stale draft.
+		await canvas.evaluate(() => {
+            const send = window.StudioTransport.send;
+            const pending = [];
+            window.StudioTransport.send = (json) => {
+                if (JSON.parse(json).type === "scene") pending.push(json);
+                else send(json);
+            };
+            window.pendingPose = pending;
+            window.releasePose = () => {
+                window.StudioTransport.send = send;
+                for(const json of pending) send(json);
+            };
+        });
+		await get("rotation-1").fill("25");
+		await get("rotation-1").press("Tab");
+		await (await canvas.elementHandle()).ownerFrame().then(frame =>
+			frame.waitForFunction(() => window.pendingPose.some(json=>JSON.parse(json).inspector?.pose?.rotation?.[1]>24),null,{timeout:6000}));
+        await get("rotation-2").fill("2");
+        await canvas.evaluate(() => window.releasePose());
+		await wait(() => Math.abs(window.log.at(-1).inspector.pose.rotation[1] - 25) < 0.001);
+		await page.locator('[data-testid=rotation-2][aria-invalid=true]').waitFor();
+		assert.equal(await get("rotation-2").inputValue(), "2");
+		await get("rotation-2").press("End");
+		await page.keyboard.type("5");
+		assert.equal(await get("rotation-2").inputValue(), "25");
+		await get("rotation-2").press("Enter");
+		assert.equal(await get("rotation-2").inputValue(), "0");
+		await get("undo-move").click();
+		await wait(() => !window.log.at(-1).undo);
+		await page.locator('[data-path="/root/Relay/Beacon/Crystal"]').click();
+		const hex = get("tint-hex");
+		await hex.waitFor();
+		const original = await hex.inputValue();
+		assert.equal(await get("rotation-0").count(), 0, "demo part should remain transform-locked");
+		// Test the native color input's event contract without opening an OS dialog.
+		await get("tint-picker").evaluate((picker) => {
+			picker.value = "#123456";
+			picker.dispatchEvent(new Event("input", { bubbles: true }));
+			picker.value = "#00ad76";
+			picker.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await wait(() => window.log.at(-1).inspector?.tint?.hex === "#00ad76");
+		await get("undo-move").click();
+		await page.waitForFunction((color) => {
+			const state = window.log.at(-1);
+			return !state.undo && state.inspector?.tint?.hex === color;
+		}, original);
+		assert.equal(await get("draft").innerText(), frozen);
+		console.log("PASS demo angle, one tint receipt, locked child transform and unchanged reference");
 		await canvas.click({ position: { x: 71, y: 34 } });
 		await wait(() => window.log.at(-1).selected === "HUD/Objective");
 		await page.screenshot({ path: ".cache/quoted.png" });

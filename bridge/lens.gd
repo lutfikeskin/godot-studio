@@ -31,6 +31,7 @@ var refresh_after := 0
 var outline := preload("res://__studio/outline.gd").new()
 var force_reset := true
 var last_detail := {}
+var last_values := {}
 var poll_at := 0
 var raised_tick_rate := false
 
@@ -101,8 +102,10 @@ func _physics_process(_dt: float) -> void:
             publish()
             return
         var detail := describe_current(target)
-        if detail!=last_detail:
+        var fields := moves.inspect_values(target)
+        if detail!=last_detail or fields!=last_values:
             last_detail = detail
+            last_values = fields
             send_scene("",[detail])
 
 func begin_scene(scene: Node, token: String) -> void:
@@ -158,10 +161,13 @@ func branch(kind:String) -> void:
     emit({"type":"branch","run":run,"outline":outline.envelope(kind)})
 
 func send_scene(status:String, items:Array, kind:String="state", request:int=0, child_count:int=0, partial:bool=false) -> void:
-    emit({"type":"scene","mode":"inspect" if preview else "play","run":run,"frame":Engine.get_process_frames(),
+    var packet := {"type":"scene","mode":"inspect" if preview else "play","run":run,"frame":Engine.get_process_frames(),
         "resource":current.scene_file_path,"items":items,"selected":selected,"truncated":partial,
         "undo":not moves.edits.is_empty(),"redo":not moves.future.is_empty(),"move":moves.enabled,"status":status,"camera":"3d" if is_instance_valid(eye) else "2d",
-        "outline":outline.envelope(kind),"request":request,"childCount":child_count})
+        "outline":outline.envelope(kind),"request":request,"childCount":child_count}
+    if kind=="state" and preview and selected and not last_values.is_empty():
+        packet["inspector"] = last_values
+    emit(packet)
 
 func publish(status:String="",hit:Dictionary={}) -> void:
     if not is_instance_valid(current) or current!=get_tree().current_scene:
@@ -184,6 +190,7 @@ func publish(status:String="",hit:Dictionary={}) -> void:
         else:
             items.append(as_item(hit,target) if hit.get("instance","")==selected else describe_current(target))
     last_detail = items[0] if items else {}
+    last_values = moves.inspect_values(resolve_target(selected) if preview and selected else null)
     poll_at = Time.get_ticks_msec()+250
     send_scene(status,items)
 
@@ -277,7 +284,7 @@ func receive(args: Array) -> void:
         publish()
         return
     if op!="mode" and (tree_dirty or msg.get("rev")!=outline.revision):
-        if op in ["select","set","quote","undo","redo","move"]:
+        if op in ["select","set","property","quote","undo","redo","move"]:
             point = Vector2.INF
             publish("stale")
         return
@@ -310,7 +317,7 @@ func receive(args: Array) -> void:
     if not preview:
         return
     var target := resolve_target(id)
-    if op in ["select","quote","set"] and (not target or available.get(id)!=msg.get("path")):
+    if op in ["select","quote","set","property"] and (not target or available.get(id)!=msg.get("path")):
         publish("gone")
         return
     match op:
@@ -340,6 +347,13 @@ func receive(args: Array) -> void:
                 publish("conflict")
                 return
             moves.set_axis(target,axis,value,expected)
+            publish(moves.status)
+            return
+        "property":
+            if id!=selected:
+                publish("stale")
+                return
+            moves.set_property_value(target,msg)
             publish(moves.status)
             return
         "undo","redo":

@@ -11,8 +11,8 @@ export async function checkMove({ page, dir, find, click, open, waitNode, mouse,
 	const canvas = viewport.contentFrame().locator("#scene:focus");
 	const tool = page.getByTestId("move-tool");
 	const move = (on) => find(`[data-testid="move-tool"][aria-pressed="${on}"]`).waitFor();
-	const undo = page.getByRole("button", { name: "Son konumu geri al", exact: true });
-	const redo = page.getByRole("button", { name: "Son konumu yinele", exact: true });
+	const undo = page.getByRole("button", { name: "Düzenlemeyi geri al", exact: true });
+	const redo = page.getByRole("button", { name: "Düzenlemeyi yinele", exact: true });
 	const selected = async (path) => {
 		await find(`[data-path="${path}"][aria-pressed=true]`).waitFor();
 		await page.getByTestId("inspector").getByText(path, { exact: true }).waitFor();

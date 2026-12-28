@@ -24,6 +24,7 @@ Changing language does not restart the game or rewrite project names, scripts, g
 - **Explore a 3D scene.** Open the Relay Point demo. Orbit with the middle mouse button, pan with Shift + middle mouse, or fly with right mouse + WASD. In Play, collect the crystal and press E at the gate. Return to Inspect without resetting the game.
 - **Position an object.** In Inspect, drag the selected object’s center square or a colored axis. Hold Ctrl/⌘ to snap, Shift for fine movement, or press Escape to cancel. Double-click a tree entry to frame it. Undo and Redo work on temporary moves; they don’t write to disk.
 - **Open a project.** Choose a trusted local Godot 4 folder or `project.godot`. Inspect 2D and 3D scenes, including HUD elements above a 3D world. Open a scripted node or a reusable scene and follow its dependencies.
+- **Adjust appearance.** Select an object to edit its local rotation and scale or toggle its visibility. Select a supported drawing or mesh for a tint picker. Edits are temporary: inspecting a color neither updates the project nor shares it with the agent.
 - **Build a game.** Start with a blank 2D or 3D project. Create a project conversation, enable Project Review and describe the game. The agent can stage multiple scripts and scenes in memory. Inspect the proposed files before applying them.
 - **Test before writing.** Separately authorize a bounded playtest. A fresh Godot Web instance runs the draft, receives player inputs and reports observed values. A passing test is not approval to write files.
 

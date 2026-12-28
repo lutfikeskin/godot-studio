@@ -320,6 +320,14 @@
 	font-weight: var(--emphasis);
 }
 .details {
+	/* Scrolling to a field must leave the scene selector and tree in reach. */
+	min-block-size: min(148px, 50%);
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scroll-padding-block: var(--gap);
+	padding-inline: var(--xs);
+	margin-inline: calc(-1 * var(--xs));
 	border-top: 1px solid var(--edge);
 	padding-top: var(--pad);
 	margin-top: var(--xs);
