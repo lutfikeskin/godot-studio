@@ -133,6 +133,7 @@ function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[
 	return shown.map(({ workspace, name }) => ({ workspace, label: (prefixes.get(workspace) ?? "") + name }));
 }
 function Editor({
+	native,
 	versions,
 	project,
 	draw,
@@ -148,6 +149,7 @@ function Editor({
 	refresh: () => Promise<void>;
 	open: Game["open"];
 	png: PngActions;
+	native: Game["native"];
 	versions: VersionActions;
 	back: () => void;
 }) {
@@ -261,6 +263,7 @@ function Editor({
 			choose: (next) => save({ id, scene: next, session }),
 			open,
 			png,
+			native,
 			versions: (locked) => (
 				<VersionPanel
 					key={JSON.stringify([info.folder, scene])}
@@ -480,7 +483,15 @@ export function Projects({
 		);
 		if (response.kind !== "done") throw Error("Proje hazırlanamadı.");
 		if (!response.value.frame) throw Error(response.value.error ?? "Sahne yüklenemedi.");
-		return response.value.frame;
+		const { frame, project } = response.value;
+		if (!project || project.folder !== active.info.folder || !project.scenes.includes(active.scene))
+			throw Error("Proje hazırlanamadı.");
+		// The frame effect invokes this only for its current request.
+		return {
+			...frame,
+			accept: () =>
+				setActive((old) => (old?.id === active.id && old.scene === active.scene ? { ...old, info: project } : old)),
+		};
 	}
 	// Never use a session or agent reference to access owner versions.
 	const versions: VersionActions = {
@@ -516,6 +527,49 @@ export function Projects({
 			if (!held) return { issue: "access" };
 			const reply = await action.overlap((ctx) => held.plain.removeVersion({ id, digest }, ctx));
 			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+	};
+	// The caller can only request this project's active preview. It cannot
+	// supply an executable, extra arguments, scripts, or approval from an agent.
+	const native: NonNullable<Game["native"]> = {
+		async check(run) {
+			if (!held || !active) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.checkDisk({ folder: active.info.folder, run }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async review(run) {
+			if (!held || !active) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.reviewDisk({ folder: active.info.folder, run }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async discard(ticket) {
+			if (held) await action.overlap((ctx) => held.plain.discardDisk({ ticket }, ctx));
+		},
+		async launch(ticket) {
+			if (!held || !active) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.launchEditor({ ticket }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async replacement(ticket) {
+			if (!held || !active) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.reloadDisk({ ticket }, ctx));
+			if (reply.kind !== "done") return { issue: "failed" };
+			const { issue, frame, project } = reply.value;
+			if (
+				issue ||
+				!frame ||
+				!project ||
+				active.info.folder !== project.folder ||
+				!project.scenes.includes(active.scene)
+			)
+				return { issue: issue ?? "failed" };
+			return {
+				frame,
+				accept: () =>
+					setActive((old) =>
+						old?.id === active.id && old.scene === active.scene ? { ...old, info: project } : old,
+					),
+			};
 		},
 	};
 	const png: PngActions = {
@@ -581,6 +635,7 @@ export function Projects({
 				refresh={refresh}
 				open={open}
 				png={png}
+				native={native}
 				versions={versions}
 				back={back}
 			/>

@@ -30,6 +30,8 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:png-files` · `npm run test:png` | PNG format, native texture and placement, two-file transactions, quota and permission checks; WebGL pixels, explicit reload, ZIP, Undo and a real draft trial |
 | `npm run test:wav-files` | PCM validation, stream remaps, static dependency discovery, native players, import, Undo and mixed-media scope checks |
 | `npm run test:wav-web` · `npm run test:wav` | Offline mixer in 2D/3D, input and completion, explicit Sample rejection; owner review, muted audition and cancellation, trial consent, ZIP and Undo |
+| `npm run test:native-files` | Fake process launcher, reviewed disk identities, concurrent confirmation and real headless native editor import + ResourceSaver round trip |
+| `npm run test:native` · `npm run test:native-gate` | Invalid editor pin refusal with an inert four-byte fixture, held Enter, isolated WebGL preview, manual editor path, notification, stale refresh refusal, compact bilingual confirmation and scene list update |
 | `npm run test:version-files` | Disk snapshot scope, portable paths, complete manifests, review races, change lists and digest-checked ZIP download |
 | `npm run test:version-vault` · `npm run test:version-store` | Private Chord tables, quotas, simultaneous writes, Pi owner admission, restart and guarded deletion without the browser |
 | `npm run test:versions` | Save from a scanned folder and from Inspect, compare versions, move the project, recover a byte-exact ZIP in a fresh directory and import and run it in native headless Godot |

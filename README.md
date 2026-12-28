@@ -52,6 +52,14 @@ Select a project or open it in Inspect. Choose **Versions → Review new version
 
 ![Two named versions compared by file, showing a changed main scene. The local folder is masked.](docs/gallery/versions.png)
 
+### Open in Godot and check saved changes
+
+In Inspect, use **Open in Godot or reload from disk** next to Versions. Open the same project manually, or confirm a recovery-mode launch if the Pi host has a [trusted editor configured](roam/README.md#open-in-godot). The desktop editor runs on the **Pi host**, not necessarily on your browser’s computer.
+
+Save in Godot, then check the active scene in Studio. You can opt into a notification when you return to the window. **Reload from disk** requires confirmation: it runs the saved game again and clears temporary edits. Studio never merges unsaved work.
+
+![A native save changed the scene and settings. Studio offers a separate reload; both local paths are masked.](docs/gallery/native.png)
+
 ### Place a PNG in a 2D or 3D scene
 
 Choose **Import asset** in Inspect and pick a PNG. Set the sprite’s local position, then review the image, filename and scene text. **Apply to both files** creates one PNG and edits the scene. Reload the preview separately to run the result. [Supported media, Undo and permissions](roam/README.md#import-asset--varlık-ekle).

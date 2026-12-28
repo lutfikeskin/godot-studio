@@ -78,14 +78,38 @@ const importResult = obj({
 		}),
 	),
 });
+const preview = obj({
+	url: str(),
+	wasm: str(),
+	zip: str(),
+	token: str(),
+	shelf: opt(shelf),
+	mix: opt(bool()),
+	target: opt(obj({ kind: dimension, x: int(), y: int(), z: opt(int()) })),
+});
+const origin = obj({ folder: path, run: path });
+const diskIssue = opt(
+	union([lit("access"), lit("busy"), lit("failed"), lit("unavailable"), lit("expired"), lit("stale")]),
+);
+const diskReview = obj({
+	ticket,
+	editor: union([lit("off"), lit("available"), lit("running")]),
+	changes: arr(obj({ key: path, kind: union([lit("added"), lit("removed"), lit("changed")]) }), { max: 1026 }),
+	indexChanged: bool(),
+});
 export const Library = studioPlugin.remote("library", {
-	version: 7,
+	version: 8,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
 	methods: {
 		...versionMethods,
+		checkDisk: method(origin, obj({ issue: diskIssue, changed: opt(bool()) })),
+		reviewDisk: method(origin, obj({ issue: diskIssue, review: opt(diskReview) })),
+		discardDisk: method(proof, bool()),
+		launchEditor: method(proof, obj({ issue: diskIssue, started: opt(bool()) })),
+		reloadDisk: method(proof, obj({ issue: diskIssue, frame: opt(preview), project: opt(meta) })),
 		preparePlacement: method(
 			obj({
 				folder: path,
@@ -119,17 +143,8 @@ export const Library = studioPlugin.remote("library", {
 			obj({ folder: path, scene: str({ min: 1, max: 240 }) }),
 			obj({
 				error: opt(str()),
-				frame: opt(
-					obj({
-						url: str(),
-						wasm: str(),
-						zip: str(),
-						token: str(),
-						shelf: opt(shelf),
-						mix: opt(bool()),
-						target: opt(obj({ kind: dimension, x: int(), y: int(), z: opt(int()) })),
-					}),
-				),
+				frame: opt(preview),
+				project: opt(meta),
 			}),
 		),
 	},

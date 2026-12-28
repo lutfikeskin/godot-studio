@@ -23,11 +23,14 @@ import { frameFiles, frameHeaders } from "./assets.ts";
 import { serveFrames } from "./frame-server.ts";
 import { isolatedFrame } from "./isolated.ts";
 import { StageLaunch } from "./launch.ts";
-import { createProject, isWav, libraryError, projectPack, readProject } from "./library.ts";
+import { createProject, isWav, libraryError, readProject } from "./library.ts";
+import { nativeEditor } from "./native-editor.ts";
+import { type PreviewPack, previewPack } from "./native-index.ts";
+import { nativeService } from "./native-server.ts";
 import { framePath, studioPlugin } from "./plugin.ts";
 import { pngReview, pngTarget } from "./png-review.ts";
 import { Library } from "./projects.ts";
-import { type ResourceShelf, resourceShelf } from "./resource-cards.ts";
+import { resourceShelf } from "./resource-cards.ts";
 import { sourceCatalog } from "./source-server.ts";
 import { versionService } from "./version-service.ts";
 import { serveVersionVault, VersionVault } from "./version-vault.ts";
@@ -118,6 +121,7 @@ export default defineFacet((host) => {
 		});
 	});
 	const sources = sourceCatalog();
+	const disk = nativeService(sources, lensFiles, nativeEditor());
 	const imports = pngReview(sources, lensFiles);
 	serveFrames(host, sources, lensFiles);
 	host.serve(
@@ -148,7 +152,37 @@ export default defineFacet((host) => {
 		(_params, _principal, _admitted, self) => {
 			const signIns = self.get(SignIns, {});
 			const vault = self.get(VersionVault, {});
+			async function frameFor(signIn: ReturnType<typeof owner>, pack: PreviewPack, ctx: Ctx) {
+				const { files, index, info } = pack;
+				const scene = files.keys().next().value;
+				if (!scene) throw Error();
+				const token = randomUUID();
+				const { url } = await signIns.urlToken({ signIn, path: assetPath(opaque) }, ctx);
+				const wasm = await signIns.urlToken({ signIn, path: assetPath("stage.wasm") }, ctx);
+				const frame = {
+					url,
+					wasm: wasm.url,
+					zip: pack.zip.toString("base64"),
+					token,
+					shelf: resourceShelf(files, scene),
+					target: pngTarget(files, scene),
+					mix: [...files.keys()].some(isWav),
+				};
+				sources.record(token, signIn, info.folder, files, index);
+				return frame;
+			}
 			return {
+				checkDisk: (input, ctx) => disk.check(owner(ctx.principal), input),
+				reviewDisk: (input, ctx) => disk.review(owner(ctx.principal), input),
+				discardDisk: async ({ ticket }, ctx) => disk.discard(owner(ctx.principal), ticket),
+				launchEditor: ({ ticket }, ctx) => disk.launch(owner(ctx.principal), ticket, ctx.abortSignal),
+				reloadDisk: async ({ ticket }, ctx) => {
+					const signIn = owner(ctx.principal);
+					const reply = await disk.reload(signIn, ticket);
+					if ("issue" in reply) return reply;
+					const { pack } = reply;
+					return { frame: await frameFor(signIn, pack, ctx), project: pack.info };
+				},
 				listVersions: (_, ctx) => versions.list(versionOwner(ctx.principal), async (args) => vault.list(args, ctx)),
 				prepareVersion: (input, ctx) => versions.prepare(versionOwner(ctx.principal), input),
 				discardVersion: async ({ ticket }, ctx) => versions.discard(versionOwner(ctx.principal), ticket),
@@ -197,24 +231,8 @@ export default defineFacet((host) => {
 					const caller = ctx.principal;
 					if (caller?.kind !== "person" || !caller.signIn) throw forbidden("Sign in required");
 					try {
-						const bridge = await lensFiles();
-						let target: ReturnType<typeof pngTarget>;
-						let mix = false;
-						const token = randomUUID();
-						const signIn = caller.signIn;
-						let shelf: ResourceShelf | undefined;
-						const zip = (
-							await projectPack(folder, scene, bridge, (root, files) => {
-								sources.record(token, signIn, root, files);
-								// No second disk read, extra files or additional game execution.
-								shelf = resourceShelf(files, scene);
-								target = pngTarget(files, scene);
-								mix = [...files.keys()].some(isWav);
-							})
-						).toString("base64");
-						const { url } = await signIns.urlToken({ signIn: caller.signIn, path: assetPath(opaque) }, ctx);
-						const wasm = await signIns.urlToken({ signIn: caller.signIn, path: assetPath("stage.wasm") }, ctx);
-						return { frame: { url, wasm: wasm.url, zip, token, shelf, target, mix } };
+						const pack = await previewPack(folder, scene, await lensFiles());
+						return { frame: await frameFor(caller.signIn, pack, ctx), project: pack.info };
 					} catch (e) {
 						return { error: libraryError(e) };
 					}

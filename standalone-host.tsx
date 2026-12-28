@@ -17,6 +17,7 @@ export { ExpandMoreIcon } from "@earendil-works/elanor-icons-react/expand-more";
 export { FolderOpenIcon } from "@earendil-works/elanor-icons-react/folder-open";
 export { HomeIcon } from "@earendil-works/elanor-icons-react/home";
 export { LayersIcon } from "@earendil-works/elanor-icons-react/layers";
+export { OpenInNewIcon } from "@earendil-works/elanor-icons-react/open-in-new";
 export { RestartAltIcon } from "@earendil-works/elanor-icons-react/restart-alt";
 export { UndoIcon } from "@earendil-works/elanor-icons-react/undo";
 export function ErrorLine({ text }: { text?: string }) {
