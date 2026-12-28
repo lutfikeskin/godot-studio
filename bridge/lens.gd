@@ -270,7 +270,7 @@ func receive(args: Array) -> void:
     if args.size()!=1 or not args[0] is String:
         return
     var msg = JSON.parse_string(args[0])
-    if not msg is Dictionary:
+    if not msg is Dictionary or not msg.get("op") is String:
         return
     if msg.get("op")=="cancel" and preview:
         flying = false
@@ -291,9 +291,15 @@ func receive(args: Array) -> void:
         return
     # Never retarget a delayed command after reload_current_scene. The host
     # can issue a new pause for the next run once it sees the replacement.
-    if run.is_empty() or msg.get("run")!=run or not is_instance_valid(current) or current!=get_tree().current_scene or not current.is_inside_tree():
+    if run.is_empty() or not msg.get("run") is String or msg.run!=run:
+        return
+    if not is_instance_valid(current) or current!=get_tree().current_scene or not current.is_inside_tree():
         return
     var op = msg.get("op")
+    # A placement query must never cancel a live gizmo drag, even on stale input.
+    if op=="place_point":
+        place_point(msg)
+        return
     var id := str(msg.get("id",""))
     if op not in ["index","page"] and moves.active():
         moves.cancel()
@@ -405,6 +411,91 @@ func receive(args: Array) -> void:
 
 static func valid_serial(value: Variant) -> bool:
     return typeof(value) in [TYPE_FLOAT,TYPE_INT] and value>0 and value<=9007199254740991 and floor(value)==value
+
+func place_point(msg: Dictionary) -> void:
+    if not preview or not ready_for_picks or not get_tree().paused or flying or moves.active():
+        return
+    if tree_dirty or force_reset or outline.scene!=current or current.is_queued_for_deletion():
+        return
+    for key in msg:
+        if key not in ["channel","op","run","rev","request","u","v"]:
+            return
+    if msg.has("channel") and (not msg.channel is String or msg.channel!="host.1"):
+        return
+    if not valid_serial(msg.get("rev")) or msg.rev!=outline.revision:
+        return
+    if not valid_serial(msg.get("request")) or msg.request>2147483647:
+        return
+    for value in [msg.get("u"),msg.get("v")]:
+        if typeof(value) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(value) or value<0 or value>1:
+            return
+    var reply := {"type":"placement","run":run,"rev":outline.revision,"request":msg.request}
+    var local := drop_coordinates(msg.u,msg.v)
+    if local.is_finite() and maxf(absf(local.x),absf(local.y))<=LIMIT:
+        var x := roundf(local.x*1000.0)/1000.0
+        var other := roundf(local.y*1000.0)/1000.0
+        reply.point = {"x":x,"y":0,"z":other} if current is Node3D else {"x":x,"y":other}
+    emit(reply)
+
+static func valid_determinant(value: float) -> bool:
+    return value!=0 and is_finite(value)
+
+# The Web canvas fills the frame, but the game may be letterboxed. Use the
+# actual Window size and final transform, including Godot's pixel rounding.
+func drop_coordinates(u: float, v: float) -> Vector2:
+    var view := get_tree().root
+    if get_viewport()!=view or current.get_viewport()!=view or view.size.x<=0 or view.size.y<=0:
+        return Vector2.INF
+    var final := view.get_final_transform()
+    var visible := view.get_visible_rect()
+    if not visible.has_area() or not final.is_finite() or not valid_determinant(final.determinant()):
+        return Vector2.INF
+    var canvas := final.affine_inverse()*Vector2(u*view.size.x,v*view.size.y)
+    # The global canvas transform affects 2D drawing, not the game bounds or 3D.
+    var screen := view.global_canvas_transform*canvas
+    # Normalized coordinates include both endpoints, unlike Rect2.has_point.
+    if not screen.is_finite() or not visible.encloses(Rect2(screen,Vector2.ZERO)):
+        return Vector2.INF
+    if current is Node2D:
+        var transform: Transform2D = current.get_global_transform_with_canvas()
+        if not transform.is_finite() or not valid_determinant(transform.determinant()):
+            return Vector2.INF
+        return transform.affine_inverse()*canvas
+    if current is Node3D and not view.disable_3d and is_instance_valid(eye) and eye==view.get_camera_3d():
+        return ground_coordinates(current,(screen-visible.position)/visible.size)
+    return Vector2.INF
+
+func ground_coordinates(scene: Node3D, uv: Vector2) -> Vector2:
+    if not eye.is_inside_tree() or eye.is_queued_for_deletion():
+        return Vector2.INF
+    if not eye.global_transform.is_finite() or not valid_determinant(eye.global_basis.determinant()):
+        return Vector2.INF
+    if not scene.global_transform.is_finite() or not valid_determinant(scene.global_basis.determinant()):
+        return Vector2.INF
+    if not is_finite(eye.near) or not is_finite(eye.far) or eye.near<=0 or eye.far<=eye.near:
+        return Vector2.INF
+    # Invert the camera's actual projection, including asymmetric frustum
+    # offsets. Parameterize the ray by camera depth for near/far clipping.
+    var projection := eye.get_camera_projection()
+    if not is_finite(projection.x.x) or not is_finite(projection.y.y) or projection.x.x<=0 or projection.y.y<=0:
+        return Vector2.INF
+    var camera := scene.global_transform.affine_inverse()*eye.get_camera_transform()
+    var x := (2.0*uv.x-1.0+projection.z.x)/projection.x.x
+    var y := (1.0-2.0*uv.y+projection.z.y)/projection.y.y
+    var ortho := eye.projection==Camera3D.PROJECTION_ORTHOGONAL
+    var ray := Vector3.FORWARD if ortho else Vector3(x,y,-1)
+    var origin := camera*Vector3(x,y,0) if ortho else camera.origin
+    var direction := camera.basis*ray
+    # Measure parallelism in camera space: nonuniform root scaling must
+    # not turn an ordinary viewing angle into a grazing ray.
+    var normal := camera.basis.transposed().y
+    if not direction.is_finite() or absf(direction.y)<=0.000001*normal.length()*ray.length():
+        return Vector2.INF
+    var depth := -origin.y/direction.y
+    if not is_finite(depth) or depth<eye.near or depth>eye.far:
+        return Vector2.INF
+    var hit := origin+direction*depth
+    return Vector2(hit.x,hit.z)
 
 func edit_history(redo: bool) -> void:
     point = Vector2.INF

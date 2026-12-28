@@ -17,6 +17,8 @@ type Props = {
 	shelf: ResourceShelf;
 	scene: string;
 	quote: (item: ResourceCard) => void;
+	place?: (card: ResourceCard) => void;
+	eligible?: (card: ResourceCard) => boolean;
 	blocked: boolean;
 	start: (e: DragEvent<HTMLButtonElement>, card: ResourceCard) => void;
 	clear: () => void;
@@ -115,17 +117,23 @@ export function AssetBrowser(props: Props) {
 	);
 }
 
-function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
+function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, clear }: Props) {
 	const language = useLanguage();
 	const t = browserCopy[language];
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState("");
 	const [start, setStart] = useState(0);
 	const [selection, select] = useState<ResourceCard>();
-	const results = useMemo(() => filterCards(shelf.cards, kind, query, language), [shelf, kind, query, language]);
-	const page = results.slice(start, start + PAGE);
-	// A quote must refer to the exact card still visible in this snapshot and page.
+	const results = useMemo(() => filterCards(shelf.cards, kind, query, language), [shelf.cards, kind, query, language]);
+	const page = useMemo(() => results.slice(start, start + PAGE), [results, start]);
+	// A removed source may never receive dragend. A replacement snapshot may
+	// even reuse the same button for a different card with the same key.
+	useLayoutEffect(() => {
+		if (page.length) return clear;
+	}, [clear, page]);
+	// Both actions must refer to the exact card still visible in this snapshot and page.
 	const item = page.find((card) => card === selection);
+	const canPlace = place && eligible;
 	function turn(offset: number) {
 		setStart(offset);
 		select(undefined);
@@ -186,6 +194,7 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 					<Cards
 						start={lift}
 						clear={clear}
+						eligible={canPlace}
 						key={`${start}:${kind}:${query}`}
 						page={page}
 						scene={scene}
@@ -219,19 +228,44 @@ function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 								)}
 							</div>
 							{blocked && <output>{t.preparingSession}</output>}
-							<Button
-								density="compact"
-								hierarchy="secondary"
-								data-testid="asset-quote"
-								type="button"
-								disabled={blocked}
-								onClick={() => quote(item)}
-							>
-								{t.quote}
-							</Button>
+							<div className={s.assetActions}>
+								<Button
+									density="compact"
+									hierarchy="secondary"
+									data-testid="asset-quote"
+									type="button"
+									title={t.quoteHint}
+									disabled={blocked}
+									onClick={() => quote(item)}
+								>
+									{t.quote}
+								</Button>
+								{place && eligible?.(item) && (
+									<Button
+										density="compact"
+										hierarchy="secondary"
+										data-testid="asset-place"
+										type="button"
+										title={t.placeHint}
+										aria-haspopup="dialog"
+										onClick={(e) => {
+											if (!e.isTrusted || e.detail > 1) return;
+											// The button goes away while the dialog is open.
+											// Give native focus restoration a stable anchor.
+											e.currentTarget
+												.closest("section")
+												?.querySelector<HTMLButtonElement>('button[data-key][aria-pressed="true"]')
+												?.focus({ preventScroll: true });
+											place(item);
+										}}
+									>
+										{t.place}
+									</Button>
+								)}
+							</div>
 						</div>
 					) : (
-						<div className={s.assetHint}>{t.assetHint}</div>
+						<div className={s.assetHint}>{canPlace && page.some(canPlace) ? t.assetPlaceHint : t.assetHint}</div>
 					)}
 				</div>
 			) : (
@@ -246,6 +280,7 @@ function Cards({
 	page,
 	start,
 	clear,
+	eligible,
 	scene,
 	selected,
 	select,
@@ -253,6 +288,7 @@ function Cards({
 	page: ResourceCard[];
 	start: Props["start"];
 	clear: Props["clear"];
+	eligible?: Props["eligible"];
 	scene: string;
 	selected?: ResourceCard;
 	select: (item: ResourceCard) => void;
@@ -300,7 +336,7 @@ function Cards({
 					aria-pressed={card === selected}
 					aria-label={`${card.key} · ${card.key === scene ? t.launchScene : t.kinds[card.kind]}`}
 					tabIndex={cursor === i ? 0 : -1}
-					title={`${card.key} · ${t.dragToAgent}`}
+					title={`${card.key} · ${eligible?.(card) ? t.dragToSceneOrAgent : t.dragToAgent}`}
 					draggable
 					onDragStart={(e) => start(e, card)}
 					onDragEnd={clear}

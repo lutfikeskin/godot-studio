@@ -470,6 +470,20 @@ export function Projects({
 		return response.value.frame;
 	}
 	const png: PngActions = {
+		async preparePlacement(run, key, sha256, x, y, z) {
+			if (!held || !active) return { issue: "access" };
+			const request = {
+				folder: active.info.folder,
+				run,
+				key,
+				sha256,
+				x: Math.round(x * 1000),
+				y: Math.round(y * 1000),
+				z: z === undefined ? undefined : Math.round(z * 1000),
+			};
+			const reply = await action.overlap((ctx) => held.plain.preparePlacement(request, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
 		async prepare(run, key, data, x, y, z) {
 			if (!held || !active) return { issue: "access" };
 			const request = {

@@ -171,6 +171,8 @@ function mountDraft(
 	return zip;
 }
 
+export class MediaResourceConflict extends Error {}
+
 // Verify the whole saved project would still fit Project Review and the
 // owner's source export, not just the chosen launch scene's smaller closure.
 export function checkMediaCapacity(
@@ -179,16 +181,27 @@ export function checkMediaCapacity(
 	key: string,
 	data: Buffer,
 	bridge: ReadonlyMap<string, Buffer>,
+	existing = false,
 ) {
 	if (source.length > fileLimit || data.length > fileLimit) throw Error();
-	const draft = { ...s, images: new Map(s.images), sounds: new Map(s.sounds), models: new Map(s.models) };
-	mediaGroup(key, draft.images, draft.sounds, draft.models).set(key, data);
+	let draft = s;
+	if (existing) {
+		// capture already validated this set, including its combined quotas.
+		// Never substitute bytes for an existing key, even during preflight.
+		if (!mediaGroup(key, s.images, s.sounds, s.models).get(key)?.equals(data)) throw Error();
+	} else {
+		draft = { ...s, images: new Map(s.images), sounds: new Map(s.sounds), models: new Map(s.models) };
+		mediaGroup(key, draft.images, draft.sounds, draft.models).set(key, data);
+		validateTextures(draft.images);
+		validateSounds(draft.sounds);
+		validateModels(draft.models);
+	}
 	const files = new Map([...s.files].map(([name, f]) => [name, f.text]));
 	files.set(s.scene, source.toString("utf8"));
 	if (!fits(draft, files)) throw Error();
-	validateTextures(draft.images);
-	validateSounds(draft.sounds);
-	validateModels(draft.models);
+	// Existing placements can reuse an authored ExtResource UID. Another
+	// scene outside both launch closures can claim that same ID by an alias.
+	if (existing && checkResources(files, s.main, s.mainUid).issue) throw new MediaResourceConflict();
 	if (s.main !== s.scene) mountDraft(draft, files, s.main, bridge, "lens");
 }
 export function inventory(s: Snapshot, ticket: string): Manifest {

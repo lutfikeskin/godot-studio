@@ -71,6 +71,7 @@ export type Command =
 	| { op: "move"; id: "on" | "off" }
 	| { op: "revert"; key: number; stamp: number }
 	| { op: "check_changes"; request: number }
+	| { op: "place_point"; request: number; u: number; v: number }
 	| { op: "page"; id: string; offset: number }
 	| { op: "index" }
 	| { op: "quote"; id: string; request: number }

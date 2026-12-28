@@ -44,6 +44,8 @@ import {
 } from "./references.ts";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
+import ds from "./scene-drop.module.css";
+import { useSceneDrop } from "./scene-drop.ts";
 import s from "./studio.module.css";
 import { type Feedback, studioCopy } from "./studio-copy.ts";
 import { type ChangeRow, changeReference } from "./visual.ts";
@@ -489,6 +491,30 @@ export function Studio({
 	}>();
 	const port = useRef<MessagePort | undefined>(undefined);
 	const resource = game?.scene;
+	const [widthMode, compact] = useState(0);
+	const overlay = right && widthMode > 0;
+	const covered = overlay || (widthMode === 2 && left);
+	const importRun =
+		scene?.run &&
+		scene.resource === `res://${game?.scene}` &&
+		source?.scene === resource &&
+		source?.cycle === cycle &&
+		!error &&
+		scene.mode === "inspect"
+			? scene.run
+			: undefined;
+	const noPosition = useCallback(() => setFeedback("noPosition"), []);
+	const placement = useSceneDrop({
+		run: game?.png && !moving && !checking && !binding && !covered ? importRun : undefined,
+		rev: outline?.rev,
+		session: sessionKey,
+		cycle,
+		target: source?.target,
+		shelf: source?.shelf,
+		send,
+		fail: noPosition,
+	});
+	const receivePosition = useEffectEvent((data: unknown) => placement.receive(data));
 	// The user can click Inspect on the old tree while Godot is already
 	// running a replacement. Retry just that pause once, never replay inputs,
 	// selections or edits. No timer or relaxed run check in the bridge.
@@ -539,6 +565,7 @@ export function Studio({
 				return;
 			}
 			const kind = (data as { type?: unknown } | null)?.type;
+			if (kind === "placement" && token) return receivePosition(data);
 			if (
 				kind === "drag" &&
 				data &&
@@ -669,6 +696,7 @@ export function Studio({
 	}, [feedback]);
 	function send(cmd: Command) {
 		if (!["check_changes", "page", "index"].includes(cmd.op)) cancelCheck();
+		if (!["place_point", "page", "index"].includes(cmd.op)) placement.cancel();
 		if (game) {
 			if (scene?.run && outline) {
 				if (cmd.op === "mode")
@@ -711,7 +739,13 @@ export function Studio({
 			return;
 		append(assetReference(card, scene.run, lang));
 	}
-	const drag = useResourceDrag(!playing && !binding && !error ? scene?.run : undefined, sessionKey, attachResource);
+	const drag = useResourceDrag(
+		!playing && !binding && !error ? scene?.run : undefined,
+		sessionKey,
+		attachResource,
+		placement.drop,
+		placement.eligible,
+	);
 	function quoteChanges(rows: ChangeRow[]) {
 		if (
 			!scene ||
@@ -755,7 +789,7 @@ export function Studio({
 		else changePreview([reference]);
 	}
 	const body = useRef<HTMLDivElement>(null);
-	const [widthMode, compact] = useState(0);
+
 	useLayoutEffect(() => {
 		if (!body.current) return;
 		let initial = true;
@@ -772,8 +806,7 @@ export function Studio({
 		resize.observe(body.current);
 		return () => resize.disconnect();
 	}, []);
-	const overlay = right && widthMode > 0;
-	const covered = overlay || (widthMode === 2 && left);
+
 	const agentButton = useRef<HTMLButtonElement>(null);
 	const inspectorButton = useRef<HTMLButtonElement>(null);
 	useLayoutEffect(() => {
@@ -1038,6 +1071,11 @@ export function Studio({
 								allow={game ? undefined : "autoplay"}
 							/>
 						)}
+						{drag.placing && importRun && !covered && (
+							<div className={ds.target} data-testid="placement-target" {...drag.sceneTarget}>
+								<span>{source?.target?.kind === "Sprite3D" ? t.sceneDrop3d : t.sceneDrop2d}</span>
+							</div>
+						)}
 						{!error && !scene && (
 							<output className={s.loading}>
 								<WorkingMark working />
@@ -1083,6 +1121,8 @@ export function Studio({
 										start={drag.start}
 										clear={drag.clear}
 										quote={attachResource}
+										place={placement.choose}
+										eligible={placement.eligible}
 									/>
 								)}
 							{game.png && (
@@ -1091,16 +1131,9 @@ export function Studio({
 									api={game.png}
 									folder={game.folder}
 									scene={game.scene}
-									run={
-										scene?.run &&
-										scene.resource === `res://${game.scene}` &&
-										source?.scene === resource &&
-										source?.cycle === cycle &&
-										!error &&
-										!playing
-											? scene.run
-											: undefined
-									}
+									run={importRun}
+									placement={placement.placement}
+									onPlacementReady={placement.setReady}
 									target={source?.target}
 									locked={
 										playing ||

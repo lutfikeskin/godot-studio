@@ -35,7 +35,16 @@ Open a local project and choose **Assets** (Varlıklar) below the Inspect viewpo
 
 Combine up to eight frozen asset and node references (32,000 UTF-16 code units including separators). Use **Expand** (Genişlet) or **Edit** (Düzenle) to see the full text, reorder or remove items. Repeating the same reference in a run keeps its original snapshot; remove it first to update it. Old-run references stay labeled as historical. The local preview belongs to one project session, not the entire application, and is not saved across reloads. Only inserted drafts use Pi’s normal history and storage.
 
-The drawer stays read-only. To place a new asset, use the separate import action rather than dragging a card into the scene.
+## Place in scene · Sahneye yerleştir
+
+To reuse a packaged PNG, WAV or OBJ in the launch scene:
+
+1. In Inspect, drag its card onto the **game viewport**, not the agent panel. Or select the resource and choose **Place in scene** (Sahneye yerleştir) to enter a position without dragging. For files that aren't in the drawer, use **Import asset** instead. Dropping files from the desktop is not supported.
+2. Check the root-local coordinates. In 2D the starting point accounts for the visible canvas, camera and root transform. In 3D it's the camera ray's intersection with local **Y = 0**, not the nearest mesh. Model cards need a 3D scene. The letterbox and rays that miss the plane don't give valid positions. You can change any axis before review.
+3. **Review placement** shows the asset path and digest, generated node name and before/after scene. For example, if a node named `Crystal` exists, placing `Crystal.obj` can add `Crystal2`. The placement adds one direct child, not a new media file. It reuses a compatible resource declaration where possible. Sound players do not autoplay.
+4. **Apply to scene** writes only the reviewed scene. It does not share anything, run the game, save temporary Inspector changes or refresh the viewport automatically. Reload explicitly to see the new node. Reopen **Import asset** to manage the same guarded 15-minute Undo receipt as an import. Finish or undo that change before placing another asset.
+
+The same scene restrictions as import apply. Reopen the project if the packaged bytes, scene or dependencies have changed. Ambiguous resource paths and native `.import` sidecars for the selected asset block placement; use the native editor in those cases. Don't delete importer settings to force a placement. The final position in Play can differ if scripts move the scene or if you edited the root temporarily.
 
 ## Import asset · Varlık ekle
 
