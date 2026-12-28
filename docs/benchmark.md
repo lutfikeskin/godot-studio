@@ -1,21 +1,23 @@
-# Relay Point · Windows ilk performans karşılaştırması
+# Relay Point · Initial Windows performance comparison
 
-**Amaç:** Bu küçük 3D sahnede, 2D gösterge açıkken Pi’ın içine doğrudan çizilen gerçek Godot Web, 60 kare/s hedefine ulaşabiliyor mu? Bu denemede GPU kullanılırken evet. Daha büyük sahneler, masaüstü oyun uyumluluğu ve macOS için henüz sonuç yok.
+**Can Godot Web reach 60 FPS when rendering directly in Pi?** Yes, in this GPU-accelerated run with a small 3D scene and the 2D HUD enabled. We don't yet have results for larger scenes, desktop game compatibility, or macOS.
 
-| Ortam | Ortalama motor FPS | 1 sn p95 kare aralığı (min–maks) | rAF p95 | Seçim medyan / p95 |
+| Environment | Mean engine FPS | p95 frame interval per 1 s window (min–max) | p95 rAF interval | Selection latency (median / p95) |
 |---|---:|---:|---:|---:|
-| Godot 4.7.2 Windows, GL Compatibility | 476,1 | 2,6–3,4 ms | — | — |
-| Bağımsız Chrome, WASM/WebGL 2 | 173,8 | 7,2–19,5 ms | 10,9 ms | 11,6 / 15,8 ms |
-| Pi Roam 1.12.0, aynı Chrome + WebGL 2 | 143,5 | 9,1–11,5 ms | 10,8 ms | 12,0 / 18,8 ms |
+| Godot 4.7.2 for Windows, GL Compatibility | 476.1 | 2.6–3.4 ms | — | — |
+| Standalone Chrome, WASM/WebGL 2 | 173.8 | 7.2–19.5 ms | 10.9 ms | 11.6 / 15.8 ms |
+| Pi Roam 1.12.0, same Chrome + WebGL 2 | 143.5 | 9.1–11.5 ms | 10.8 ms | 12.0 / 18.8 ms |
 
-## Yöntem
+## Method
 
-- Windows, NVIDIA GeForce RTX 3060 Ti. Web: Chrome 159.0.8154.113, headless, donanım hızlandırmalı ANGLE / Direct3D 11. Pi: izole test sunucusu, kullanıcının Pi kurulumu değil. Web hedefi tek iş parçacıklı, resmi release şablonu. Masaüstü: aynı demo projesinin geçici kopyasını Godot çalıştırılabilir dosyasıyla, headless olmadan, ekran dışına konumlandırılmış pencerede çalıştırma. Bu bir masaüstü release export kıyaslaması değil.
-- Üç durumda da 704 × 672 iç çözünürlük, aynı sabit kamera, kristal animasyonu, gölgeler ve 2D gösterge. 3 saniyelik ısınmanın ardından 8 adet yaklaşık birer saniyelik pencere, ortam başına tek koşu. Godot `RenderingServer.frame_post_draw` sinyalinde `Time.get_ticks_usec()` ile duvar saati aralığı. FPS = toplam kare / toplam saniye. Tablodaki kare aralığı değerleri, her pencere için ayrı hesaplanan p95’lerin en küçüğü ve en büyüğü. Tarayıcıda ayrıca `requestAnimationFrame` aralıkları alındı. Bunlar GPU bitişini, fiziksel monitöre basılan kare sayısını veya klavye gecikmesini ölçmez.
-- Sonra Playwright ile kristal ve gezgin dönüşümlü olarak 30 kez tıklandı. Çerçevedeki `pointerdown` başlangıcından, dış sayfadaki Inspector metni değişimine (`MutationObserver`) kadar ölçüldü. İşletim sistemi öncesi giriş ve ekranın ışık üretmesi bu ölçümün dışındadır. Masaüstü sürümde eşdeğer bir React Inspector olmadığı için bu değer karşılaştırılamaz.
-- Pi’ın standart sayfa testinde Chromium `--disable-gpu` ile açılır. Microsoft Basic Render Driver’ın bu sahnede yaklaşık 20 FPS vermesi bu yüzdendir. Bu test fonksiyonellik içindir. Performans koşusu aynı test sunucusunu GPU etkin Chrome ile açar ve kullanılan gerçek adaptörü kaydeder. Donanım hızlandırması varsayılmamalıdır.
-- Ham sonuç: `docs/windows-relay.json`. Tekrarlama: `npm run build` ardından `npm run bench` (özel Node ve Godot sürümleri için `README.md`). Kullanılan dosyalar: `scripts/benchmark.mjs`, `godot/relay.gd`. Test görüntüleri: `docs/pi-studio.png`, `docs/level-complete.png`.
+- **Setup:** Windows, NVIDIA GeForce RTX 3060 Ti. Both web runs used headless Chrome 159.0.8154.113 with hardware-accelerated ANGLE / Direct3D 11 and Godot's official single-threaded web release template. The Pi run used an isolated test server, not the user's Pi installation. On desktop, the Godot executable ran a temporary copy of the same demo in a window positioned off-screen, not in headless mode. This was not a benchmark of a desktop release export.
+- **Workload:** All three runs used a 704 × 672 internal resolution, the same fixed camera, an animated crystal, shadows, and a 2D HUD. We ran each environment once, with a 3-second warm-up followed by eight windows of about one second each.
+- **Frame timing:** We used `Time.get_ticks_usec()` to measure elapsed time between Godot's `RenderingServer.frame_post_draw` signals. FPS = total frames / total seconds. We calculated the p95 frame interval separately for each window and report the lowest and highest of those p95 values. In the browser, we also measured `requestAnimationFrame` (rAF) intervals. These timings don't measure GPU completion, frames shown on a physical monitor, or keyboard latency.
+- **Selection:** Playwright then made 30 clicks, alternating between the energy crystal (**Enerji kristali**) and the traveler (**Gezgin**). Timing started at `pointerdown` in the iframe and ended when a `MutationObserver` detected a change to the Inspector text on the parent page. This excludes input latency before the OS receives the event and the time it takes the display to emit light. There's no comparable desktop measurement because the desktop version has no equivalent React Inspector.
+- **GPU check:** Pi's standard page test checks functionality and launches Chromium with `--disable-gpu`. That explains the roughly 20 FPS we saw with the Microsoft Basic Render Driver in this scene. The performance run opens the same test server in GPU-enabled Chrome and records the adapter actually used. Don't assume hardware acceleration is active.
+- **Reproduction:** Run `npm run build` followed by `npm run bench`. See [`README.md`](../README.md) for Node and Godot version requirements. The benchmark uses [`scripts/benchmark.mjs`](../scripts/benchmark.mjs) and [`godot/relay.gd`](../godot/relay.gd).
+- **Raw results:** [`docs/windows-relay.json`](windows-relay.json). **Screenshots:** [`docs/pi-studio.png`](pi-studio.png) and [`docs/level-complete.png`](level-complete.png).
 
-## Ne kanıtlamaz?
+## What this doesn't establish
 
-Bu, tek bir sahnenin kısa süreli fizibilite deneyi. Sonuçlar arasındaki farkı yalnız Pi’a yüklemek veya doğrudan çizimin her koşulda masaüstü kadar hızlı olacağını varsaymak doğru olmaz. Bir sonraki karşılaştırmada yük altında hareketli kamera, büyük 2D ve 3D projeler, 1080p/HiDPI, tekrar koşuları, CPU/GPU ve bellek kullanımına ek olarak gerçek ekrana kadar gecikme ölçülmeli. Native özellikleri gerektiren projeler için görüntü ve giriş yolu kararı henüz verilmedi.
+This was a short feasibility test of one scene. We can't attribute the entire performance gap to Pi or assume that direct rendering will always match desktop performance. The next comparison should include a moving camera under load, large 2D and 3D projects, 1080p/HiDPI, and repeated runs. It should measure CPU, GPU, and memory use as well as latency all the way to the physical display. We haven't chosen a display and input path for projects that require native features.

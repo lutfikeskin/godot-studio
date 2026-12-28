@@ -1,0 +1,50 @@
+# Development workflow
+
+This is a private development repository. Use English for changesets, documentation, internal comments and review notes. Preserve the product's localized labels and real game text. Work on one independently verifiable increment at a time.
+
+## The phase loop
+
+1. **Define the outcome.** Write a player-visible acceptance scenario, including a failure case. Record significant choices, rationale, scope and alternatives in [the decision log](docs/decisions.md). Prefer a reversible default when the tradeoff is unclear.
+2. **Implement.** Keep the engine authoritative. Use public Pi plugin contracts. Never add a dependency on an MCP server. Separate observation, sharing, execution and file approval. A playtest must not write gameplay state or use test-only shortcuts.
+3. **Test.** For bugs, first demonstrate failure on the previous version. Run focused tests, then the affected integration suites with disposable projects, a separate Pi test server and headless Chrome or Godot. Never use a person's real game as a fixture. Do not run the native window lab unattended.
+4. **Review the diff independently.** Ask a fresh reviewer to inspect correctness, permissions, stale state, lifecycle, cleanup, performance and test coverage. Include evidence and file/line references. Verify findings against the code.
+5. **Fix and recheck.** Add regression cases for confirmed issues. Rerun failed and affected checks; compare the new behavior with the original acceptance scenario. Performance changes need measurements. Do not skip a failed gate or claim a visual check based solely on node values.
+6. **Refresh the gallery** for a visible milestone. Keep dated or phase-specific test evidence separate from the current gallery. Update the scope and limits in the docs.
+7. **Checkpoint.** Inspect `git diff --check`, the staged file list and the diff. No secrets, local configuration, downloaded engines or caches. Commit a coherent change; when authorized, push without force and verify the remote hash. An installation is a separate operation: stage a candidate, verify its file list and hashes, back up the prior release, reload only Studio, then verify health. Never interrupt unrelated sessions.
+8. **Continue or stop.** Record the revision, checks, known gaps and next step. Respect the active goal's time/turn limits. Do not expand permissions, make a repository public, purchase anything or silently discard uncommitted work.
+
+## Test matrix
+
+After [building](README.md#run-the-standalone-demo), run the applicable commands from the root:
+
+| Command | Coverage |
+| --- | --- |
+| `npm run lint` · `npm run check` | Biome, TypeScript and Pi plugin validation |
+| `npm run test:library` · `npm run test:transactions` | Source packaging, file identity and single-file rollback |
+| `npm run test:workbench` · `npm run test:playtest` | Scene composition, UID resolution, clean import, draft tests and input |
+| `npm run test:scenes` · `npm run test:tree` | Native selection, hierarchy, search and end-to-end selection timing |
+| `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
+| `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
+| `npm run test:viewport` · `npm run test:display` | Standalone demo interaction and display selection logic |
+
+Additional integration runs (POSIX shell or Git Bash):
+
+```sh
+STUDIO_TRIAL=1 npm run test:projects
+STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
+STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects
+```
+
+The test helper for Windows directory junctions is process-local. It does not patch the Pi installation. For a headless Pi benchmark only, use `npm run bench -- pi`. The full benchmark also opens native windows. See the [benchmark notes](docs/benchmark.md). Frame counters measure engine callbacks, not physical display latency.
+
+## Updating the README screenshots
+
+```sh
+npm run gallery
+# Inspect .cache/gallery/ locally.
+npm run gallery -- --publish
+git status --short --untracked-files=all -- docs/gallery
+git diff --stat -- docs/gallery
+```
+
+The harness runs its own temporary Pi, demo and disposable Orbit Post project. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.

@@ -8,6 +8,7 @@
     "pi-roam-plugin"
   ],
   "scripts": {
+    "gallery": "node scripts/gallery.mjs",
     "build": "node scripts/export.mjs",
     "start": "node scripts/serve.mjs",
     "check": "tsc --noEmit && node --import ./scripts/test-links.mjs node_modules/@earendil-works/pi-roam/dist/pi-roam.js plugin check roam",

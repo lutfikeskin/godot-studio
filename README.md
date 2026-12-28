@@ -1,39 +1,55 @@
-# Godot Studio · 0.2 / Projeler
+# Godot Studio
 
-Pi Roam içinde Godot sahnesi, Inspector ve proje oturumları. Godot 4.7.2 WebAssembly + WebGL 2 doğrudan canvas’a çizer. Hazır bir MCP aracı, yerel video aktarımı ya da sahnenin JavaScript’te yeniden yapılmış kopyası yoktur.
+Build, inspect and play Godot games inside Pi Roam. The **real Godot engine** renders the game. The scene tree, Inspector and project conversation sit beside it.
 
-**Pi Home → Godot Studio** ile proje kitaplığını açın. Proje aç / Yeni oyun / Son projeler seçeneklerini, çalıştırma izinlerini ve dosya sınırlarını [eklenti kılavuzu](roam/README.md) ve [0.2 doğrulama notları](docs/projects.md) açıklar.
+**Alpha · Godot 4.7.2 · Pi Roam 1.12 · No MCP server required**
 
-[Kod incelemesi ve düzeltmeler](docs/review-0.2.md) · [Faz 3: salt okunur kare](docs/agent-frame.md) · [Faz 3.2: sahne ağacı ve Pi ölçümleri](docs/scene-engine.md) · [Faz 3.3: GDScript incelemesi](docs/source-review.md) · [Faz 4.1: Review / Apply / Undo](docs/review-editing.md) · [Faz 4.2: Proje kapsamı ve çoklu sahne](docs/project-review.md) · [Faz 4.3: Taslağı oyna, ölç, düzelt](docs/playtest.md) · [R01–R12: Kod incelemesi sonrası doğrulama](docs/review-4.3.md)
+![Relay Point in Inspect mode: scene tree, selected crystal, 3D viewport and quote preview](docs/gallery/inspect.png)
 
-**Örnek oyun:** [Yörünge Postası](examples/orbit-post/project.godot) · [Godot 4 kaynak ZIP](examples/orbit-post.zip). Boş 2D başlangıcından üç sahne ve üç GDScript. Sol/sağ ok: uç, paketi al ve istasyona bırak. R: teslimattan sonra yeniden başla.
+*Select a node to inspect it locally. Preview a quote before adding it to a Pi draft. Selecting an object never sends a message.*
 
-## Ayrı Relay Point demosu
+## Try it
 
-Derlenmiş dosyalar varsa bu dizinde `node scripts/serve.mjs` çalıştırın ve http://127.0.0.1:4378/ adresini açın. Durdurmak için Ctrl+C. Tarayıcı demosu mesaj göndermez; alıntıyı kopyalamanızı sağlar. Pi’a takılan sürüm ise Pi’ın kendi mesaj alanını kullanır. Relay Point iki ortamda da bulunur. Yerel sunucuda Pi proje yöneticisi yoktur.
+If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Building from source does not install it. The current interface is in Turkish. See the [user guide](roam/README.md) for exact labels, controls and permission boundaries.
 
-1. Turuncu kristale veya sol üstteki 2D göstergeye tıklayın. Soldaki sahne ağacı ve Inspector değişir.
-2. Bir nesnenin konumunu değiştirin ve Enter’a basın. Alıntıla’ya basıp sonra konumu değiştirin. Taslak önceki değerleri korur.
-3. Orta tuşla döndürün, Shift + orta tuşla kaydırın, sağ tuş + WASD ile gezinin, tekerlekle yaklaşın. Kamera simgeleri odaklama ve başlangıca dönüş içindir.
-4. Play → WASD ile kristali toplayın → kapıya yaklaşın → E. Inspect ile aynı oyun durumuna geri dönün.
+- **Explore a 3D scene.** Open the Relay Point demo. Orbit with the middle mouse button, pan with Shift + middle mouse, or fly with right mouse + WASD. In Play, collect the crystal and press E at the gate. Return to Inspect without resetting the game.
+- **Open a project.** Choose a trusted local Godot 4 folder or `project.godot`. Inspect 2D and 3D scenes, including HUD elements above a 3D world. Open a scripted node or a reusable scene and follow its dependencies.
+- **Build a game.** Start with a blank 2D or 3D project. Create a project conversation, enable Project Review and describe the game. The agent can stage multiple scripts and scenes in memory. Inspect the proposed files before applying them.
+- **Test before writing.** Separately authorize a bounded playtest. A fresh Godot Web instance runs the draft, receives player inputs and reports observed values. A passing test is not approval to write files.
 
-## Yeniden üretim
+| Review a proposal | Play the result |
+| --- | --- |
+| ![Review dialog with a scene diff and controls to reject or apply a six-file proposal](docs/gallery/review.png) | ![Orbit Post after a successful delivery, with 100 points and the Victory node](docs/gallery/play.png) |
+| Compare the proposed source and the evidence for that revision. | Fly with the arrow keys, pick up the parcel, deliver it and press R to restart. |
 
-- Godot **4.7.2 stable**. Gerekirse `GODOT_BIN` ile çalıştırılabilir dosyayı belirtin. Node.js **26.15.1+** Pi testleri içindir. Yerel sunucu Node 24.22.1 ile de çalışır. Windows’ta Pi’ın kendi Node sürümü kullanılabilir.
-- Kök dizinde `npm ci --ignore-scripts`, ardından `npm run build`. Derleyici resmi Godot paketinden yalnızca tek iş parçacıklı Web şablonunu bir HTTP Range isteğiyle alır, SHA-256 değerini kontrol eder ve .cache altında saklar. Önbellek kullanılamıyorsa 4.7.2 TPZ içindeki templates/web_nothreads_release.zip dosyasını .cache/ içine koyun. Üretim geçici bir proje kopyasında yapılır.
-- `npm run check`: TypeScript ve Pi plugin doğrulaması. Windows’ta Pi’ın test aracının geçici klasörlerindeki dizin bağlantıları için işlem ömrüyle sınırlı junction uyumluluğu kullanılır. Pi kurulumuna yama yapılmaz.
-- `npm run test:viewport`: yerel sunucu, temiz Chrome profili ve gerçek tarayıcı girdisiyle seçim, konum, alıntı, geri alma ve bölüm hedefi. `CHROMIUM_BIN` ile Chrome/Chromium bulunabilir.
-- `npm run test:scenes`: geçici Godot test sahnelerinde 2D, 3D, HUD ve örnek kimlikleri. `npm run test:library`: dosya, paketleme ve iletişim sınırları. `npm run test:projects`: ayrı Pi + headless Chrome’da gerçek proje etkileşimleri.
-- `npm run test:workbench` ve `npm run test:playtest`: UID eşleşmesi, temiz Godot içe aktarımı, sıralı sahne yazımı, paket/Undo kimlikleri ve girişler. Ek tarayıcı senaryosu (Git Bash): `STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects`.
-- `npm run test:agent`: gerçek Pi worker, sahte model ve geçici iki oturumla izin sınırları.
-- `npm run test:page`: bağımsız Pi sunucusunda Home kartı → gerçek iframe → Inspector → Pi başlangıç mesaj alanı ve ayrı bir oturumda Geçit → oturum mesaj alanı. Taslaklar karışmamalı, imzasız ve kullanılmış bağlantılar 401 almalı. Gönder düğmesine basmaz. Her iki testte ekran görüntüleri .cache/ altında.
-- `npm run bench`: masaüstü Godot, bağımsız Web ve GPU etkin test Pi’ında 704×672, 3 saniye ısınma + yaklaşık 8 saniye ölçüm. Masaüstü çalıştırma gerçek bir görüntü sürücüsü kullanır ve kısa süreli bir pencere oluşturur; yalnızca Pi ölçümü için `npm run bench -- pi`. Sonuçlar `.cache/benchmark.json` içinde. İlk koşu için `docs/benchmark.md` dosyasına bakın.
-- Pi için plugin klasörü `roam/`. Giriş: `roam/web.tsx`, görünüm: `roam/studio.tsx`, protokol: `roam/protocol.ts`, gerçek oyun: `godot/relay.tscn`, `godot/relay.gd`. Pi, her dosya için ayrı tek kullanımlık bağlantı verir; `scripts/web-loader.mjs` yalnız dışa aktarılmış JS yükleyicisinde bu yolları çözer. Yerel oyun projesi veya özel içerik statik demo dosyalarına eklenmemelidir. Bkz. `roam/README.md`.
+**Sample:** [Orbit Post — Yörünge Postası](examples/orbit-post/project.godot) · [Download the Godot source ZIP](examples/orbit-post.zip). Three scenes, three scripts and a standard project file. No Studio bridge required to open it in Godot.
 
-## Deneyin sınırları
+## Run the standalone demo
 
-Bu, tasarımın tamamı değil, çalışır bir teknik kesit. Playwright testi gerçek klavye olaylarını otomatik yollar; bağımsız bir modelin her oyunu kendi başına çözdüğü anlamına gelmez. Demo, özel oyun mantığını korur; açılan projelerin 2D/3D ve HUD keşfi ayrı bir genel köprü kullanır. Konum denemeleri bellektedir. Kalıcı sahne yazımı, native editör senkronizasyonu, macOS ölçümleri ve geniş varlık desteği henüz yoktur. Web hedefi tüm masaüstü renderer’larını, C# veya native eklentileri desteklemez.
+Use Godot **4.7.2 stable**, Node.js **26.15.1** and npm. Set `GODOT_BIN` if the engine is not at the expected path. Set `CHROMIUM_BIN` for browser checks if necessary.
 
-FPS ve p95 göstergeleri son aralıktaki gerçek saatle ölçülen `frame_post_draw` çağrılarını gösterir; monitöre ulaşan kare sayısını veya girdiden ekrana gecikmeyi göstermez. Grafik yolu seçilmeden amaçlanan iki platformda da karşılaştırma yapılmalıdır.
+```sh
+npm ci --ignore-scripts
+npm run build
+npm start
+```
 
-Derleme çıktısı Godot Engine içerir: [MIT ve üçüncü taraf bildirimleri](https://godotengine.org/license/).
+Open [localhost:4378](http://127.0.0.1:4378/). The standalone demo supports selection, temporary transforms and copying quotes. For the project library and native agent sessions, install the built [`roam/` plugin](roam/README.md) as a local plugin in Pi Roam, enable it and apply the changes. Check that Godot Studio appears on Home.
+
+The build exports a temporary copy of the demo. It downloads only the matching single-threaded Web template via an HTTP range request and checks its SHA-256 digest. If your network does not support ranges, place the official `templates/web_nothreads_release.zip` from the 4.7.2 export TPZ in `.cache/`. Generated engine files are not tracked.
+
+## Trust and limits
+
+Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
+
+The current scope is small, text-based Godot 4 projects. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, external asset imports, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
+
+## Engineering notes
+
+- [Development workflow, test commands and gallery refresh](CONTRIBUTING.md) · [Decision log](docs/decisions.md)
+- [Projects](docs/projects.md) · [Scene tree and performance](docs/scene-engine.md) · [Rendering experiments](lab/README.md)
+- [Frame sharing](docs/agent-frame.md) · [Script access](docs/source-review.md) · [Single-file Review](docs/review-editing.md)
+- [Multi-file projects](docs/project-review.md) · [Agent playtests](docs/playtest.md)
+- [Initial code review](docs/review-0.2.md) · [Regression fixes R01–R12](docs/review-4.3.md)
+
+Built with [Godot Engine](https://godotengine.org/). See [Godot’s MIT license and third-party notices](https://godotengine.org/license/) for the engine included in generated builds.

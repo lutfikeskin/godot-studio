@@ -1,79 +1,86 @@
-# Godot Studio · Sahne ağacı ve WebGPU araştırması
+# Godot Studio · Scene tree and WebGPU study
 
-**Karar önerisi: React’i ve mevcut oyun görüntüleyicisini koru; tek node’a bakmak için bütün sahneyi taşıma.** Çizim motoru seçimiyle nesne bilgisinin aktarımını iki ayrı karar olarak ele al. Bu çalışma izole bir laboratuvar prototipidir; yüklü eklentide yeni köprü etkinleştirilmedi.
+**Recommendation: Keep React and the existing game viewer. Don't transfer the whole scene to inspect one node.** Treat rendering and object data transfer as separate decisions. This study used an isolated lab prototype. We didn't enable the new bridge in the installed plugin.
 
-## Ne ölçüldü?
+## What did we measure?
 
-Windows, RTX 3060 Ti, Godot 4.7.2 (ed1daf0bf), headless Chrome 159.0.8154.113 ve Node 26.15.1. Web deneyi mevcut tek iş parçacıklı WASM şablonunu, CSP’li opak iframe’i, MessagePort’u, React’in production derlemesini ve Studio’nun NodeTree bileşenini kullanır. Pi kabuğu, sohbet, Inspector formu ve gerçek bir oyunun çizim yükü yoktur. Geçici sunucu sadece 127.0.0.1 üzerinde, geçici bir profille açılır. Kişisel proje veya canlı oturum kullanılmaz.
+We ran the study on Windows with an RTX 3060 Ti, Godot 4.7.2 (`ed1daf0bf`), headless Chrome 159.0.8154.113, and Node 26.15.1. The web test used the existing single-threaded WASM template, an opaque-origin iframe with a Content Security Policy (CSP), a `MessagePort`, the production build of React, and Studio's `NodeTree` component. It excluded the Pi shell, chat, the Inspector form, and the rendering load of a real game. The temporary server listened only on `127.0.0.1`, and the browser used a temporary profile. No personal projects or live sessions were involved.
 
-### 1. Gerçek tarayıcı tıklaması → seçili satır DOM’da
+### 1. Browser click → selected row in the DOM
 
-Playwright, Godot canvas üzerinde iki ayrı 2D Area2D hedefini sırayla tıklar. Hedefler ağacın sonundadır; 10.000’de ikisi de ürünün bugünkü 2.000 sınırının ötesindedir. Girdi Godot’a gider, sonraki fizik adımında mevcut Probe.pick çalışır. Her sonuçta doğru yol, kimlik tutarlılığı, konum, iki çocuk ve toplam kardeş sayısı kontrol edilir. Kısa yol isabetin zaten verdiği açıklamayı kullanır; aynı pakette hedefin içinde bulunduğu 48 çocukluk pencereyi ve hedefin iki çocuğunu getirir. Referans uygulamada Lens.publish çalışır.
+Playwright alternated clicks between two `Area2D` targets on the Godot canvas. Both were at the end of the tree. At 10,000 nodes, both fell beyond the product's 2,000-node limit at the time of the study. Godot received the input and ran the existing `Probe.pick` on the next physics tick. For every result, we checked the path, ID consistency, position, two children, and total sibling count.
 
-Her satır 50 tıklama. Her 25 örnek öncesinde iki ısınma tıklaması. 2.000’de sıra tam → kısa → kısa → tam. Başlangıç iframe pointerdown gözlemi, bitiş ana sayfada senkron React güncellemesi ve yerleşim okuması. Tarayıcının girdi öncesi kuyruğu, monitörde pikselin görünmesi, iframe dışındaki Pi maliyeti ve fiziksel input-to-photon ölçülmez.
+The fast path reused the description returned by the hit test. The same packet included the target's two children and a 48-row window containing the target and its siblings. The reference implementation ran `Lens.publish`.
 
-| Toplam node | Yöntem | DOM satırı | Medyan | p95 | En uzun |
+Each row below represents 50 clicks, with two warm-up clicks before each batch of 25. At 2,000 nodes, the order was full → fast → fast → full. Timing began when the iframe observed `pointerdown` and ended after a synchronous React update and layout read on the parent page. It excluded time in the browser's input queue before `pointerdown`, time for pixels to appear on the monitor, and Pi overhead outside the iframe. This wasn't a physical input-to-photon measurement.
+
+| Total nodes | Method | DOM rows | Median | p95 | Maximum |
 |---:|---|---:|---:|---:|---:|
-| 2.000 | Tam paket + mevcut ağaç | 2.000 | 136,0 ms | 154,2 ms | 183,1 ms |
-| 2.000 | Hedef + pencere | 51 | 10,8 ms | 21,7 ms | 25,4 ms |
-| 10.000 | Hedef + pencere | 51 | 10,8 ms | 20,2 ms | 23,9 ms |
+| 2,000 | Full packet + existing tree | 2,000 | 136.0 ms | 154.2 ms | 183.1 ms |
+| 2,000 | Target + window | 51 | 10.8 ms | 21.7 ms | 25.4 ms |
+| 10,000 | Target + window | 51 | 10.8 ms | 20.2 ms | 23.9 ms |
 
-Bu düzende medyan 12,6 kat iyileşti. **p95 hâlâ 60 Hz’deki tek kare süresinden yüksek.** Bu sonucun tamamını UI kazancı saymak doğru değil: tam yolda veri React’e ulaşana kadar medyan 99,0 ms, kısa yolda 8,9 ms geçti. Ana sayfadaki React+yerleşim adımı 32,9 → 2,4 ms. Aşamaların medyanları toplanmaz. İlk bağımsız denemede son sayfada daha az satır vardı (30 ve 14): 2.000’de 145,1 → 10,2 ms, 10.000’de 11,5 ms. Sonraki ölçümde son pencereyi bilerek 48 kardeşle doldurduk. İlk pilotta odağın geri gelmesi test düzeneğinde yanlışlıkla sahne oluşturma komutu sayıldı; veri kaydından önce komut ayrıştırması düzeltildi.
+At 2,000 nodes, the fast path cut median latency by a factor of 12.6. **The p95 still exceeded one frame at 60 Hz.** The UI alone didn't account for the improvement. Median time to reach React fell from 99.0 ms to 8.9 ms, while React and layout on the parent page went from 32.9 to 2.4 ms. Stage medians don't add up to the overall median.
 
-### 2. Veri ve arayüz işini ayıran deney
+In an earlier independent run, the last pages contained only 30 and 14 rows. At 2,000 nodes, the median fell from 145.1 to 10.2 ms. At 10,000, the fast path took 11.5 ms. For the results above, we deliberately filled the last window with 48 siblings. In the first pilot, the test harness mistook the return of focus for a command to create a scene. We fixed command parsing before recording data.
 
-Bu tablo tıklama deneyi **değil**. Isınmış tarayıcıda ana sayfadaki istekten ağaç DOM güncellemesine kadar. Her yöntem 25 örnek; ilk 2 hariç. İki nesne arasında geçiş. İlk sayfa ve varsa tam ağaç önceden okundu. Kısa yolda gereken detay veya satırların aitliği ayrıca kontrol edildi. Mevcut ve kısa yolda veri kapsamı aynı değildir.
+### 2. Separating data processing from UI work
 
-| 2.000 düz Node2D | Medyan / p95 | Açıklama |
+This was **not a click test**. In a warmed-up browser, we measured from a request on the parent page to the tree's DOM update. We alternated between two objects and recorded 25 samples per method, excluding two initial warm-ups. The first page and, where applicable, the full tree were already loaded. On the fast path, we also verified that the details or rows belonged to the expected objects. The full and fast paths didn't return the same amount of data.
+
+| Flat tree of 2,000 `Node2D` nodes | Median / p95 | Notes |
 |---|---:|---|
-| Tam veri, tam ağaç | 133,4 / 164,6 ms | 628.880 ASCII bayt |
-| Tam veri, sadece 48 çocuk satırı + kök | 104,3 / 119,6 ms | Verinin tamamı okunup doğrulandı, sonra kesildi |
-| Tek detay, önceden alınmış tam ağacı yeniden çiz | 35,9 / 45,5 ms | 2.000 DOM satırı |
-| Tek detay, önceden alınmış dar ağaç | 2,9 / 4,3 ms | 397 bayt, 49 satır |
-| Tek detay + aynı yanıtta yeni 48 satır | 3,3 / 4,8 ms | 3.417 bayt |
-| Tam veri, JSON anahtar sıralaması kapalı | 131,0 / 151,4 ms | Yapısal sorun değişmedi |
+| Full data, full tree | 133.4 / 164.6 ms | 628,880 ASCII bytes |
+| Full data, render only 48 child rows + root | 104.3 / 119.6 ms | Read and validate all data before slicing |
+| One node's details, redraw the cached full tree | 35.9 / 45.5 ms | 2,000 DOM rows |
+| One node's details, use the cached window | 2.9 / 4.3 ms | 397 bytes, 49 rows |
+| One node's details + 48 fresh rows in the same response | 3.3 / 4.8 ms | 3,417 bytes |
+| Full data, JSON key sorting disabled | 131.0 / 151.4 ms | The underlying problem remained |
 
-Karma 2.000 sahnesinde (2D, 3D, Control, script ve sinyal; çoğu dal kapalı) ilk yöntem 121,7 ms, yalnız arayüzü daraltmak 123,5 ms, detay + 48 satır 3,4 ms. Küçük farklardan kesin sıralama çıkarılmamalı. 10.000’de mevcut tam işlem zaten kesildiği için geçersiz bir tam ağaç karşılaştırması yapılmadı.
+In a mixed scene of 2,000 nodes (2D, 3D, `Control`, scripts, and signals, with most branches collapsed), the first method took 121.7 ms. Limiting only the UI took 123.5 ms, and returning details plus 48 rows took 3.4 ms. Small differences don't establish a reliable ranking. At 10,000 nodes, the existing full path truncated the data, so a full-tree comparison wouldn't have been valid.
 
-### 3. Önceki 89 ms nereden geliyordu?
+### 3. Where did the earlier 89 ms go?
 
-Mevcut Lens.publish ve Probe.snapshot test paketinde kronometrelendi. Üretim kaynakları değiştirilmedi. Yerel headless Godot’ta 2.000 düz node: tarama ve nesne açıklamaları 31,45 ms, köprü biçimine dönüşüm 15,20 ms, JSON 31,98 ms, fonksiyondan dönüş ve geçici verinin bırakılması yaklaşık 9,24 ms. Toplamın medyanı **87,74 ms**. Önceki 88,87 ms ile tutarlı. Bu aşamaların hiçbirinde React yok.
+We timed the existing `Lens.publish` and `Probe.snapshot` in the test package without changing production sources. In native headless Godot with 2,000 nodes in a flat tree, traversal and object descriptions took 31.45 ms, conversion to the bridge format 15.20 ms, JSON serialization 31.98 ms, and function return and cleanup of temporary data about 9.24 ms. The median total was **87.74 ms**, consistent with the earlier 88.87 ms. None of these stages involved React.
 
-Web’de aynı tam paketin üretimi ve JS’e teslimi 99,4 ms; 31,5 ms tarama, 14,7 ms ikinci biçim, 32,4 ms JSON, 14,9 ms teslim, 6,6 ms dönüş dahil. JS içindeki JSON.parse ve postMessage çağrıları teslimin içinde. Saat hassasiyeti nedeniyle 0,1 ms altı Web süreleri kesin değildir.
+On the web, producing the same full packet and handing it to JavaScript took 99.4 ms. The stage timings were 31.5 ms for traversal, 14.7 ms for format conversion, 32.4 ms for JSON, 14.9 ms for handoff, and 6.6 ms for return. Handoff includes the `JSON.parse` and `postMessage` calls in JavaScript. Timer resolution makes web timings below 0.1 ms imprecise.
 
-- Godot var_to_bytes ile tam veri Web’de medyan 65,0 ms ve 1.076.356 bayt. Bu, **ikili veriyi aktarmadan ve çözmeden** elde edilen iyimser sınır; JSON’a karşı tam bir taşıma karşılaştırması değil. Engine’in 4.7.2 JavaScriptObject çağrı yolunda PackedByteArray doğrudan bir JS ArrayBuffer olarak çevrilmiyor.
-- Tüm ağacın yalnız kimlik, ad, tip ve çocuk sayısından oluşan ön sıralı dizisi bile 2.000’de 10,8 ms; 10.000’de 42,4–45,0 ms. İlk açılış, arama ve kurtarma için parçalara bölünmeli, tıklama sırasında hazırlanmamalı.
-- 50 ekleme ve 50 kaldırma + tek sayfa okuma testinde Web üretim medyanı düz 2.000’de 1,6 ms; düz 10.000’de 2,0 ms. Bu, kısa süreli ve nihai durumu değişmeyen yapay bir dalga. Sürekli yüksek hareket için güvence değil.
-- Karma sahnede tek hedef + ebeveyn + ilk 12 çocuğun nesne açıklamasını üretip iletme süresi 2.000’de 1,0 ms, 10.000’de 1,2 ms. Diğer sahne örneklerini bulma, metni oluşturma veya agent’a gönderme dahil değil.
+- With Godot's `var_to_bytes`, the full data set took a median of 65.0 ms on the web and occupied 1,076,356 bytes. This optimistic estimate **excludes binary transfer and decoding**. It's not an end-to-end transport comparison with JSON. In Godot 4.7.2, the `JavaScriptObject` call path doesn't convert a `PackedByteArray` directly to a JavaScript `ArrayBuffer`.
+- Even a preorder array of the entire tree with only ID, name, type, and child count took 10.8 ms at 2,000 nodes and 42.4–45.0 ms at 10,000. Build it in chunks for initial load, search, and recovery, not on click.
+- For 50 additions and 50 removals followed by one page read, median generation time on the web was 1.6 ms for a flat tree of 2,000 nodes and 2.0 ms for 10,000. This short synthetic burst left the final state unchanged. It doesn't predict performance under sustained changes.
+- In the mixed scene, generating and delivering descriptions of a target, its parent, and its first 12 children took 1.0 ms at 2,000 nodes and 1.2 ms at 10,000. This excludes finding other scene instances, composing the text, and sending it to an agent.
 
-## Teknoloji kararı
+## Technology choices
 
-| Seçenek | Değerlendirme |
+| Option | Assessment |
 |---|---|
-| Godot WebGL 2 + React + küçük, sürümlü cevaplar | **İlk tercih.** Harcanan işi azaltır. Ortak düğüm verisi, Inspector ve agent yetkilendirmesi ayrı kalır. |
-| React yerine ham DOM, başka bir UI kütüphanesi veya WebGPU ile özel liste | UI payını azaltabilir ama Godot’un ürettiği tam paketi ortadan kaldırmaz. GPU tabanlı liste, metin, erişilebilirlik, odak, klavye ve Pi tema davranışını ayrıca gerektirir. |
-| WebGPU ile Godot sahnesini çizmek | Deneyde tarayıcı ve izole iframe ayrı ayrı WebGPU adapter döndürdü. Ancak Godot 4.7.2’nin resmi web dışa aktarımı Compatibility/WebGL 2 kullanıyor. WebGPU bir ayar değişikliği değil. Ayrı bir renderer/fork maliyeti bu CPU sorunuyla gerekçelendirilemez. WebGPU hız testi yapılmadı. |
-| Worker / SharedArrayBuffer | Daha sonra aramayı veya sabit veri işlemeyi boşaltabilir. Godot’un etkin SceneTree’sini işçi thread’den güvenle tarama çözümü değil. Mevcut çerçevede worker-src none. Güvenlik politikalarını değiştirmeden önce gerçekten ihtiyaç gösterilmeli. |
-| GDExtension, C++ veya özel WASM modülü | Güçlü aday, ancak önce iş miktarını düşür. Web’e özgü derleme, ek dışa aktarım ayarları ve izolasyon gereksinimleri bulunuyor. Bunlar ölçülmedi. |
-| Native Godot + ayrı kontrol kanalı | Forward+ gibi uyumluluk ihtiyaçları için deney hattı kalsın. Aynı tam tarama native’de de 87,74 ms. Eski [720p deneyinde](viewport-720p.md) video yolunun ek gecikmesi vardı. |
-| Yalnızca .tscn veya statik dizin | Arama ve kaynak eşlemesinde yardımcı. Runtime oluşan/silinen nesnelerde canlı motorun yerini alamaz. |
+| Godot WebGL 2 + React + small, versioned responses | **First choice.** Reduces the work required. Keeps shared node data, the Inspector, and agent authorization separate. |
+| Replace React with direct DOM updates, another UI library, or a custom WebGPU list | Could reduce UI time but wouldn't eliminate Godot's full packet. A GPU-rendered list would also need its own text, accessibility, focus, keyboard, and Pi theme support. |
+| Render the Godot scene with WebGPU | Both the host page and the isolated iframe independently obtained a WebGPU adapter. But Godot 4.7.2's official web export uses Compatibility/WebGL 2. Switching to WebGPU isn't a settings change. This CPU bottleneck doesn't justify a separate renderer or fork. We didn't benchmark WebGPU. |
+| Worker / `SharedArrayBuffer` | Could offload search or processing of static data later. It doesn't make it safe to traverse Godot's active `SceneTree` from a worker thread. The iframe's CSP specifies `worker-src 'none'`. Establish a need before changing security policies. |
+| GDExtension, C++, or a custom WASM module | A strong candidate, but reduce the workload first. Web-specific builds, extra export settings, and isolation requirements weren't evaluated. |
+| Native Godot + separate control channel | Keep this as an experimental option for compatibility needs such as Forward+. The same full scan still took 87.74 ms natively. The video path added latency in the [earlier 720p experiment](viewport-720p.md). |
+| `.tscn` files alone or a static index | Useful for search and source matching, but can't replace the live engine for objects created or deleted at runtime. |
 
-## Önerilen yön değişikliği
+## Proposed design changes
 
-1. **Godot tek doğruluk kaynağı.** İlk yanıt yalnız kök, sayaçlar ve görünür pencereler. Açılan dal veya kaydırma için parentId + offset + limit. Fare isabetinde ikinci kez bütün sahneyi ya da seçilen nesneyi okumak yerine isabetle gelen açıklama ve sınırlı yolu kullan. Kapalı dallardan seçimde görünür aralığı seçime taşı.
-2. **Modeli ve görünümü ayır.** TypeScript tarafında kimlik anahtarlı kısmi dizin. React’te yalnız görünür satırlar ve küçük taşma payı; satır kimliği, klavye gezinmesi, odak, otomatik açma ve ağaç erişilebilirliği korunur. Node adını ya da satır indeksini hedef kimliği yapma. Prototipte pencere kesiliyor; tam sanal kaydırma henüz geliştirilmedi.
-3. **Yapısal ve anlık bilgileri ayır.** node_added, node_removed, node_renamed ve açık dallardaki child_order_changed ile kirli dalları işaretle. Sinyal içinde tekrar tarama yapma. İnceleme ve Play sırasında farklı güncelleme bütçeleri kullan. tree_changed yalnızca emniyet işareti; yapıyı değil sadece konumu değiştirmek bu sinyali tetiklemedi. Seçili konum, görünürlük ve script bilgisi gerektiğinde ayrıca okunmalı. Godot gerektiğinde çocuk önbelleğini yeniden kurar; sayfalama her durumda sabit zaman vaat etmez.
-4. **Güvenli geri kazanım.** Her yanıt run + istek sırası + yapı sürümü taşımalı. Eski çalışmayı bırak; sıralama açığı veya yanlış sürümde ilgili dalı tekrar al. Yeniden adlandırma ve taşıma halinde alt yol önbelleğini geçersizleştir. Her yazmada geçerli instance, yol ve beklenen değer tekrar doğrulansın. Kimlikler metin kalsın. Uzun aramalarda ve paylaşılan kaynak eşleştirmelerinde parçalı, zaman bütçeli dizin kullan. Bulunmayan ve henüz taranmayan farklı durumlardır.
-5. **Alıntı ayrı ve sabit.** Görünen sayfayı sahnenin tamamı sayma. Alıntı anında motorun aynı karesinden hedef + ebeveyn + en çok 12 çocuk, geçerli dizinden en çok 4 eş örnek al; eksikse belirt. Sonradan önizlemeyi sessizce büyütme. Seçim agent’a veri açmamalı. Var olan açık paylaşım iznini değiştirme.
+1. **Keep Godot as the source of truth.** Return only the root, counts, and visible windows in the first response. Use `parentId` + `offset` + `limit` when expanding a branch or scrolling. On a mouse hit, reuse the description and a bounded path instead of rereading the whole scene or even the selected object. If the selection is in a collapsed branch, move the visible window to it.
+2. **Separate the model from the view.** Keep a partial index keyed by ID in TypeScript. Render only visible rows plus a small buffer in React. Preserve row identity, keyboard navigation, focus, automatic expansion, and tree accessibility. Never identify a target by node name or row index. The prototype slices out a window but doesn't yet implement full virtual scrolling.
+3. **Separate structure from live properties.** Flag affected branches on `node_added`, `node_removed`, and `node_renamed`. On expanded branches, also watch `child_order_changed`. Don't rescan inside a signal handler. Give Inspect and Play different update budgets. Use `tree_changed` only as a fallback: changing position alone didn't trigger it. Read the selection's position, visibility, and script information separately as needed. Godot rebuilds its child cache when necessary, so paging isn't guaranteed to take constant time.
+4. **Recover safely.** Include the run, request sequence, and structure version in every response. Discard results from previous runs. On a sequence gap or version mismatch, fetch the affected branch again. Invalidate cached descendant paths after renames and moves. Before every write, recheck the current instance, path, and expected value. Keep IDs as strings. For long searches and matching instances of shared resources, build the index in chunks with a time budget. Distinguish “not found” from “not scanned yet.”
+5. **Keep quotes separate and frozen.** Don't treat the visible page as the whole scene. When the user quotes a node, capture the target, its parent, and up to 12 children in one engine frame. Include up to 4 counterparts from the current index and flag incomplete results. Don't silently expand the preview later. Selecting a node must not expose data to the agent. Keep the existing explicit sharing permission.
 
-## Sınırlar ve sonraki karar testi
+## Limitations and next acceptance test
 
-Bu deney bir protokol önerisini ölçer; kaydırma, arama, sürekli değişen çok derin ağaç, programlı konum değişiklikleri, raycast’li büyük 3D oyun, tam Pi oturumları ve macOS için eşdeğerlik kanıtı değildir. Yeniden adlandırma, yeniden ebeveynleme, sıralama ve silinip aynı yolla oluşturulma kontrolleri iki motorda geçti; tam bir delta uygulayıcısı henüz yok. Gerçek Pi içinde geçici projede aynı koşulları tekrar ölçmeden, yanlış seçim ve eksik alıntı testlerini geçmeden ürünün 2.000 sınırını kaldırma. Önerilen ilk kabul hedefi: 2.000 ve 10.000’de tıklama → seçili satır p95 < 25 ms, yanlış hedef 0; ayrı olarak kare süreleri ve kaydırma ölçülsün.
+This experiment measured a proposed protocol. It didn't establish equivalent behavior for scrolling, search, very deep trees that change continuously, programmatic position changes, a large 3D game with raycasts, full Pi sessions, or macOS. Native and web builds both passed checks for renaming, reparenting, reordering, and deleting and recreating a node at the same path. The prototype didn't yet implement the full logic for applying incremental updates.
 
-## Kaynaklar ve tekrar
+Before lifting the product's 2,000-node limit, repeat these measurements in Pi with a temporary project and pass the tests for incorrect selections and incomplete quotes. Proposed initial targets at both 2,000 and 10,000 nodes: click → selected row p95 < 25 ms and zero incorrect targets. Measure frame times and scrolling separately.
 
-- [Godot 4.7 web dışa aktarımı](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_web.html#webgl-version) · [4.7.2 web görüntü sürücüsü](https://github.com/godotengine/godot/blob/4.7.2-stable/platform/web/display_server_web.cpp#L1134-L1153) · [MDN WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API)
-- [Godot debugger: sahne ağacı ve nesneler ayrı istekler](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/debugger/scene_debugger.cpp#L163-L184). Godot’un kendi ağacı da tam gönderilebilir; burada benimsediğimiz ayrım, detay isteminin bağımsız olmasıdır.
-- [SceneTree olayları](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/scene_tree.cpp#L151-L172) · [çocuk sıralama](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/node.cpp#L564-L583) · [çocuk önbelleği](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/node.cpp#L1786-L1817)
-- [Etkin ağaç ve thread güvenliği](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html#scene-tree) · [JavaScriptBridge argüman dönüşümü](https://github.com/godotengine/godot/blob/4.7.2-stable/platform/web/javascript_bridge_singleton.cpp#L212-L243) · [React: harici veri deposuna abonelik](https://react.dev/reference/react/useSyncExternalStore)
-- Depo kökünde, mevcut 4.7.2 WASM çıktısıyla: node lab/tree-study/runner.mjs native web clicks. Node 26, Godot 4.7.2, Chrome. Gerektiğinde GODOT_BIN, CHROMIUM_BIN, REPS ayarlanabilir. Sonuçlar .cache/turn/ altına yazılır. Testler yüklü Pi’ı ve oyun projelerini kullanmaz. [Ölçüm özeti ve kaynak hash’leri](tree-study.json). Mikro ölçümlerde diziler medyan ve p95; tıklama ölçümlerinde ayrıca maksimum. ASCII deneme paketinde karakter ve UTF-8 bayt sayısı eşittir.
+## Sources and reproduction
+
+- [Godot 4.7 web export](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_web.html#webgl-version) · [4.7.2 web display driver](https://github.com/godotengine/godot/blob/4.7.2-stable/platform/web/display_server_web.cpp#L1134-L1153) · [MDN WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API)
+- [Godot debugger: separate requests for the scene tree and objects](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/debugger/scene_debugger.cpp#L163-L184). Godot can also send its own tree in full. The distinction we adopted is that object details can be requested independently.
+- [SceneTree events](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/scene_tree.cpp#L151-L172) · [Child ordering](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/node.cpp#L564-L583) · [Child cache](https://github.com/godotengine/godot/blob/4.7.2-stable/scene/main/node.cpp#L1786-L1817)
+- [Active tree and thread safety](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html#scene-tree) · [JavaScriptBridge argument conversion](https://github.com/godotengine/godot/blob/4.7.2-stable/platform/web/javascript_bridge_singleton.cpp#L212-L243) · [React: subscribing to an external store](https://react.dev/reference/react/useSyncExternalStore)
+- From the repository root, with the existing 4.7.2 WASM build, run `node lab/tree-study/runner.mjs native web clicks`. Use Node 26, Godot 4.7.2, and Chrome. Set `GODOT_BIN`, `CHROMIUM_BIN`, and `REPS` as needed. Results go to `.cache/turn/`. The tests don't use the installed Pi instance or game projects.
+- [Measurement summary and source hashes](tree-study.json). Microbenchmark arrays contain the median and p95. Click measurements also include the maximum. For the ASCII test packet, the character count equals the UTF-8 byte count.

@@ -40,6 +40,19 @@ page.on("console", (m) => {
 		console.log(m.type(), m.text().slice(0, 230).replace(/\?\S+/g, "?…"));
 });
 const find = (sel) => page.locator(sel);
+const gallery = process.env.STUDIO_GALLERY === "1";
+const studio = () => find("section[aria-labelledby]").filter({has:find('button[aria-label="Inspector paneli"]')});
+async function galleryDemo() {
+    await find("[data-demo]").click();
+    await find('[data-node="Beacon"]').click({timeout:45000});
+    await find('[data-testid=inspector]').getByText("/root/Relay/Beacon",{exact:true}).waitFor();
+    await click("Alıntıla");
+    await find("[data-add-quote]").waitFor();
+    await page.waitForFunction(()=>document.querySelector("footer")?.textContent?.includes("FPS"));
+    await studio().screenshot({path:".cache/gallery/inspect.png",animations:"disabled"});
+    await click("Projeler");
+    await find("#game-folder").waitFor();
+}
 const click = (label) => page.getByRole("button", { name: label, exact: true }).click();
 const fields = () =>
 	page.evaluate(() =>
@@ -201,6 +214,12 @@ async function buildGame(){
     await dialog.getByRole("button",{name:/main\.tscn/}).click();
     assert((await find("[data-testid=bundle-diff] [data-part=after]").innerText()).includes(orbit?"hud.tscn":"status.tscn"));
     await page.screenshot({path:orbit?".cache/orbit-diff.png":".cache/multi-diff.png"});
+    if(gallery){
+        // Show only the real dialog, without the absolute test project path.
+        const localPath=dialog.locator("small").filter({hasText:"Proje: "});
+        assert.equal(await localPath.count(),1);
+        await dialog.screenshot({path:".cache/gallery/review.png",animations:"disabled",mask:[localPath],maskColor:"#eceeed"});
+    }
     assert.deepEqual(read(),initial);
     await click("Paketi uygula");
     await dialog.getByText("Dosyaya uygulandı",{exact:false}).waitFor();
@@ -262,6 +281,15 @@ async function buildGame(){
     try{await victory.waitFor({timeout:8500});}finally{await page.keyboard.up("ArrowRight");}
     await page.waitForTimeout(120);
     await page.screenshot({path:orbit?".cache/orbit-won.png":".cache/beacon-won.png"});
+    if(gallery){
+        await click("Agent paneli");
+        await find('[aria-label="Agent paneli"][aria-pressed="false"]').waitFor();
+        await studio().locator("aside").last().waitFor({state:"hidden"});
+        await page.waitForTimeout(250);
+        await studio().screenshot({path:".cache/gallery/play.png",animations:"disabled"});
+        await click("Agent paneli");
+        await mouse(360,240);
+    }
     if(orbit){
         await page.keyboard.press("r");
         await victory.waitFor({state:"detached"});
@@ -301,6 +329,7 @@ try {
 	await page.goto(origin + "/?app=lutfy.godot.app");
 	await find("#game-folder").waitFor();
 	await page.screenshot({ path: ".cache/home-projects.png" });
+	if(gallery)await galleryDemo();
 	if(!process.env.ONLY_WORKBENCH){
 	await find("#game-folder").fill(join(copy, "project.godot"));
 	await find("[data-scan]").click();

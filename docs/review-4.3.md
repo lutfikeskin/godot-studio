@@ -1,45 +1,47 @@
-# Godot Studio · Faz 4.3 sonrası düzeltmeler
+# Godot Studio · Fixes after Phase 4.3
 
-**R01–R12: 12/12 düzeltildi ve regresyon testleri geçti.** Eski sürümde gözlenen hatalar aşağıda kapanış sonuçlarıyla birlikte kayıtlıdır. Windows, Godot 4.7.2, Pi Node 26.15.1, geçici Pi sunucuları ve başsız Chrome. Deneylerde gerçek kullanıcı projelerine yazılmadı.
+**R01–R12: All 12 issues were fixed and passed regression testing.** This report records the failures observed in the earlier version and the results after each fix. Tests ran on Windows with Godot 4.7.2, Pi’s bundled Node.js 26.15.1, temporary Pi servers, and headless Chrome. No tests wrote to real user projects.
 
-## Godot'a teslim edilen oyun
+## Opening the exported game in Godot
 
-Eski sürümde aynı ext_resource satırında pilot.tscn yolu ve original.tscn kimliği bir aradayken Web taslak sürümü hareketli Pilot’u, temiz Godot içe aktarımı hareketsiz eski nesneyi yüklüyordu. Yeni kontrolde çelişki hem testten hem paket önerisinden önce reddedildi, 3 hak da kaldı. Testte UID düzeltmesi taslakta ayrı ve görünür bir düzenlemeydi; sunucu kimlikleri kendiliğinden değiştirmiyor.
+In the earlier version, a single `ext_resource` line could pair the path to `pilot.tscn` with the UID of `original.tscn`. The Web draft loaded the moving Pilot, but a clean Godot import loaded the old, stationary object. The new check rejected the mismatch before either a playtest or a bundle submission, leaving all three attempts available. Correcting the UID was a separate, visible draft edit in the test. The server does not rewrite UIDs automatically.
 
-| 2,15 sn sağ ok | Studio | İndirilen ZIP'ten temiz Godot |
+| Right Arrow held for 2.15 seconds | Studio | Clean Godot import from the downloaded ZIP |
 |---|---|---|
-| Önce, çelişkili referans | x=600, Victory | x=96, Victory yok |
-| Sonra, aynı çelişki | Test ve öneri reddedildi | Uygulanmadı |
-| Sonra, referans düzeltilince | x=600, Victory, “Signal found!” | pilot.tscn, x=600, Victory, “Signal found!” |
+| Before the fix, conflicting reference | x=600, `Victory` | x=96, no `Victory` |
+| After the fix, same conflict | Playtest and submission rejected | Not applied |
+| After correcting the reference | x=600, `Victory`, “Signal found!” | `pilot.tscn`, x=600, `Victory`, “Signal found!” |
 
-Ayrı bir senaryoda ana sahne ayarı doğrudan UID idi. Review → uygula → kaynak ZIP’i → boş klasöre aç → başsız Godot --import → ana UID’yi çöz → instantiate zinciri z_main.tscn → b.tscn ve x=9 sonucunu verdi. Yalnız içe aktarma çıkış koduna bakılmadı.
+A separate scenario specified the main scene by UID. The test went through Review → Apply → export source ZIP → extract to an empty folder → run Godot with `--headless --import` → resolve the main UID → instantiate. The test checked more than the import exit code: it verified that `z_main.tscn` instantiated `b.tscn` at x=9.
 
-[Taslak testi](review-4.3-passed.png) · [SpinBox sonrası açık önizleme](review-4.3-spin.png)
+[Draft playtest](review-4.3-passed.png) · [Preview still open after selecting a SpinBox](review-4.3-spin.png)
 
-## Kapanış ölçütleri
+## Acceptance criteria
 
-| Bulgu | Düzeltme ve tekrar testi |
+| Finding | Fix and retest |
 |---|---|
-| R01 | Metin sahne/kaynak kimliği ile yol birlikte doğrulanıyor. Bağlantı sorgusu çelişkili hedefe resolved demiyor. Taslak testinden, submit, kaynak ZIP’i ve seçili sahne paketlemesinden önce kontrol. test/uid.test.mjs ve test/review-play.mjs. |
-| R02 | Ana UID’nin tek bir sahneye çözülmesi ve aynı sahnede korunması gerekli. Başlık kaybı, değişikliği, yinelenen UID ve yorumdaki sahte eşleşme engellendi. Yolla belirtilen ana sahne geçiyor. test/uid.test.mjs. |
-| R03 | Diskteki dizinin aygıt ve dosya kimliği ilk kopyaya, çakışma kontrolüne ve Undo kaydına bağlı. Aynı içerikli başka kopyaya yalnız dosya ekleyen paket dahi yazılmadı. Uygulama sırasında taşınan dizin ve aynı dosyayla değişen kök de denendi. test/commit-review.test.mjs. |
-| R04 | SpinBox’ın dahili metin alanı ve okları genel kontrole seçilir; sahne açık ve sonraki seçim çalışır. Gerçek Godot ve Pi tarayıcısında doğrulandı. test/scene.test.mjs ve scripts/project-test.mjs. |
-| R05 | Örtüşen yerel transform yazımları son ayara uyar. Gerçek Godot önceden +57,29578° ve Y=50 okurken artık −45° ve Y=−4, ölçek Y=3 okudu. Satır yorumları ve script sırası korundu. test/scene-build.test.mjs. |
-| R06 | Motor tanısında “error” alt dizisine değil hata önekine bakılıyor. “WARNING: No errors detected” testi kesmedi. Gerçek parse hatası satır 2 ile hata, sıfır hız x=96 ile başarısızlık, düzeltilmiş oyun başarı olarak ayrıldı. test/trial.test.mjs ve tarayıcı. |
-| R07 | Uygula ve Undo emekliye ayrılan dosya kimliğinin yazma kanıtını iptal ediyor. Onaylı eski kopya okunabilir ama onunla ikinci bir öneri hazırlanamaz. Yeni önizleme ve onay gerekli. test/review-desk.test.mjs. |
-| R08 | Kilit ile tek betik önerme uygunluğu ayrı. Proje Review, bekleyen öneri, Undo veya salt okunur kaynakta analiz seçeneği korunuyor. Sunucu ve arayüz aynı uygunluk bilgisini kullanıyor. test/review-desk.test.mjs. |
-| R09 | Aynı Windows yolu için yazım eşleşmesi tek başına izin vermiyor. Yerel cihaz ve fiziksel klasör doğrulanıp diskte açılıştaki kanonik konum kullanılıyor. Oturum yetkisi oturumun gerçek yoluna bağlı. Harf durumu Pi worker üzerinden; ayraç ve son çizgi Pi sözleşmesinin izin verdiği sunucu katmanında sınandı. test/review-desk.test.mjs. |
-| R10 | Aynı PackedScene iç içe kullanıldığında çocuk veya üst düğüm, eş örnek diye ikinci kez gönderilmiyor. İki yöndeki alıntı ve paylaşım tekil. test/scene.test.mjs. |
-| R11 | Aynı yapısal sürümdeki script değişiklikleri açık ve hazırlanan dizinlere yansıyor. Play → Inspect gerektiğinde eski dizini bırakıyor; ekranda olmayan düğüm de sonraki aramada doğrulandı. Normal seçimde tam ağaç aktarımı yok. test/outline.test.mjs, test/scene.test.mjs. |
-| R12 | Tek betik işlemi ikinci taramada geçici dizini saymıyor; önceden doğrulanan hedefin bayt ve dosya kimliğini yeniden denetliyor. 2.048 girişte Undo başarılı. test/commit-review.test.mjs. |
+| R01 | Studio validates UIDs and paths together for text scenes and resources. A dependency query no longer marks a conflicting target as `resolved`. The check runs before draft playtests, `submit`, source ZIP export, and packaging the selected scene. `test/uid.test.mjs` and `test/review-play.mjs`. |
+| R02 | The main UID must resolve to exactly one scene and stay with that scene. Tests rejected missing or changed headers, duplicate UIDs, and false matches in comments. A main scene specified by path still passed. `test/uid.test.mjs`. |
+| R03 | Studio records the project directory’s device and file IDs in the initial snapshot and uses them for conflict checks and Undo. It refused to write even a creation-only bundle to a byte-identical copy. Tests also covered moving the directory during Apply and replacing the root while keeping the same file. `test/commit-review.test.mjs`. |
+| R04 | Clicking the internal text field or arrows of a `SpinBox` selects the public `SpinBox` control. The scene stays open and the next selection works. Verified in Godot and in Pi’s browser UI. `test/scene.test.mjs` and `scripts/project-test.mjs`. |
+| R05 | When local transform edits overlap, the last setting wins. Godot previously read a rotation of +57.29578° and Y=50. After the fix it read −45°, Y=−4, and a Y scale of 3. Line comments and script order were preserved. `test/scene-build.test.mjs`. |
+| R06 | Studio checks engine diagnostics for an error prefix rather than the substring `error`. `WARNING: No errors detected` did not interrupt the test. A real parse error on line 2 produced `error`, zero speed at x=96 produced `failed`, and the fixed game produced `passed`. `test/trial.test.mjs` and browser tests. |
+| R07 | Apply and Undo invalidate the proof of write access tied to the previous file identity. The approved snapshot remains readable, but the agent cannot use it for a second proposal. A new preview and approval are required. `test/review-desk.test.mjs`. |
+| R08 | The Review lock is separate from eligibility to propose a single-script edit. Analysis remains available during Project Review, while a proposal or Undo record exists, and for read-only sources. The server and UI use the same eligibility information. `test/review-desk.test.mjs`. |
+| R09 | Matching Windows path strings alone do not grant access. Studio verifies the local device and physical folder, then uses the canonical path recorded at launch for disk operations. Session access is tied to the session’s actual path. Tests covered case differences through the Pi worker and path separators and trailing slashes at the server layer where Pi’s contract permits them. `test/review-desk.test.mjs`. |
+| R10 | When instances of the same `PackedScene` are nested, Studio no longer sends a child or parent a second time as a peer. Quotes and shared data contain no duplicates in either direction. `test/scene.test.mjs`. |
+| R11 | Script changes that leave the tree’s structural revision unchanged now reach both the active index and any index being built. Switching from Play to Inspect discards the old index when needed. A subsequent search also verified the update for an off-screen node. Ordinary selections do not transfer the full tree. `test/outline.test.mjs` and `test/scene.test.mjs`. |
+| R12 | The second scan in a single-script transaction excludes its own temporary directory and rechecks the previously verified target’s bytes and file identity. Undo succeeded with 2,048 entries. `test/commit-review.test.mjs`. |
 
-## Tekrar çalıştırma
+## Rerun results
 
-- npm run lint, npm run check temiz. npm run test:library 12, test:transactions 6, test:workbench 36, test:playtest 23, test:scenes 39, test:display 2, test:agent 7, test:page 1. **126 geçti, 0 başarısız, 0 atlandı.**
-- Ayrı 121 saniyelik Pi worker tekrarında bekleyen öneri iptal edildi; oturum koruması kullanıcının çıkışına kadar sürdü. Bu tekrar sayıya eklenmedi.
-- Git Bash: STUDIO_TRIAL=1 npm run test:projects · STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects · STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects. Ek teslimat/yeniden başlatma senaryosu, ekranlar arası gezinti, Apply ve Undo geçti.
-- npm run test:viewport ve test:tree geçti. RTX 3060 Ti, her boyutta 50 seçim. 2.000 düğümde p50/p95 10,5/14,7 ms; 10.000 düğümde 10,5/14,6 ms. DOM ≤48 satır. Ölçüm seçili satır ve Inspector'ın DOM'a yansımasıdır, fiziksel giriş gecikmesi değildir.
+- `npm run lint` and `npm run check` passed. Test counts: `npm run test:library` 12, `test:transactions` 6, `test:workbench` 36, `test:playtest` 23, `test:scenes` 39, `test:display` 2, `test:agent` 7, `test:page` 1. **126 passed, 0 failed, 0 skipped.**
+- In a separate 121-second Pi worker rerun, the pending proposal was canceled, but the session lock stayed in effect until the user exited Review. This run is not included in the total.
+- Git Bash: `STUDIO_TRIAL=1 npm run test:projects` · `STUDIO_REVIEW_FIXES=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects` · `STUDIO_ORBIT=1 STUDIO_TRIAL=1 ONLY_WORKBENCH=1 npm run test:projects`. The additional delivery/restart scenario, navigation between screens, Apply, and Undo passed.
+- `npm run test:viewport` and `test:tree` passed. On an RTX 3060 Ti, with 50 selections per tree size, p50/p95 was 10.5/14.7 ms for 2,000 nodes and 10.5/14.6 ms for 10,000 nodes. The DOM contained at most 48 rows. These times measure when the selected row and Inspector updated in the DOM, not physical input latency.
 
-## Sınırlar
+## Limits
 
-Desteklenen düz metin .tscn/.tres başlıkları ve sabit yollar. Script ve shader .uid yan dosyaları taranmaz. Web örneğinde editörün UID önbelleği yok; Godot doğru eşlenmiş sahneyi yol üzerinden açarken de uyarı yazabilir. Temiz yerel içe aktarım testi bu yüzden ayrıca var. Dosya işlemleri harici yarışlara karşı çok noktada doğrulanır, işletim sistemi düzeyinde atomik değildir. İşlem sırasında kök taşınırsa yerine konan klasör üzerinden temizlik yapılmaz, kurtarma bilgisi verilir. macOS ve gerçek kullanıcı oyunları sınanmadı.
+UID checks cover supported plain-text `.tscn` and `.tres` headers and static paths. Studio does not scan `.uid` sidecar files for scripts or shaders. The Web instance lacks the editor’s UID cache, so Godot may warn even when it opens the correct scene by path. That’s why the tests also include a clean local import.
+
+Studio checks for concurrent external changes at several points during file operations, but the operations are not atomic at the OS level. If the project root moves during an operation, Studio reports recovery information rather than attempting cleanup through the replacement folder. Neither macOS nor real users’ games were tested.
