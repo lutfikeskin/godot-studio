@@ -17,7 +17,8 @@ const tr = {
 	back: "Geri",
 	launchScene: "Açılış sahnesi",
 	trust: "Bu projeye güveniyorum. Kodun önizlemede çalışmasına izin veriyorum.",
-	trustNote: "Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir. Inspector değişiklikleri dosyalara yazılmaz.",
+	trustNote:
+		"Sahne duraklatılmış açılır. Başlangıç kodu çalışabilir ve bağlı PNG dokularını okuyabilir. Inspector değişiklikleri geçicidir.",
 	openInStudio: "Studio’da aç",
 	projectAction: "Proje işlemi",
 	openProject: "Proje aç",
@@ -35,7 +36,7 @@ const tr = {
 	projectPath: "Klasör veya project.godot yolu",
 	createHint: "Seçtiğin konumda oyun adıyla yeni bir klasör açılır. Mevcut dosyalara yazılmaz.",
 	openHint:
-		"Bu cihazdaki küçük, metin tabanlı Godot 4 projeleri. Haricî varlık, eklenti veya C# gerektirmeyen sahneler.",
+		"Bu cihazdaki küçük Godot 4 projeleri. Metin kaynakları ve küçük PNG dokuları desteklenir. Eklentiler ve C# desteklenmez.",
 	preparing: "Hazırlanıyor…",
 	createFiles: "Proje dosyalarını oluştur",
 	findScenes: "Sahneleri bul",
@@ -77,7 +78,8 @@ export const libraryCopy = {
 		back: "Back",
 		launchScene: "Launch scene",
 		trust: "I trust this project. I allow its code to run in the preview.",
-		trustNote: "The scene opens paused. Startup code may still run. Inspector changes are not saved to disk.",
+		trustNote:
+			"The scene opens paused. Startup code can run and read referenced PNG textures. Inspector changes are temporary.",
 		openInStudio: "Open in Studio",
 		projectAction: "Project action",
 		openProject: "Open project",
@@ -96,7 +98,7 @@ export const libraryCopy = {
 		createHint:
 			"Studio creates a folder with the game’s name in the selected location. Existing files are not changed.",
 		openHint:
-			"Open small, text-based Godot 4 projects on this device. Scenes must not require external assets, plugins or C#.",
+			"Open small Godot 4 projects on this device. Text sources and small PNG textures are supported. Plugins and C# are not.",
 		preparing: "Preparing…",
 		createFiles: "Create project files",
 		findScenes: "Find scenes",

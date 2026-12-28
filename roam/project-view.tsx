@@ -44,6 +44,7 @@ import { localizeIssue } from "./issues.ts";
 import s from "./library.module.css";
 import { libraryCopy } from "./library-copy.ts";
 import { useLanguage } from "./locale.tsx";
+import type { PngActions } from "./png-api.ts";
 import { Library, type ProjectInfo } from "./projects.ts";
 import shell from "./studio.module.css";
 import type { Game } from "./studio.tsx";
@@ -134,6 +135,7 @@ function Editor({
 	draw,
 	save,
 	refresh,
+	png,
 	open,
 	back,
 }: {
@@ -142,6 +144,7 @@ function Editor({
 	save: (row: Recent) => void;
 	refresh: () => Promise<void>;
 	open: Game["open"];
+	png: PngActions;
 	back: () => void;
 }) {
 	const lang = useLanguage();
@@ -253,6 +256,7 @@ function Editor({
 			refresh,
 			choose: (next) => save({ id, scene: next, session }),
 			open,
+			png,
 		},
 	});
 }
@@ -465,6 +469,35 @@ export function Projects({
 		if (!response.value.frame) throw Error(response.value.error ?? "Sahne yüklenemedi.");
 		return response.value.frame;
 	}
+	const png: PngActions = {
+		async prepare(run, key, data, x, y, z) {
+			if (!held || !active) return { issue: "access" };
+			const request = {
+				folder: active.info.folder,
+				run,
+				key,
+				data,
+				x: Math.round(x * 1000),
+				y: Math.round(y * 1000),
+				z: z === undefined ? undefined : Math.round(z * 1000),
+			};
+			const reply = await action.overlap((ctx) => held.plain.preparePng(request, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async apply(ticket) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.applyPng({ ticket }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async undo(ticket) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.undoPng({ ticket }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async discard(ticket) {
+			if (held) await action.overlap((ctx) => held.plain.discardPng({ ticket }, ctx));
+		},
+	};
 	async function refresh() {
 		if (!held || !active) return;
 		const id = active.id;
@@ -484,6 +517,7 @@ export function Projects({
 				save={remember}
 				refresh={refresh}
 				open={open}
+				png={png}
 				back={back}
 			/>
 		);

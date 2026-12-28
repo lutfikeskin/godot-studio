@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
+import { validatePng } from "./png.ts";
 import { resourceKey } from "./resource-ids.ts";
 
 export type ResourceCard = {
 	key: string;
 	bytes: number;
 	sha256: string;
-	kind: "scene" | "script" | "resource" | "shader";
+	kind: "scene" | "script" | "resource" | "shader" | "image";
+	width?: number;
+	height?: number;
 	root?: string;
 	nodes?: number;
 	colors: string[];
@@ -15,6 +18,7 @@ export type ResourceShelf = { cards: ResourceCard[]; total: number };
 
 const kinds = new Map<string, ResourceCard["kind"]>([
 	["tscn", "scene"],
+	["png", "image"],
 	["gd", "script"],
 	["tres", "resource"],
 	["gdshader", "shader"],
@@ -147,8 +151,18 @@ function describe(card: ResourceCard, text: string, eligible: ReadonlyMap<string
 // entries. Only an eligible key in that exact map can become a card or link.
 export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string): ResourceShelf {
 	const eligible = new Map<string, ResourceCard["kind"]>();
+	const dimensions = new Map<string, { width: number; height: number }>();
 	for (const key of files.keys()) {
 		const kind = assetKind(key);
+		if (kind === "image") {
+			try {
+				if (dimensions.size >= 16) continue;
+				const { width, height } = validatePng(files.get(key)!);
+				dimensions.set(key, { width, height });
+			} catch {
+				continue;
+			}
+		}
 		if (kind) eligible.set(key, kind);
 	}
 	const keys = [...eligible.keys()].sort();
@@ -165,7 +179,8 @@ export function resourceShelf(files: ReadonlyMap<string, Buffer>, scene: string)
 			colors: [],
 			links: [],
 		};
-		describe(card, data.toString("utf8"), eligible);
+		if (card.kind === "image") Object.assign(card, dimensions.get(key));
+		else describe(card, data.toString("utf8"), eligible);
 		remaining -= Buffer.byteLength(JSON.stringify(card)) + (shelf.cards.length ? 1 : 0);
 		if (remaining < 0) break;
 		shelf.cards.push(card);

@@ -61,7 +61,8 @@ export function sourceCatalog() {
 		if (!launch || launch.signIn !== signIn || spelling(folder) !== spelling(launch.folder)) return;
 		const rootId = await launch.rootId;
 		if (!rootId || (await directoryId(folder).catch(() => undefined)) !== rootId) return;
-		if (launches.get(token) === launch && launch.until > Date.now()) return { launch, rootId };
+		const live = () => launches.get(token) === launch && launch.until > Date.now();
+		if (live()) return { launch, rootId, live };
 	}
 	async function proof(signIn: string, folder: string, frame: Frame) {
 		const launch = (await lookup(signIn, folder, frame.run))?.launch;
@@ -114,7 +115,14 @@ export function sourceCatalog() {
 	}
 	async function entry(signIn: string, folder: string, run: string) {
 		const found = await lookup(signIn, folder, run);
-		if (found) return { folder: found.launch.folder, scene: found.launch.scene, rootId: found.rootId };
+		if (found)
+			return {
+				folder: found.launch.folder,
+				scene: found.launch.scene,
+				rootId: found.rootId,
+				stamp: found.launch.stamp,
+				live: found.live,
+			};
 	}
 	return { record, preview, proof, entry };
 }

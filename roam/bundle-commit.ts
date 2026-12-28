@@ -1,12 +1,15 @@
 import type { BigIntStats } from "node:fs";
-import { link, lstat, mkdtemp, open, realpath, rename, rmdir, unlink } from "node:fs/promises";
+import { link, lstat, mkdtemp, open, opendir, realpath, rename, rmdir, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
-import { readProject, textFile } from "./library.ts";
+import { binaryFile, readProject, textFile } from "./library.ts";
+import { validatePng } from "./png.ts";
 import { busy, hash, type Outcome } from "./transaction.ts";
 
 export type ProjectRoot = { folder: string; rootId: string };
 export type Change = { key: string; before: string | null; after: string; version: string };
-type Image = { text: string; version: string };
+type Png = { key: string; data: Buffer };
+type Operation = Change | { key: string; before: null; after: Buffer; version: "" };
+type Image = { data: string | Buffer; version: string };
 type Slot = {
 	root: ProjectRoot;
 	path: string;
@@ -26,6 +29,7 @@ const denied = "İşlem doğrulanamadı. Konumu ve dosya izinlerini kontrol et."
 const expired = "Onay veya proje izni artık geçerli değil.";
 const lockKey = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 const newName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.(gd|tscn)$/;
+const pngName = /^[A-Za-z_][A-Za-z0-9_]{0,59}\.png$/;
 const reserved = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i;
 const text = (s: string) =>
 	typeof s === "string" && Buffer.byteLength(s) <= 131072 && !s.includes("\0") && Buffer.from(s).toString() === s;
@@ -95,11 +99,34 @@ async function verify(path: string, image: Image | null) {
 		return 0o600;
 	}
 	const st = await identity(path);
-	const expected = Buffer.from(image.text);
+	const expected = typeof image.data === "string" ? Buffer.from(image.data) : image.data;
 	requireMatch(stamp(st) === image.version && st.size === BigInt(expected.length));
-	const bytes = await textFile(dirname(path), basename(path), expected.length);
+	const read = typeof image.data === "string" ? textFile : binaryFile;
+	const bytes = await read(dirname(path), basename(path), expected.length);
 	requireMatch(bytes.equals(expected) && (await fileVersion(path)) === image.version);
 	return Number(st.mode & 0o777n);
+}
+
+// A native Godot import sidecar is never ours. Check *all* directory entries,
+// including folders and case aliases that aren't in the resource allowlist.
+async function verifyPublic(slot: Slot, image: Image | null) {
+	await guard(slot);
+	if (slot.path.endsWith(".png")) {
+		const name = basename(slot.path);
+		const folded = name.toUpperCase();
+		let found = false;
+		for await (const entry of await opendir(slot.root.folder)) {
+			// Catch non-ASCII aliases in either direction (e.g. K → k and ſ → S).
+			const other = entry.name.toLowerCase().toUpperCase();
+			requireMatch(other !== `${folded}.IMPORT`);
+			if (other === folded) {
+				requireMatch(entry.name === name && entry.isFile());
+				found = true;
+			}
+		}
+		requireMatch(found === !!image);
+	}
+	return verify(slot.path, image);
 }
 
 // Never rename over a public name. Publish/restore by linking into a vacant
@@ -115,9 +142,9 @@ async function stage(slot: Slot) {
 	await guard(slot);
 	const next = join(slot.temp, "new");
 	const file = await open(next, "wx", 0o600);
-	const staged = slot.to ?? { text: "", version: "" };
+	const staged = slot.to ?? { data: "", version: "" };
 	try {
-		await file.writeFile(staged.text, "utf8");
+		await file.writeFile(staged.data);
 		await file.chmod(slot.mode);
 		staged.version = stamp(await file.stat({ bigint: true }));
 		slot.staged = staged;
@@ -141,8 +168,7 @@ async function install(slot: Slot, authorize: () => void) {
 	const backup = join(slot.temp, "original"),
 		next = join(slot.temp, "new");
 	authorize();
-	await guard(slot);
-	await verify(slot.path, slot.from);
+	await verifyPublic(slot, slot.from);
 	if (slot.from) {
 		await verify(backup, null);
 		await guard(slot);
@@ -159,9 +185,8 @@ async function install(slot: Slot, authorize: () => void) {
 		slot.installed = true;
 		await dropLink(next, slot.path, slot.to.version);
 		slot.staged = null;
-		await guard(slot);
 	}
-	await verify(slot.path, slot.to);
+	await verifyPublic(slot, slot.to);
 	authorize();
 }
 
@@ -171,14 +196,14 @@ async function finish(slot: Slot, committed: boolean) {
 	if (!slot.temp) return;
 	const backup = join(slot.temp, "original"),
 		next = join(slot.temp, "new");
-	await guard(slot);
 	if (committed) {
-		await verify(slot.path, slot.to);
+		await verifyPublic(slot, slot.to);
 		if (slot.moved) {
 			await verify(backup, slot.from);
 			await unlink(backup);
 		}
 	} else {
+		await guard(slot);
 		if (slot.moved) await verify(backup, slot.from);
 		if (slot.installed && slot.to && !(await missing(slot.path))) {
 			if (slot.staged) await dropLink(next, slot.path, slot.to.version);
@@ -202,12 +227,39 @@ async function finish(slot: Slot, committed: boolean) {
 	await rmdir(slot.temp);
 }
 
-export async function commitBundle(
+// Do not forward extra arguments or fields from an agent-facing bundle. Only
+// the separate owner review can request the one supported binary operation.
+export function commitBundle(
+	root: ProjectRoot,
+	changes: Change[],
+	valid: () => boolean,
+	check: () => Promise<boolean>,
+	undoVersion?: string,
+): Promise<Outcome> {
+	return commit(root, changes, valid, check, undoVersion);
+}
+
+export function commitPng(
+	root: ProjectRoot,
+	scene: Change,
+	key: string,
+	png: Buffer,
+	valid: () => boolean,
+	check: () => Promise<boolean>,
+	undoVersion?: string,
+	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
+): Promise<Outcome> {
+	return commit(root, [scene], valid, check, undoVersion, { key, data: png }, peers);
+}
+
+async function commit(
 	{ folder, rootId }: ProjectRoot,
 	changes: Change[],
 	valid: () => boolean,
 	check: () => Promise<boolean>,
 	undoVersion?: string,
+	png?: Png,
+	peers?: (staging: ReadonlySet<string>) => Promise<boolean>,
 ): Promise<Outcome> {
 	const root = { folder, rootId };
 	const undo = undoVersion !== undefined;
@@ -219,9 +271,9 @@ export async function commitBundle(
 		authorize();
 		// Snapshot before yielding. Acquire all locks synchronously, including the
 		// project lock so disjoint bundles cannot pass the same base concurrently.
-		const plan = changes.map(({ key, before, after, version }) => ({ key, before, after, version }));
-		requireMatch(plan.length > 0);
-		for (const { key, before, after, version } of plan) {
+		const plan: Operation[] = [];
+		requireMatch(Array.isArray(changes));
+		for (const { key, before, after, version } of changes) {
 			requireMatch(
 				typeof key === "string" &&
 					/\.(gd|tscn)$/.test(key) &&
@@ -231,6 +283,17 @@ export async function commitBundle(
 			requireMatch(
 				before === null ? newName.test(key) && !reserved.test(key) : text(before) && !!version && before !== after,
 			);
+			plan.push({ key, before, after, version });
+		}
+		requireMatch(plan.length > 0);
+		if (png) {
+			requireMatch(plan.length === 1 && plan[0].key.endsWith(".tscn") && plan[0].before !== null);
+			const { key, data } = png;
+			requireMatch(typeof key === "string" && pngName.test(key) && !reserved.test(key));
+			requireMatch(Buffer.isBuffer(data) && data.length <= 131072);
+			const after = Buffer.from(data);
+			validatePng(after);
+			plan.push({ key, before: null, after, version: "" });
 		}
 		const paths = [folder, ...plan.map((c) => join(folder, c.key))].map(lockKey);
 		requireMatch(new Set(paths).size === paths.length);
@@ -240,38 +303,46 @@ export async function commitBundle(
 			locks.add(path);
 		}
 		await guardRoot(root);
-		// The server keeps this receipt private. Match the reviewed project,
-		// allowlisted plan and installed identities without rescanning on undo.
-		const receipt = (versions: string[]) => [hash(JSON.stringify([root, plan, versions])), ...versions].join(";");
-		const versions = undoVersion?.split(";").slice(1) ?? [];
-		if (undo) requireMatch(versions.length === plan.length && receipt(versions) === undoVersion);
-		else {
+		if (!undo || png) {
 			const project = await readProject(folder);
 			requireMatch(project.info.folder === folder);
-			for (const { key, before } of plan) requireMatch(project.files.includes(key) === (before !== null));
+			for (const { key, before, after } of plan) {
+				if (typeof after === "string") requireMatch(project.files.includes(key) === (before !== null));
+				else requireMatch(project.images.includes(key) === undo);
+			}
 		}
+		// The server keeps this receipt private. Bind both installed identities
+		// and the original PNG digest, never a preview encoding or serialized bytes.
+		const sceneParent = png ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
+		const reviewed = plan.map((c) =>
+			typeof c.after === "string" ? c : { key: c.key, png: hash(c.after), sceneParent },
+		);
+		const receipt = (versions: string[]) => [hash(JSON.stringify([root, reviewed, versions])), ...versions].join(";");
+		const versions = undoVersion?.split(";").slice(1) ?? [];
+		if (undo) requireMatch(versions.length === plan.length && receipt(versions) === undoVersion);
 		for (const [i, { key, before, after, version }] of plan.entries()) {
 			const path = join(folder, key);
-			const old = before === null ? null : { text: before, version };
-			const edited = { text: after, version: versions[i] ?? "" };
+			const old = before === null ? null : { data: before, version };
+			const edited = { data: after, version: versions[i] ?? "" };
 			const [from, to] = undo ? [edited, old] : [old, edited];
-			const parentId = dirname(path) === folder ? rootId : await directoryId(dirname(path));
-			const mode = await verify(path, from);
-			slots.push({
+			const parentId = dirname(path) === folder ? rootId : (sceneParent ?? (await directoryId(dirname(path))));
+			const slot: Slot = {
 				root,
 				path,
 				parentId,
 				from,
 				to,
-				mode,
+				mode: 0o600,
 				temp: "",
 				tempId: "",
 				staged: null,
 				moved: false,
 				installed: false,
-			});
+			};
+			slot.mode = await verifyPublic(slot, from);
+			slots.push(slot);
 		}
-		if (!undo) {
+		if (!undo || png) {
 			authorize();
 			requireMatch(await check());
 		}
@@ -279,16 +350,27 @@ export async function commitBundle(
 			authorize();
 			await stage(slot);
 		}
+		const version = receipt(slots.map((slot) => slot.to?.version ?? ""));
+		// Publish the texture before its reference, and undo in the opposite
+		// order. Recheck both slots after the owner's callback and staging.
+		const checkPeers = async () => {
+			if (peers) requireMatch(await peers(new Set(slots.map((slot) => slot.temp))));
+		};
+		if (png) {
+			await checkPeers();
+			for (const slot of slots) await verifyPublic(slot, slot.from);
+			if (!undo) slots.reverse();
+		}
 		for (const slot of slots) await install(slot, authorize);
 		// Retain every original until the entire installed set passes together.
+		if (png) await checkPeers();
 		for (const slot of slots) {
-			await guard(slot);
-			await verify(slot.path, slot.to);
+			await verifyPublic(slot, slot.to);
 			if (slot.moved) await verify(join(slot.temp, "original"), slot.from);
 		}
 		await guardRoot(root);
 		authorize();
-		result = { error: "", version: receipt(slots.map((slot) => slot.to?.version ?? "")) };
+		result = { error: "", version };
 	} catch (e) {
 		if (e instanceof Refused) result.error = e.message;
 	} finally {

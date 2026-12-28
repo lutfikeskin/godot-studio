@@ -63,6 +63,7 @@ const tr = {
 		preview: "Proje önizlemesi · paylaşılmadı",
 		inventory: (count: number, width: number, height: number, main: string) =>
 			`${count} kaynak · ${width} × ${height} · Ana sahne: ${main}`,
+		pngs: (count: number) => `${count} PNG dokusu · kaynaklarda yalnızca dosya yolları paylaşılır`,
 		editable: "düzenlenebilir",
 		readOnly: "salt okunur",
 		selectFile:
@@ -74,6 +75,9 @@ const tr = {
 		testing: (enabled: boolean) => `Agent ile oyun testi · ${enabled ? "izin açık" : "kapalı"}`,
 		testTerms:
 			"Agent’ın hazırladığı veya değiştireceği GDScript, dosya onayından önce ayrı bir Godot Web ortamında çalışır. Yalnız güvendiğin projede ve agent ile kullan. Hatalar ve seçilen test gözlemleri agent’a gider. En fazla 3 deneme; proje izni bitince kapanır. Disk onayı verilmez.",
+		pngTests:
+			"Oyun karesi paylaşımı kapalı olsa bile taslak kod, listelenen PNG dokularının piksellerini okuyabilir ve hatalar veya test gözlemleri yoluyla agent’a iletebilir.",
+		pngTestConsent: "Taslak oyun testlerinde bu PNG dokularının okunmasına izin veriyorum.",
 		revokeTests: "Test iznini kaldır",
 		allowTests: "3 oyun testine izin ver",
 		images: (enabled: boolean) => `Oyun görüntüleri · ${enabled ? "paylaşım açık" : "kapalı"}`,
@@ -95,10 +99,14 @@ const tr = {
 		export: "Godot’a aktar",
 		zipContents:
 			"Godot’ta bu klasördeki project.godot dosyasını içe aktar veya ZIP’i açıp aynı dosyayı seç. ZIP bu listedeki kayıtlı kaynakları ve özel ayarlar içerebilen project.godot dosyasını içerir. Haricî varlıklar, eklentiler ve taslaklar dahil değil.",
+		pngZip:
+			"ZIP, kaynaklarda başvurulan özgün PNG dosyalarını varsa gömülü üst verileriyle birlikte içerir. Paylaşmadan önce kontrol et.",
 		download: "Godot kaynak ZIP’ini indir",
 		blocked: "Yeni bir proje izni için önce bekleyen işlemi veya paylaşımı kapat.",
 		shareIntro: "Ana agent listedeki",
 		allFiles: "tüm dosyaları",
+		textFiles: "tüm metin dosyalarını",
+		textConsent: "Listelenen metin kaynaklarının tamamını paylaşmak istiyorum.",
 		shareTerms:
 			"15 dakika okuyup birlikte düzenleme önerebilir. Ana sahne, önizleme için açtığın sahne ve ekran boyutu görünür. Ayar dosyasının metni ve canlı seçim paylaşılmaz. Okunanlar Pi geçmişinde kalabilir. Sırları kontrol et.",
 		reviewTerms:
@@ -216,6 +224,8 @@ export const permissionCopy = {
 			preview: "Project preview · not shared",
 			inventory: (count: number, width: number, height: number, main: string) =>
 				`${count} ${count === 1 ? "resource" : "resources"} · ${width} × ${height} · Main scene: ${main}`,
+			pngs: (count: number) =>
+				`${count} PNG ${count === 1 ? "texture" : "textures"} · shared sources include paths only`,
 			editable: "editable",
 			readOnly: "read-only",
 			selectFile:
@@ -227,6 +237,9 @@ export const permissionCopy = {
 			testing: (enabled: boolean) => `Playtest with the agent · ${enabled ? "allowed" : "off"}`,
 			testTerms:
 				"Playtests run GDScript written or changed by the agent in a separate Godot Web instance before you approve the files. Use this only with a project and agent you trust. Errors and selected test observations go to the agent. Up to 3 attempts. Permission ends with project access. This does not authorize writes to disk.",
+			pngTests:
+				"Even with frame sharing off, draft code can read pixels from the listed PNG textures and send them to the agent through errors or test observations.",
+			pngTestConsent: "I allow draft playtests to read these PNG textures.",
 			revokeTests: "Revoke playtest permission",
 			allowTests: "Allow 3 playtests",
 			images: (enabled: boolean) => `Game images · ${enabled ? "sharing on" : "off"}`,
@@ -248,10 +261,14 @@ export const permissionCopy = {
 			export: "Export to Godot",
 			zipContents:
 				"In Godot, import project.godot from this folder or unzip the archive and select the same file. The ZIP contains the saved resources listed here and project.godot, which may contain private settings. It excludes external assets, plugins and drafts.",
+			pngZip:
+				"The ZIP includes the original referenced PNG files with any embedded metadata. Check them before sharing.",
 			download: "Download Godot source ZIP",
 			blocked: "Finish the pending action or stop sharing before granting new project access.",
 			shareIntro: "For 15 minutes, the main agent can read",
 			allFiles: "all listed files",
+			textFiles: "all listed text files",
+			textConsent: "I want to share all the listed text sources.",
 			shareTerms:
 				"and propose changes to them as a bundle. The main scene, the scene opened for preview and the viewport size are visible. The settings file text and live selection aren’t shared. Anything the agent reads may remain in Pi history. Check for secrets.",
 			reviewTerms:

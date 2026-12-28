@@ -3,12 +3,22 @@ import { join } from "node:path";
 import { pack } from "./archive.ts";
 import { type Change, commitBundle, directoryId, fileVersion, type ProjectRoot } from "./bundle-commit.ts";
 import type { Manifest, ProjectQuery, ReviewPreview, StageFile, SubmitProject } from "./frame-access.ts";
-import { dependencies, mountWeb, previewSize, readProject, textFile } from "./library.ts";
-import { checkResources } from "./resource-ids.ts";
+import {
+	binaryFile,
+	dependencies,
+	isPng,
+	mountWeb,
+	previewSize,
+	readProject,
+	textFile,
+	validateTextures,
+} from "./library.ts";
+import { changedPngUid, checkResources } from "./resource-ids.ts";
 import { buildScene, sceneGuide } from "./scene-build.ts";
 import { hash } from "./transaction.ts";
 
 const totalLimit = 3 * 1024 * 1024,
+	resourceLimit = 512,
 	fileLimit = 131072,
 	changeLimit = 192 * 1024;
 const editable = (key: string) => /\.(gd|tscn)$/.test(key);
@@ -28,6 +38,7 @@ type Snapshot = ProjectRoot & {
 	scene: string;
 	stamp: string;
 	files: Map<string, File>;
+	images: Map<string, Buffer>;
 	settings: Buffer;
 	config: Map<string, string[]>;
 	viewport: { width: number; height: number };
@@ -36,11 +47,13 @@ export type Bundle = ProjectRoot & { stamp: string; scene: string; changes: Chan
 
 // The server is the only authority for existing paths. Config is included in
 // the conflict stamp and owner download, never in tool results or draft edits.
-export async function capture(folder: string, scene: string): Promise<Snapshot> {
+export async function capture(folder: string, scene: string, staging?: ReadonlySet<string>): Promise<Snapshot> {
 	const rootId = await directoryId(folder);
-	const { info, config, settings, mainUid, files: keys } = await readProject(folder);
+	const { info, config, settings, mainUid, files: keys, images: candidates } = await readProject(folder, staging);
 	if (info.folder !== folder || !info.scenes.includes(scene)) throw Error();
 	const files = new Map<string, File>();
+	const allowed = new Set(candidates);
+	const referenced = new Set<string>();
 	let remaining = totalLimit;
 	for (const key of keys.sort()) {
 		if (!clean(key)) throw Error();
@@ -51,9 +64,33 @@ export async function capture(folder: string, scene: string): Promise<Snapshot> 
 		const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 		if (!clean(text) || (version && version !== (await fileVersion(path)))) throw Error();
 		files.set(key, { text, version, digest: hash(bytes) });
+		if (allowed.size) {
+			for (const dep of dependencies(key, text)) {
+				if (!allowed.has(dep)) continue;
+				referenced.add(dep);
+				if (referenced.size > 16 || keys.length + referenced.size > resourceLimit) throw Error();
+			}
+		}
 	}
+	// Only dependencies of the saved text can admit a PNG. Never resolve a
+	// draft against the scan list, or retain the names of unused images.
+	const images = new Map<string, Buffer>();
+	for (const key of [...referenced].sort()) {
+		if (!clean(key) || !isPng(key)) throw Error();
+		const bytes = await binaryFile(folder, key, Math.min(remaining, fileLimit));
+		remaining -= bytes.length;
+		images.set(key, bytes);
+	}
+	validateTextures(images);
 	if ((await directoryId(folder)) !== rootId) throw Error();
-	const stamp = hash(JSON.stringify([rootId, hash(settings), ...[...files].map(([key, f]) => [key, f.digest])]));
+	const stamp = hash(
+		JSON.stringify([
+			rootId,
+			hash(settings),
+			...[...files].map(([key, f]) => [key, f.digest]),
+			...[...images].map(([key, bytes]) => [key, hash(bytes)]),
+		]),
+	);
 	return {
 		folder,
 		rootId,
@@ -64,8 +101,54 @@ export async function capture(folder: string, scene: string): Promise<Snapshot> 
 		config,
 		settings,
 		files,
+		images,
 		stamp,
 	};
+}
+function mountDraft(
+	s: Snapshot,
+	data: ReadonlyMap<string, string>,
+	scene: string,
+	bridge: ReadonlyMap<string, Buffer>,
+	entry: "lens" | "playtest",
+) {
+	const needed = new Set([scene]),
+		pack = new Map<string, Buffer>(),
+		images = new Map<string, Buffer>();
+	for (const key of needed) {
+		const image = s.images.get(key);
+		if (image) {
+			images.set(key, image);
+			continue;
+		}
+		const body = data.get(key);
+		if (body === undefined) throw Error();
+		pack.set(key, Buffer.from(body));
+		for (const dep of dependencies(key, body)) needed.add(dep);
+	}
+	return mountWeb(pack, scene, s.config, bridge, entry, images);
+}
+
+// Verify the whole saved project would still fit Project Review and the
+// owner's source export, not just the chosen launch scene's smaller closure.
+export function checkPngCapacity(
+	s: Snapshot,
+	source: Buffer,
+	key: string,
+	png: Buffer,
+	bridge: ReadonlyMap<string, Buffer>,
+) {
+	const images = new Map(s.images).set(key, png);
+	let bytes = source.length;
+	for (const [name, f] of s.files) if (name !== s.scene) bytes += Buffer.byteLength(f.text);
+	for (const image of images.values()) bytes += image.length;
+	if (bytes > totalLimit || s.files.size + images.size > resourceLimit) throw Error();
+	validateTextures(images);
+	if (s.main !== s.scene) {
+		const data = new Map([...s.files].map(([name, f]) => [name, f.text]));
+		data.set(s.scene, source.toString("utf8"));
+		mountDraft({ ...s, images }, data, s.main, bridge, "lens");
+	}
 }
 export function inventory(s: Snapshot, ticket: string): Manifest {
 	return {
@@ -73,6 +156,7 @@ export function inventory(s: Snapshot, ticket: string): Manifest {
 		viewport: s.viewport,
 		main: s.main,
 		scene: s.scene,
+		...(s.images.size ? { pngs: [...s.images.keys()] } : {}),
 		rows: [...s.files].map(([key, f]) => ({
 			key,
 			editable: !!f.version,
@@ -86,9 +170,10 @@ export function archive(s: Snapshot) {
 	if (issue) throw Error(issue);
 	const entries = new Map<string, Buffer>([["project.godot", s.settings]]);
 	for (const [key, f] of s.files) {
-		for (const dep of dependencies(key, f.text)) if (!s.files.has(dep)) throw Error();
+		for (const dep of dependencies(key, f.text)) if (!s.files.has(dep) && !s.images.has(dep)) throw Error();
 		entries.set(key, Buffer.from(f.text));
 	}
+	for (const [key, bytes] of s.images) entries.set(key, bytes);
 	return pack(entries).toString("base64");
 }
 export async function saveBundle(bundle: Bundle, valid: () => boolean, version?: string) {
@@ -103,10 +188,17 @@ export async function saveBundle(bundle: Bundle, valid: () => boolean, version?:
 }
 
 const rules =
-	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
-export function workbench(s: Snapshot) {
+	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. You can reuse resolved PNG paths from saved sources, not read, edit or add PNG files. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
+export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer> = new Map()) {
 	const draft = new Map<string, Change>();
 	let revision = randomUUID();
+	const imageBytes = [...s.images.values()].reduce((n, image) => n + image.length, 0);
+	function fits(data: ReadonlyMap<string, string>) {
+		return (
+			data.size + s.images.size <= resourceLimit &&
+			[...data.values()].reduce((n, text) => n + Buffer.byteLength(text), imageBytes) <= totalLimit
+		);
+	}
 	function files() {
 		const contents = new Map([...s.files].map(([key, f]) => [key, f.text]));
 		for (const c of draft.values()) contents.set(c.key, c.after);
@@ -155,7 +247,7 @@ export function workbench(s: Snapshot) {
 				const edges = [
 					...[...new Set(dependencies(key, body))].map((dep) => ({
 						uses: dep.slice(0, 230),
-						resolved: data.has(dep) && !identities().conflicts.get(key)?.has(dep),
+						resolved: (data.has(dep) || s.images.has(dep)) && !identities().conflicts.get(key)?.has(dep),
 					})),
 					...references.map((usedBy) => ({ usedBy })),
 				];
@@ -251,6 +343,11 @@ export function workbench(s: Snapshot) {
 				(!/^\[gd_scene\b[^\n]*\bformat=3\b/.test(after.trimStart()) || !/^\[node\s/m.test(after))
 			)
 				return { error: "Expected a Godot 4 text scene with a root node." };
+			if (key.endsWith(".tscn") && changedPngUid(key, f?.text ?? "", after))
+				return { error: "Unverified PNG UID. Remove the texture UID when changing PNG paths." };
+			for (const dep of dependencies(key, after)) {
+				if (isPng(dep) && !s.images.has(dep)) return { error: "PNG dependency outside this project snapshot." };
+			}
 			const change = { key, before: f?.text ?? null, after, version: f?.version ?? "" };
 			const proposed = [...draft.values()].filter((c) => c.key !== key);
 			if (after !== f?.text) proposed.push(change);
@@ -271,8 +368,7 @@ export function workbench(s: Snapshot) {
 		if (!clean(edit.summary) || !edit.summary.trim() || /[\r\n\t]/.test(edit.summary))
 			return { error: "A one-line summary is required." };
 		const data = files();
-		if (data.size > 512 || [...data.values()].reduce((n, v) => n + Buffer.byteLength(v), 0) > totalLimit)
-			return { error: "Project too large." };
+		if (!fits(data)) return { error: "Project too large." };
 		const issue = uidIssue();
 		if (issue) return { error: issue };
 		const visit = new Set([s.main, s.scene, ...draft.keys()]);
@@ -282,6 +378,7 @@ export function workbench(s: Snapshot) {
 			if (text === undefined) return { error: "Missing dependency.", key };
 			const deps = [...new Set(dependencies(key, text))];
 			for (const name of deps) {
+				if (s.images.has(name)) continue;
 				if (!data.has(name))
 					return { error: "Missing or unsupported dependency.", key, missing: name.slice(0, 230) };
 				visit.add(name);
@@ -304,6 +401,17 @@ export function workbench(s: Snapshot) {
 			return false;
 		}
 		if ([...scenes.keys()].some(cyclic)) return { error: "Circular scene dependency." };
+		// The compressed limit applies to each launch, not to the entire
+		// snapshot. Regenerated textures and the Inspect bridge both count.
+		if (s.images.size) {
+			for (const key of new Set([s.main, s.scene])) {
+				try {
+					mountDraft(s, data, key, launchBridge, "lens");
+				} catch {
+					return { error: "Web preview could not be packaged within the 1.5 MB compressed limit.", key };
+				}
+			}
+		}
 		const changes = [...draft.values()].map((c) => ({ ...c }));
 		const filesView = changes.map((c) => ({
 			key: c.key,
@@ -331,15 +439,9 @@ export function workbench(s: Snapshot) {
 		if (expected !== revision || !scene.endsWith(".tscn")) throw Error();
 		const issue = uidIssue();
 		if (issue) throw Error(issue);
-		const needed = new Set([scene]),
-			pack = new Map<string, Buffer>();
-		for (const key of needed) {
-			const body = bodyOf(key);
-			if (body === undefined) throw Error();
-			pack.set(key, Buffer.from(body));
-			for (const dep of dependencies(key, body)) needed.add(dep);
-		}
-		return mountWeb(pack, scene, s.config, new Map([["playtest.gd", bridge]]), "playtest");
+		const data = files();
+		if (!fits(data)) throw Error();
+		return mountDraft(s, data, scene, new Map([["playtest.gd", bridge]]), "playtest");
 	}
 	return {
 		project,

@@ -996,6 +996,16 @@
 }
 
 /* The shelf has a single disclosure, a filter row and draggable resource targets. */
+.assetStrip {
+    flex:none;
+    display:flex;
+    align-items:flex-end;
+    min-width:0;
+    gap:var(--xs);
+}
+.assetStrip:has(.assetShelf[data-open="true"]) {
+    height:min(248px,40%);
+}
 .assetShelf {
 	container-type: inline-size;
 	display: flex;
@@ -1006,8 +1016,9 @@
 	border-block: 1px solid var(--edge);
 	font-variant-numeric: tabular-nums;
 }
+.assetStrip .assetShelf {flex:1;}
 .assetShelf[data-open="true"] {
-	height: min(248px, 40%);
+	height: 100%;
 }
 .assetShelf .assetToggle {
 	flex: none;

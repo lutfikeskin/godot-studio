@@ -27,6 +27,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
 | `npm run test:language` | Bilingual Pi and standalone browser journeys, preference changes, preserved grants, quotes and drafts |
+| `npm run test:png-files` · `npm run test:png` | PNG format, native texture and placement, two-file transactions, quota and permission checks; WebGL pixels, explicit reload, ZIP, Undo and a real draft trial |
 | `npm run test:changes` | Local net changes, guarded revert, stale rows, selected-only frozen text and untouched drafts in isolated Pi |
 | `npm run test:properties` | Local rotation, scale, visibility, rendered tint, shared undo and source preservation in both real starter games |
 | `npm run test:move` | Real Inspect gestures on disposable 2D/3D starters, shortcuts, Play isolation, byte-identical sources |
@@ -62,4 +63,4 @@ git status --short --untracked-files=all -- docs/gallery
 git diff --stat -- docs/gallery
 ```
 
-The harness runs its own temporary Pi, demo and disposable Orbit Post project. It captures the project form, Inspect in both Pi color schemes, Review, Play, the three-frame comparison, the local asset drawer and a mixed-reference preview. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.
+The harness runs its own temporary Pi, demo, disposable Orbit Post project and separate PNG starter fixtures. The PNG dialog masks the local folder before capture. It captures the project form, Inspect in both Pi color schemes, Review, Play, the three-frame comparison, the local asset drawer and a mixed-reference preview. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.

@@ -27,6 +27,8 @@ import type { Language } from "./language.ts";
 import { useLanguage } from "./locale.tsx";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
+import type { PngActions, PngTarget } from "./png-api.ts";
+import { PngImport } from "./png-import.tsx";
 import { Properties } from "./properties.tsx";
 import { type Command, decode, quote, type Runtime, type Scene, type SceneItem } from "./protocol.ts";
 import { QuotePreview } from "./quote-preview.tsx";
@@ -46,9 +48,17 @@ import s from "./studio.module.css";
 import { type Feedback, studioCopy } from "./studio-copy.ts";
 import { type ChangeRow, changeReference } from "./visual.ts";
 import { VisualTray } from "./visual-changes.tsx";
-export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
+export type Preview = {
+	url: string;
+	wasm: string;
+	token: string;
+	zip: string;
+	shelf?: ResourceShelf;
+	target?: PngTarget;
+};
 export type Game = {
 	destination: string;
+	png?: PngActions;
 	createBound?: () => Promise<string | undefined>;
 	folder: string;
 	machine: string;
@@ -469,7 +479,13 @@ export function Studio({
 		async (): Promise<Preview | string> =>
 			game ? game.open() : typeof frameUrl === "string" ? frameUrl : frameUrl(),
 	);
-	const [source, setSource] = useState<{ cycle: number; scene?: string; url: string; shelf?: ResourceShelf }>();
+	const [source, setSource] = useState<{
+		cycle: number;
+		scene?: string;
+		url: string;
+		shelf?: ResourceShelf;
+		target?: PngTarget;
+	}>();
 	const port = useRef<MessagePort | undefined>(undefined);
 	const resource = game?.scene;
 	// The user can click Inspect on the old tree while Godot is already
@@ -626,7 +642,7 @@ export function Studio({
 			if (!current) return;
 			token = result.token;
 			zip = Uint8Array.from(atob(result.zip), (c) => c.charCodeAt(0));
-			setSource({ cycle, scene: resource, url: result.url, shelf: result.shelf });
+			setSource({ cycle, scene: resource, url: result.url, shelf: result.shelf, target: result.target });
 		}
 		void start().catch((e: unknown) => fail(e instanceof Error ? e.message : "Godot sahnesine erişilemedi."));
 		const timeout = setTimeout(() => {
@@ -1048,23 +1064,55 @@ export function Studio({
 						)}
 						{!moving && feedback && !covered && <output className={s.toast}>{t.notices[feedback]}</output>}
 					</div>
-					{game &&
-						scene?.run &&
-						!playing &&
-						!error &&
-						source?.cycle === cycle &&
-						source.scene === resource &&
-						!!source.shelf?.cards.length && (
-							<AssetBrowser
-								key={source.url}
-								shelf={source.shelf}
-								scene={game.scene}
-								blocked={binding}
-								start={drag.start}
-								clear={drag.clear}
-								quote={attachResource}
-							/>
-						)}
+					{game && (
+						<div className={s.assetStrip}>
+							{scene?.run &&
+								!playing &&
+								!error &&
+								source?.cycle === cycle &&
+								source.scene === resource &&
+								!!source.shelf?.cards.length && (
+									<AssetBrowser
+										key={source.url}
+										shelf={source.shelf}
+										scene={game.scene}
+										blocked={binding}
+										start={drag.start}
+										clear={drag.clear}
+										quote={attachResource}
+									/>
+								)}
+							{game.png && (
+								<PngImport
+									key={game.folder}
+									api={game.png}
+									folder={game.folder}
+									scene={game.scene}
+									run={
+										scene?.run &&
+										scene.resource === `res://${game.scene}` &&
+										source?.scene === resource &&
+										source?.cycle === cycle &&
+										!error &&
+										!playing
+											? scene.run
+											: undefined
+									}
+									target={source?.target}
+									locked={
+										playing ||
+										moving ||
+										binding ||
+										!!checking ||
+										// A replacement pack may already have been read, but lacks a
+										// run to invalidate. Defer receipt actions until ready or failed.
+										(!error && (!scene?.run || source?.scene !== resource || source?.cycle !== cycle))
+									}
+									reload={() => reload((x) => x + 1)}
+								/>
+							)}
+						</div>
+					)}
 					<div className={s.help}>
 						{game
 							? playing

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const shots = ["projects-en", "projects", "inspect", "inspect-dark", "changes", "review", "play", "compare", "assets", "references"];
+const shots = ["projects-en", "projects", "inspect", "inspect-dark", "changes", "review", "play", "compare", "assets", "references", "png-review"];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
 const publish = process.argv.slice(2).includes("--publish");
@@ -23,6 +23,15 @@ if (!publish) {
 		env: { ...process.env, STUDIO_GALLERY: "1", STUDIO_VISUALS:"1", STUDIO_ORBIT: "1", STUDIO_TRIAL: "1", ONLY_WORKBENCH: "1", STUDIO_REVIEW_FIXES: "" },
 	});
 	assert.equal(result.status, 0, result.error?.message ?? "Gallery scenario failed");
+    const png = spawnSync(process.execPath, [
+        "--import", "./scripts/test-links.mjs",
+        "--import", "@earendil-works/pi-roam/v1/testing/register",
+        "scripts/project-test.mjs", "--png",
+    ], {
+        stdio: "inherit", windowsHide: true,
+        env: { ...process.env, STUDIO_GALLERY: "", STUDIO_PNG_GALLERY: "1", ONLY_WORKBENCH: "" },
+    });
+    assert.equal(png.status, 0, png.error?.message ?? "PNG gallery scenario failed");
 }
 const hashes = {};
 const images = new Map();

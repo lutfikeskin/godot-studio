@@ -19,6 +19,14 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 	en: new Map([
 		// Library: scan, create and package.
 		[
+			"PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.",
+			"PNG limit exceeded: 16 files, 1,048,576 pixels in total.",
+		],
+		[
+			"Desteklenmeyen PNG. En çok 512 × 512 piksel ve 128 KiB boyutunda, geçişsiz 8 bit PNG kullan.",
+			"Unsupported PNG. Use a non-interlaced 8-bit PNG up to 512 × 512 pixels and 128 KiB.",
+		],
+		[
 			"Klasör okunamadı. Konumu ve erişim izinlerini kontrol edin.",
 			"Could not read the folder. Check the location and access permissions.",
 		],
@@ -104,8 +112,8 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 		["Önizleme şu anda kullanılamıyor.", "The preview is currently unavailable."],
 		["Açılış izni bulunamadı. Sahneyi yeniden aç.", "Launch permission not found. Reopen the scene."],
 		[
-			"Proje okunamadı. Dosya başına 128 KiB, toplam 3 MiB, sade UTF-8 metin ve bağlantısız dosyalar gerekli.",
-			"Could not read the project. Use plain UTF-8 text files without links, up to 128 KiB per file and 3 MiB in total.",
+			"Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
+			"Could not read the project. Use valid UTF-8 text or supported PNGs without links, up to 128 KiB per file and 3 MiB in total.",
 		],
 		["Önizleme süresi doldu.", "The preview expired."],
 		["Paketlenemeyen bağımlılık var. Kaynakları kontrol et.", "Could not package a dependency. Check the resources."],

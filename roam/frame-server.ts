@@ -31,11 +31,15 @@ type Share = {
 	frame: NonNullable<ReturnType<typeof readFrame>>;
 };
 const refused = { available: false };
-export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) {
+export function serveFrames(
+	host: FacetHost<PiRoamPrincipal>,
+	sources: Sources,
+	lensFiles?: () => Promise<ReadonlyMap<string, Buffer>>,
+) {
 	const shares = new Map<SessionId, Share>();
 	const pending = new Map<SessionId, { hold: symbol }>();
 	const reviews = serveReviews(host, approved, invalidate);
-	const projects = serveProjects(host, sources, reviews);
+	const projects = serveProjects(host, sources, reviews, lensFiles);
 	function approved(session: SessionId) {
 		const g = shares.get(session);
 		if (!g?.source || g.expires <= Date.now()) return;
