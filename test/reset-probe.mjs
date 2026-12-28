@@ -32,12 +32,12 @@ export async function checkReset(page) {
 	assert.equal(await x.inputValue(), "452");
 	await x.fill("500");
 	await x.press("Enter");
-	await undo.waitFor();
+	await page.locator('[data-testid="undo-move"]:enabled').waitFor();
 	await play();
 	await button("Inspect").click();
 	assert.equal(await x.inputValue(), "500");
 	await undo.click();
-	await undo.waitFor({ state: "hidden" });
+	await page.locator('[data-testid="undo-move"]:disabled').waitFor();
 	assert.equal(await x.inputValue(), "452");
 
 	for (let i = 0; i < 4; i++) {

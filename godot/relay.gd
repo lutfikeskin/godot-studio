@@ -1,7 +1,7 @@
 extends Node3D
 
 const LABELS := {"Portal":"Geçit", "Beacon":"Enerji kristali", "Courier":"Gezgin", "Pine":"Çam", "HUD/Objective":"Görev göstergesi"}
-const RADII := {"Portal":2.1, "Beacon":0.88, "Courier":0.7, "Pine":1.1}
+const MOVABLE := ["Portal","Beacon","Courier","Pine"]
 const YAW := 0.34
 var focus := Vector3(0, 1.0, 0)
 var yaw := YAW
@@ -11,10 +11,10 @@ var mode := "inspect"
 var chosen := "Portal"
 # LABELS supplies localization only. The selectable structure comes from Godot.
 var indexed := {}
-var pin: Node2D
+var marker: Node2D
+var moves := preload("res://__studio/position_tool.gd").new()
 var clock := 0.0
 var spin: MeshInstance3D
-var halo: MeshInstance3D
 var barrier: MeshInstance3D
 var signal_light: MeshInstance3D
 var transport
@@ -26,6 +26,7 @@ var window_start: int = 0
 var bench_windows := 0
 var bench := false
 var manual := {}
+var flying := false
 var last_actor := Vector3.ZERO
 var input_owned := true
 @onready var camera: Camera3D = $Eye
@@ -182,11 +183,6 @@ func build_actors() -> void:
     for side in [-1,1]:
         box(actor,Vector3(side*0.18,1.21,0.417),Vector3(0.086,0.15,0.04),"!60fbee")
     hitbox(actor,Vector3.UP*0.78,Vector3(1.0,1.55,0.8))
-    var ring := TorusMesh.new()
-    ring.inner_radius = 0.95
-    ring.outer_radius = 1.0
-    halo = shape(self,ring,Vector3.ZERO,"!fff0bb")
-    halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var chip := StyleBoxFlat.new()
     chip.bg_color = Color("192937cf")
     chip.set_corner_radius_all(9)
@@ -196,11 +192,13 @@ func _ready() -> void:
     build_world()
     build_actors()
     index_scene(self)
-    pin = Node2D.new()
-    $HUD.add_child(pin)
-    pin.draw.connect(draw_pin)
-    camera.rotation = Vector3(-pitch,yaw,0)
-    camera.position = focus + camera.basis.z*radius
+    moves.limit = 6.0
+    moves.dragging.connect(drag_changed)
+    marker = Node2D.new()
+    marker.z_index = -1
+    $HUD.add_child(marker)
+    marker.draw.connect(draw_marker)
+    place_camera()
     refresh()
     bench = not OS.has_feature("web") and "--studio-benchmark" in OS.get_cmdline_user_args()
     if OS.has_feature("web") or bench:
@@ -211,53 +209,86 @@ func _ready() -> void:
         transport.bind(callback)
         publish(true)
 
+func drag_changed(active: bool) -> void:
+    if active:
+        manual.clear()
+        flying = false
+    if transport!=null:
+        transport.send(JSON.stringify({"type":"drag","active":active}))
+
 func receive(args: Array) -> void:
     if args.size()!=1 or not args[0] is String:
         return
     var msg = JSON.parse_string(args[0])
-    if not msg is Dictionary:
+    if msg is Dictionary:
+        command(msg)
+
+func command(msg: Dictionary) -> void:
+    var op = msg.get("op")
+    if mode!="inspect" and op not in ["blur","resume","mode","reset"]:
         return
+    if op in ["blur","mode","reset","move","select","set","undo","redo","focus","home"]:
+        moves.cancel()
     var key := str(msg.get("id",""))
-    match msg.get("op"):
+    var status := ""
+    match op:
         "mode":
             if key not in ["inspect","play"]:
                 return
             mode = key
             manual.clear()
+            flying = false
+        "cancel":
+            manual.clear()
+            flying = false
+            if not moves.cancel():
+                return
+            status = moves.status
+        "move":
+            if key not in ["on","off"]:
+                return
+            moves.enabled = key=="on"
         "select":
-            if not indexed.has(key) or mode!="inspect":
+            if not indexed.has(key):
                 return
             chosen = key
+            if msg.get("frame")==true:
+                focus_selection()
         "home":
             focus = Vector3(0,1,0)
             yaw = YAW
             pitch = 0.46
             radius = 18
         "focus":
-            if RADII.has(chosen) and mode=="inspect":
-                focus = get_node(chosen).position + Vector3.UP*1.15
-                radius = 10
-            elif mode=="inspect" and indexed.get(chosen) is Node3D and indexed[chosen]!=camera:
-                focus = indexed[chosen].global_position
-                radius = 8
+            focus_selection()
         "set":
-            if not RADII.has(key) or key!=chosen or mode!="inspect":
+            if not MOVABLE.has(key) or key!=chosen:
                 return
-            var axis := str(msg.get("axis",""))
-            if axis not in ["x","y","z"] or typeof(msg.get("value"))!=TYPE_FLOAT:
+            var axis := ["x","y","z"].find(msg.get("axis"))
+            var value = msg.get("value")
+            if axis<0 or typeof(value) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(value):
                 return
-            var node := get_node(key) as Node3D
-            var pos := node.position
-            pos[axis] = clampf(msg.value,-6,6)
-            node.position = pos
+            var node: Node3D = indexed[key]
+            var expected = msg.get("expected",node.global_position[axis])
+            if typeof(expected) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(expected):
+                return
+            moves.set_axis(node,axis,value,expected)
+            status = moves.status
+        "undo","redo":
+            var target := moves.history(self,op=="redo")
+            if target:
+                chosen = str(get_path_to(target))
+            status = moves.status
         "blur":
             manual.clear()
+            flying = false
             input_owned = false
             return
         "resume":
             input_owned = true
             return
         "reset":
+            moves.reset()
             actor.position = Vector3(1.35,0,3)
             actor.rotation = Vector3.ZERO
             gate.opened = false
@@ -266,32 +297,40 @@ func receive(args: Array) -> void:
             spin.show()
         _:
             return
+    if mode=="inspect":
+        place_camera()
     refresh()
-    publish()
+    publish(false,false,status)
+
+func place_camera(offset: Vector3 = Vector3.ZERO) -> void:
+    camera.rotation = Vector3(-pitch,yaw,0)
+    focus += camera.basis*offset
+    camera.position = focus + camera.basis.z*radius
+
+func focus_selection() -> void:
+    var target: Node = indexed.get(chosen)
+    if MOVABLE.has(chosen):
+        focus = target.global_position + Vector3.UP*1.15
+        radius = 10
+    elif target is Node3D and target!=camera:
+        focus = target.global_position
+        radius = 8
 
 func refresh() -> void:
     hud.text = "GEÇİT AÇIK" if gate.opened else ("1/1   ·   E   Aç" if gate.powered else "0/1   ·   Kristal")
     hud.modulate = Color("ffe09d") if chosen=="HUD/Objective" and mode=="inspect" else Color.WHITE
-    pin.visible = mode=="inspect" and not RADII.has(chosen)
-    halo.visible = mode=="inspect" and RADII.has(chosen)
-    if halo.visible:
-        halo.position = get_node(chosen).position + Vector3.UP*0.107
-        halo.scale = Vector3.ONE*RADII[chosen]
+    marker.visible = mode=="inspect"
 
-func draw_pin() -> void:
+func draw_marker() -> void:
+    if mode!="inspect":
+        return
     var target: Node = indexed.get(chosen)
-    if mode!="inspect" or not target is Node3D or target==camera or RADII.has(chosen) or not target.is_visible_in_tree():
-        return
-    if camera.is_position_behind(target.global_position):
-        return
-    var point := camera.unproject_position(target.global_position)
-    pin.draw_circle(point,10.0,Color("163443"),false,4.0,true)
-    pin.draw_circle(point,10.0,Color("fff0bb"),false,2.0,true)
-    pin.draw_circle(point,2.0,Color("fff0bb"))
+    if target==hud:
+        marker.draw_rect(hud.get_global_rect().grow(1),Color("ffe09d"),false,2.0,true)
+    elif target is Node3D and target!=camera and target.is_visible_in_tree() and camera.is_current():
+        moves.draw(marker,target,camera,MOVABLE.has(chosen))
 
 func index_scene(node: Node) -> void:
-    if node == halo:
-        return
     indexed[str(get_path_to(node))] = node
     for child in node.get_children():
         index_scene(child)
@@ -300,7 +339,7 @@ func state_of(key: String) -> Dictionary:
     var n: Node = indexed[key]
     var item := {"id":key,"name":LABELS.get(key,str(n.name)),"path":str(n.get_path()),"type":n.get_class(),"source":scene_file_path,"script":n.get_script().resource_path if n.get_script() else ""}
     item["parent"] = str(n.get_parent().get_path()) if n != self else ""
-    item["readOnly"] = not RADII.has(key)
+    item["readOnly"] = not MOVABLE.has(key)
     item["controller"] = get_script().resource_path
     if n is Control:
         var rect: Rect2 = n.get_global_rect()
@@ -308,13 +347,17 @@ func state_of(key: String) -> Dictionary:
     if n is Node3D:
         var v: Vector3 = n.global_position
         item["position"] = [snappedf(v.x,0.01),snappedf(v.y,0.01),snappedf(v.z,0.01)]
-        if RADII.has(key):
+        if MOVABLE.has(key):
+            # Keep short demo coordinates only when they round-trip to the same real_t.
+            for axis in 3:
+                if Vector2(item.position[axis],0).x!=v[axis]:
+                    item.position[axis] = v[axis]
             var screen := camera.unproject_position(v+Vector3.UP)
             item["screen"] = [screen.x,screen.y]
     return item
 
-func publish(with_structure: bool = false, picked: bool = false) -> void:
-    if transport==null:
+func publish(with_structure: bool = false, picked: bool = false, status: String = "") -> void:
+    if transport==null or moves.active():
         return
     # The demo has a fixed tree. Send it once, then refresh gameplay actors
     # and the selected node only, not hundreds of static meshes per tick.
@@ -324,7 +367,12 @@ func publish(with_structure: bool = false, picked: bool = false) -> void:
     if not LABELS.has(chosen):
         items.push_back(state_of(chosen))
     var payload := {"type":"scene","mode":mode,"selected":chosen,"items":items,"powered":gate.powered,"opened":gate.opened,"frame":Engine.get_process_frames()}
-    if picked:
+    payload["undo"] = not moves.edits.is_empty()
+    payload["redo"] = not moves.future.is_empty()
+    payload["move"] = moves.enabled
+    if status:
+        payload["status"] = status
+    elif picked:
         payload["status"] = "hit"
     if with_structure:
         var nodes := []
@@ -333,31 +381,76 @@ func publish(with_structure: bool = false, picked: bool = false) -> void:
         payload["structure"] = nodes
     transport.send(JSON.stringify(payload))
 
+func handle_key(event: InputEventKey) -> void:
+    var key: int = event.physical_keycode if event.physical_keycode!=0 else event.keycode
+    if not event.pressed:
+        manual.erase(key)
+        return
+    if mode=="play":
+        manual[key] = true
+        if key==KEY_E and actor.position.distance_to(gate.position)<2.55:
+            gate.activate()
+            refresh()
+            publish()
+        return
+    var physical := key
+    key = event.keycode if event.keycode else physical
+    if key==KEY_ESCAPE:
+        command({"op":"cancel"})
+    elif moves.active() or event.alt_pressed:
+        return
+    elif event.ctrl_pressed or event.meta_pressed:
+        if key==KEY_Z or key==KEY_Y:
+            command({"op":"redo" if event.shift_pressed or key==KEY_Y else "undo"})
+    elif flying:
+        manual[physical] = true
+    elif key==KEY_F:
+        command({"op":"focus"})
+    elif key==KEY_W and not moves.enabled:
+        command({"op":"move","id":"on"})
+
 func _input(event: InputEvent) -> void:
     if not input_owned:
         return
     if event is InputEventKey and not event.echo:
-        var key: int = event.physical_keycode if event.physical_keycode!=0 else event.keycode
-        if event.pressed:
-            manual[key] = true
-        else:
-            manual.erase(key)
-        if mode=="play" and event.pressed and key==KEY_E and actor.position.distance_to(gate.position)<2.55:
-            gate.activate()
-            refresh()
-            publish()
-    if mode!="inspect":
+        handle_key(event)
+        return
+    if mode!="inspect" or not event is InputEventMouse:
+        return
+    if event.is_canceled():
+        command({"op":"cancel"})
+        return
+    if event is InputEventMouseMotion and flying and not (event.button_mask & MOUSE_BUTTON_MASK_RIGHT):
+        flying = false
+        manual.clear()
+    var dragging := moves.active()
+    var target: Node3D = null
+    # The HUD owns new presses, but a drag crossing it still needs the release.
+    if MOVABLE.has(chosen):
+        var node: Node3D = indexed[chosen]
+        if dragging or (camera.is_current() and node.is_visible_in_tree() and not hud.get_global_rect().has_point(event.position)):
+            target = node
+    if moves.pointer(event,target,camera) or dragging:
+        get_viewport().set_input_as_handled()
+        if dragging and not moves.active():
+            var released: bool = event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed
+            publish(false,released,moves.status)
         return
     if event is InputEventMouseMotion:
-        if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE and event.shift_pressed:
+        var middle := bool(event.button_mask & MOUSE_BUTTON_MASK_MIDDLE)
+        var right := flying and bool(event.button_mask & MOUSE_BUTTON_MASK_RIGHT)
+        if middle and event.shift_pressed:
             focus += (-camera.global_transform.basis.x*event.relative.x + camera.global_transform.basis.y*event.relative.y)*radius*0.0016
-        elif event.button_mask & (MOUSE_BUTTON_MASK_MIDDLE | MOUSE_BUTTON_MASK_RIGHT):
+        elif middle or right:
             var eye := camera.position
             yaw -= event.relative.x*0.006
             pitch = clampf(pitch+event.relative.y*0.006,0.07,1.44)
-            if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+            if right:
                 focus = eye - Basis.from_euler(Vector3(-pitch,yaw,0)).z*radius
-    if event is InputEventMouseButton and event.pressed:
+    if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
+        flying = event.pressed
+        manual.clear()
+    elif event is InputEventMouseButton and event.pressed:
         if event.button_index==MOUSE_BUTTON_WHEEL_UP:
             radius = maxf(radius*0.91,3.0)
         elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
@@ -380,16 +473,16 @@ func pick(point: Vector2) -> void:
 
 func _process(delta: float) -> void:
     clock += delta
-    if pin.visible:
-        pin.queue_redraw()
+    if marker.visible:
+        marker.queue_redraw()
     spin.rotation.y += delta
     spin.position.y = 1.94 + 0.1*sin(clock*2.5)
     var v := Vector3(float(manual.has(KEY_D))-float(manual.has(KEY_A)),0,float(manual.has(KEY_S))-float(manual.has(KEY_W))).normalized()
     var dt := minf(delta,0.05)
     if mode=="inspect":
-        camera.rotation = Vector3(-pitch,yaw,0)
-        focus += camera.basis*v*dt*6
-        camera.position = focus + camera.basis.z*radius
+        if not moves.active():
+            var fly := Vector3(v.x,float(manual.has(KEY_E))-float(manual.has(KEY_Q)),v.z)
+            place_camera(fly.normalized()*dt*(18.0 if manual.has(KEY_SHIFT) else 6.0))
     else:
         if not v.is_zero_approx():
             var dest := actor.position+v*dt*4.2

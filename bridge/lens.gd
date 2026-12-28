@@ -2,6 +2,7 @@
 extends Node
 
 const Probe = preload("res://__studio/scene_probe.gd")
+const Gizmo = preload("res://__studio/move_gizmo.gd")
 const LIMIT := 1000000.0
 
 var transport: JavaScriptObject
@@ -11,7 +12,8 @@ var run := ""
 var preview := true
 var selected := ""
 var available := {}
-var edits: Array[Dictionary] = []
+var moves := preload("res://__studio/position_tool.gd").new()
+var flying := false
 var point := Vector2.INF
 var held := {}
 var eye: Camera3D
@@ -43,6 +45,7 @@ func _ready() -> void:
     marker = Node2D.new()
     layer.add_child(marker)
     marker.draw.connect(mark)
+    moves.dragging.connect(func(active:bool):emit({"type":"drag","active":active}))
     get_tree().tree_changed.connect(queue_tree)
     get_tree().node_renamed.connect(outline.renamed)
     get_tree().node_added.connect(outline.renamed)
@@ -77,6 +80,10 @@ func _physics_process(_dt: float) -> void:
     if not is_instance_valid(current) or current != scene:
         begin_scene(scene,str(transport.token))
         return
+    if moves.active():
+        if not tree_dirty:
+            return
+        moves.cancel()
     if preview and point.is_finite():
         var hit := Probe.pick(scene,point,eye)
         point = Vector2.INF
@@ -113,16 +120,16 @@ func begin_scene(scene: Node, token: String) -> void:
     force_reset = true
     selected = ""
     held.clear()
-    # Play keeps the stack: Undo checks instance, path and the edited axis.
-    # Only a new run retires the entire history.
-    edits.clear()
+    # Play keeps history on this run; changing scenes retires both stacks.
+    moves.reset()
+    flying = false
     run = token + ":" + str(scene.get_instance_id()) + ":" + str(outline.revision+1)
     point = Vector2.INF
     if preview:
         inspect()
     publish()
 
-func as_item(info: Dictionary) -> Dictionary:
+func as_item(info: Dictionary, node: Node = null) -> Dictionary:
     var item := {
         "id":info.instance, "path":info.path, "type":info.type, "name":info.name,
         "parent":info.parent, "script":info.script, "source":info.scene, "controller":info.controller,
@@ -134,6 +141,8 @@ func as_item(info: Dictionary) -> Dictionary:
     if info.has("world"):
         item["position"] = info.world
         item["local"] = info.local
+        if node and not moves.editable(node):
+            item["readOnly"] = true
     if info.has("canvas_quad"):
         var quad: Array = info.canvas_quad
         var rect := Rect2(Vector2(quad[0][0],quad[0][1]),Vector2.ZERO)
@@ -143,7 +152,7 @@ func as_item(info: Dictionary) -> Dictionary:
     return item
 
 func describe_current(node: Node) -> Dictionary:
-    return as_item(Probe.describe(current,node))
+    return as_item(Probe.describe(current,node),node)
 
 func branch(kind:String) -> void:
     emit({"type":"branch","run":run,"outline":outline.envelope(kind)})
@@ -151,7 +160,7 @@ func branch(kind:String) -> void:
 func send_scene(status:String, items:Array, kind:String="state", request:int=0, child_count:int=0, partial:bool=false) -> void:
     emit({"type":"scene","mode":"inspect" if preview else "play","run":run,"frame":Engine.get_process_frames(),
         "resource":current.scene_file_path,"items":items,"selected":selected,"truncated":partial,
-        "undo":not edits.is_empty(),"status":status,"camera":"3d" if is_instance_valid(eye) else "2d",
+        "undo":not moves.edits.is_empty(),"redo":not moves.future.is_empty(),"move":moves.enabled,"status":status,"camera":"3d" if is_instance_valid(eye) else "2d",
         "outline":outline.envelope(kind),"request":request,"childCount":child_count})
 
 func publish(status:String="",hit:Dictionary={}) -> void:
@@ -173,7 +182,7 @@ func publish(status:String="",hit:Dictionary={}) -> void:
             selected = ""
             status = "deep"
         else:
-            items.append(as_item(hit) if hit.get("instance","")==selected else describe_current(target))
+            items.append(as_item(hit,target) if hit.get("instance","")==selected else describe_current(target))
     last_detail = items[0] if items else {}
     poll_at = Time.get_ticks_msec()+250
     send_scene(status,items)
@@ -235,10 +244,20 @@ func receive(args: Array) -> void:
     var msg = JSON.parse_string(args[0])
     if not msg is Dictionary:
         return
+    if msg.get("op")=="cancel" and preview:
+        flying = false
+        held.clear()
+        if moves.cancel():
+            publish(moves.status)
+        point = Vector2.INF
+        return
     if msg.get("op") in ["blur","resume"]:
         focused = msg.op=="resume"
         held.clear()
         if not focused:
+            flying = false
+            if preview and moves.cancel():
+                publish(moves.status)
             point = Vector2.INF
             clear_actions()
         return
@@ -248,12 +267,17 @@ func receive(args: Array) -> void:
         return
     var op = msg.get("op")
     var id := str(msg.get("id",""))
+    if op not in ["index","page"] and moves.active():
+        moves.cancel()
+        if op not in ["mode","sync"]:
+            publish("stale")
+            return
     if op=="sync":
         force_reset = true
         publish()
         return
     if op!="mode" and (tree_dirty or msg.get("rev")!=outline.revision):
-        if op in ["select","set","quote","undo"]:
+        if op in ["select","set","quote","undo","redo","move"]:
             point = Vector2.INF
             publish("stale")
         return
@@ -268,6 +292,7 @@ func receive(args: Array) -> void:
             branch("page")
         return
     if op=="mode":
+        flying = false
         held.clear()
         point = Vector2.INF
         clear_actions()
@@ -298,6 +323,11 @@ func receive(args: Array) -> void:
         "select":
             point = Vector2.INF
             selected = id if target else ""
+            if msg.get("frame")==true:
+                frame_target(target)
+        "move":
+            if id in ["on","off"]:
+                moves.enabled = id=="on"
         "set":
             if not target or id!=selected or not (target is Node2D or target is Node3D):
                 return
@@ -305,55 +335,69 @@ func receive(args: Array) -> void:
             var value = msg.get("value")
             if axis < 0 or (axis == 2 and target is Node2D) or typeof(value) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(value) or absf(value)>LIMIT:
                 return
-            var pos = target.global_position
-            var before: float = pos[axis]
             var expected = msg.get("expected")
-            # Quantize the JSON coordinate to the project's real_t precision.
-            if typeof(expected) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(expected) or Vector2(expected,0).x != before:
+            if typeof(expected) not in [TYPE_FLOAT,TYPE_INT]:
                 publish("conflict")
                 return
-            var saved_path: String = available[id]
-            pos[axis] = value
-            target.global_position = pos
-            if not is_instance_valid(resolve_target(id)):
-                publish("gone")
-                return
-            var after: float = target.global_position[axis]
-            if after != before:
-                edits.push_back({"id":id,"path":saved_path,"axis":axis,"old":before,"after":after})
-                if edits.size()>30:
-                    edits.pop_front()
-        "undo":
-            if edits.is_empty():
-                return
-            var entry: Dictionary = edits.pop_back()
-            var last := exact(entry.id,entry.path)
-            if not last:
-                publish("gone")
-                return
-            var position_now = last.global_position
-            if position_now[entry.axis] != entry.after:
-                publish("conflict")
-                return
-            position_now[entry.axis] = entry.old
-            last.global_position = position_now
-            selected = entry.id
+            moves.set_axis(target,axis,value,expected)
+            publish(moves.status)
+            return
+        "undo","redo":
+            edit_history(op=="redo")
+            return
         "home":
             center()
         "focus":
-            var node := resolve_target(selected)
-            if is_instance_valid(eye) and node is Node3D:
-                pivot = node.global_position
-                eye.global_position = pivot+eye.global_basis.z*radius
-            elif node is Node2D and not is_instance_valid(eye):
-                var tr := get_viewport().canvas_transform
-                tr.origin = get_viewport().get_visible_rect().get_center() - tr.basis_xform(node.global_position)
-                get_viewport().canvas_transform = tr
-            else:
-                return
+            frame_target(resolve_target(selected))
         _:
             return
     publish()
+
+func edit_history(redo: bool) -> void:
+    point = Vector2.INF
+    var node := moves.history(current,redo)
+    if node:
+        selected = str(node.get_instance_id())
+    publish(moves.status)
+
+# Frame bounded visible geometry rather than blindly targeting an origin
+# below the floor. This never moves the game's own camera.
+func frame_target(node: Node) -> void:
+    if not node:
+        return
+    var size := get_viewport().get_visible_rect().size
+    var bounds: Variant = Gizmo.bounds(node,eye)
+    if is_instance_valid(eye) and node is Node3D:
+        pivot = node.global_position
+        var extent := 0.0
+        if bounds is AABB and bounds.size.length()>0.001:
+            var box: AABB = bounds.expand(node.global_position)
+            pivot = box.get_center()
+            extent = clampf(box.size.length()*0.5,0.1,5000.0)
+            # Use actual projection scales (frustum lenses ignore fov).
+            if eye.projection==Camera3D.PROJECTION_FRUSTUM:
+                eye.frustum_offset = Vector2.ZERO
+            var projection := eye.get_camera_projection()
+            var scale_max := maxf(absf(projection.x.x),absf(projection.y.y))
+            if eye.projection==Camera3D.PROJECTION_ORTHOGONAL:
+                eye.size = clampf(eye.size*scale_max*extent*1.45,0.1,10000.0)
+            else:
+                radius = extent*1.45*sqrt(1.0+scale_max*scale_max)
+        var margin := minf(extent+0.01,(eye.far-eye.near)*0.49)
+        radius = clampf(radius,eye.near+margin,eye.far-margin)
+        eye.global_position = pivot+eye.global_basis.z*radius
+    elif node is Node2D and not is_instance_valid(eye) and not node.get_canvas_layer_node():
+        var tr := get_viewport().canvas_transform
+        var center_point: Vector2 = node.global_position
+        if bounds is Rect2 and bounds.has_area():
+            var content: Rect2 = bounds.expand(node.global_position)
+            center_point = content.get_center()
+            var box: Rect2 = tr * content
+            var scale_to_fit: float = minf(size.x/maxf(box.size.x,1.0),size.y/maxf(box.size.y,1.0))*0.48
+            var zoom := maxf(absf(tr.get_scale().x),0.001)
+            tr = tr.scaled(Vector2.ONE*clampf(scale_to_fit,0.03/zoom,50.0/zoom))
+        tr.origin = size*0.5 - tr.basis_xform(center_point)
+        get_viewport().canvas_transform = tr
 
 # Ray queries must stay on the physics tick. Only shorten the wait in the
 # paused, isolated preview, never in Play or for a custom game tick rate.
@@ -397,8 +441,9 @@ func center() -> void:
     get_viewport().canvas_transform = saved_canvas
     if is_instance_valid(eye) and is_instance_valid(game_camera):
         eye.size = game_camera.size
-        eye.global_transform = game_camera.global_transform
-        radius = maxf(eye.global_position.length(),3.0)
+        eye.frustum_offset = game_camera.frustum_offset
+        eye.global_transform = game_camera.get_camera_transform()
+        radius = clampf(maxf(eye.global_position.length(),3.0),eye.near,eye.far*0.8)
         pivot = eye.global_position - eye.global_basis.z * radius
     elif is_instance_valid(eye) and current is Node3D:
         pivot = current.global_position
@@ -422,19 +467,65 @@ func _input(event: InputEvent) -> void:
     if not preview or not ready_for_picks or not focused:
         return
     var view := get_viewport()
+    if event is InputEventMouse:
+        if event.is_canceled() or (event is InputEventMouseMotion and flying and not (event.button_mask & MOUSE_BUTTON_MASK_RIGHT)):
+            held.clear()
+            flying = false
+        if event.is_canceled():
+            if moves.cancel():
+                publish(moves.status)
+            point = Vector2.INF
+            view.set_input_as_handled()
+            return
+        # GUI controls retain priority over gizmo handles underneath them.
+        var dragging := moves.active()
+        var target: Node = null
+        if dragging or (not tree_dirty and not view.gui_get_hovered_control() and not point.is_finite()):
+            target = resolve_target(selected)
+        if dragging and tree_dirty:
+            moves.cancel()
+            publish("stale")
+            view.set_input_as_handled()
+            return
+        if moves.pointer(event,target,eye):
+            held.clear()
+            flying = false
+            point = Vector2.INF
+            view.set_input_as_handled()
+            if dragging and not moves.active():
+                publish(moves.status if moves.status else "hit")
+            return
     if event is InputEventKey and not event.echo:
-        var key: int = event.physical_keycode if event.physical_keycode else event.keycode
-        if event.pressed:
-            held[key] = true
-        else:
-            held.erase(key)
+        var physical: int = event.physical_keycode if event.physical_keycode else event.keycode
+        var key: int = event.keycode if event.keycode else physical
+        if not event.pressed:
+            held.erase(physical)
+        elif moves.active():
+            if key==KEY_ESCAPE:
+                moves.cancel()
+                publish(moves.status)
+        elif not tree_dirty and not event.alt_pressed:
+            if event.ctrl_pressed or event.meta_pressed:
+                if key==KEY_Z or key==KEY_Y:
+                    edit_history(event.shift_pressed or key==KEY_Y)
+            elif key==KEY_F and not flying:
+                frame_target(resolve_target(selected))
+            elif key==KEY_W and not flying:
+                moves.enabled = true
+                publish()
+            elif flying:
+                held[physical] = true
         view.set_input_as_handled()
     elif event is InputEventMouseButton:
+        if event.button_index==MOUSE_BUTTON_RIGHT:
+            flying = event.pressed and is_instance_valid(eye)
+            held.clear()
         if event.pressed:
             if event.button_index==MOUSE_BUTTON_LEFT:
                 point = event.position
             elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-                var factor := 1.1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.1
+                var amount := clampf(event.factor if event.factor>0 else 1.0,0.05,4.0)
+                var factor := pow(1.1,amount if event.button_index==MOUSE_BUTTON_WHEEL_UP else -amount)
                 if is_instance_valid(eye):
                     if eye.projection==Camera3D.PROJECTION_ORTHOGONAL:
                         eye.size = clampf(eye.size/factor,0.1,10000.0)
@@ -450,10 +541,15 @@ func _input(event: InputEvent) -> void:
         view.set_input_as_handled()
     elif event is InputEventMouseMotion:
         var middle: bool = bool(event.button_mask & MOUSE_BUTTON_MASK_MIDDLE)
-        var right: bool = bool(event.button_mask & MOUSE_BUTTON_MASK_RIGHT)
+        var right: bool = flying and bool(event.button_mask & MOUSE_BUTTON_MASK_RIGHT)
         if is_instance_valid(eye) and (middle or right):
             if middle and event.shift_pressed:
-                pivot += (-eye.global_basis.x*event.relative.x+eye.global_basis.y*event.relative.y)*radius*0.0016
+                var screen := view.get_visible_rect().size
+                var projection := eye.get_camera_projection()
+                var depth := 1.0 if eye.projection==Camera3D.PROJECTION_ORTHOGONAL else radius
+                var units: Vector2 = (event.relative*2.0*depth)/(screen*Vector2(projection.x.x,projection.y.y))
+                if units.is_finite():
+                    pivot += -eye.global_basis.x*units.x+eye.global_basis.y*units.y
             else:
                 eye.rotation.y -= event.relative.x * 0.006
                 eye.rotation.x = clampf(eye.rotation.x-event.relative.y*0.006,-1.55,1.55)
@@ -473,7 +569,6 @@ func mark() -> void:
         return
     var accent := Color(0.50,1.0,0.82)
     var shadow := Color(0.03,0.11,0.17,0.84)
-    var center_point: Vector2
     if node is Control and node.is_visible_in_tree():
         var size: Vector2 = node.size
         var tr: Transform2D = node.get_global_transform_with_canvas()
@@ -481,24 +576,16 @@ func mark() -> void:
         marker.draw_polyline(points,shadow,4.0,true)
         marker.draw_polyline(points,accent,1.6,true)
         return
-    elif node is Node2D and node.is_visible_in_tree():
-        center_point = node.get_global_transform_with_canvas().origin
-    elif node is Node3D and node.is_visible_in_tree() and is_instance_valid(eye):
-        if eye.is_position_behind(node.global_position):
-            return
-        center_point = eye.unproject_position(node.global_position)
-    else:
-        return
-    marker.draw_circle(center_point,10.0,shadow,false,4.0,true)
-    marker.draw_circle(center_point,10.0,accent,false,1.7,true)
-    marker.draw_circle(center_point,2.0,accent,true,-1,true)
+    if node is Node2D or node is Node3D:
+        moves.draw(marker,node,eye,true)
 
 func _process(dt: float) -> void:
     advance_catalog()
     if marker.visible or (preview and not selected.is_empty()):
         marker.visible = preview and not selected.is_empty()
         marker.queue_redraw()
-    if preview and is_instance_valid(eye) and not held.is_empty():
-        var move := Vector3(float(held.has(KEY_D))-float(held.has(KEY_A)),0,float(held.has(KEY_S))-float(held.has(KEY_W)))
-        pivot += eye.global_basis * move.normalized() * minf(dt,0.05) * 6.0
+    if preview and flying and is_instance_valid(eye) and not held.is_empty():
+        var move := Vector3(float(held.has(KEY_D))-float(held.has(KEY_A)),float(held.has(KEY_E))-float(held.has(KEY_Q)),float(held.has(KEY_S))-float(held.has(KEY_W)))
+        var speed := clampf(radius,0.75,50.0)*(3.0 if held.has(KEY_SHIFT) else 1.0)
+        pivot += eye.global_basis * move.normalized() * minf(dt,0.05) * speed
         eye.global_position = pivot+eye.global_basis.z*radius

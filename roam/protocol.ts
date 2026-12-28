@@ -27,6 +27,9 @@ export interface SceneItem {
 	runtimeOnly?: boolean;
 }
 interface BaseScene {
+	move?: boolean;
+	undo?: boolean;
+	redo?: boolean;
 	type: "scene";
 	frame: number;
 	mode: Mode;
@@ -36,7 +39,7 @@ interface BaseScene {
 interface Demo extends BaseScene {
 	run?: undefined;
 	structure?: SceneItem[];
-	status?: "hit";
+	status?: "hit" | "conflict" | "gone";
 	powered: boolean;
 	opened: boolean;
 }
@@ -53,12 +56,13 @@ export interface Runtime extends BaseScene {
 export type Scene = Demo | Runtime;
 export type Message = Scene | { type: "metrics"; fps: number; p95: number } | { type: "failure"; message: string };
 export type Command =
-	| { op: "select"; id: string }
+	| { op: "select"; id: string; frame?: boolean }
+	| { op: "move"; id: "on" | "off" }
 	| { op: "page"; id: string; offset: number }
 	| { op: "index" }
 	| { op: "quote"; id: string; request: number }
 	| { op: "mode"; id: Mode }
-	| { op: "home" | "reset" | "focus" | "undo" }
+	| { op: "home" | "reset" | "focus" | "undo" | "redo" }
 	| { op: "set"; id: string; axis: "x" | "y" | "z"; value: number; expected?: number };
 
 export function field(x: unknown): x is string {
@@ -73,14 +77,11 @@ function validNode(o: unknown, runtime: boolean): o is SceneItem {
 	if (
 		!n.id ||
 		![n.id, n.name, n.path, n.type, n.source, n.script, n.parent, n.controller].every(field) ||
+		(n.readOnly !== undefined && typeof n.readOnly !== "boolean") ||
 		(n.rect !== undefined && !vector(n.rect, 4))
 	)
 		return false;
-	if (!runtime)
-		return (
-			(n.readOnly === undefined || typeof n.readOnly === "boolean") &&
-			(n.position === undefined || vector(n.position, 3))
-		);
+	if (!runtime) return n.position === undefined || vector(n.position, 3);
 	const dim = n.layer === "2d" ? 2 : n.layer === "3d" ? 3 : 0;
 	return (
 		/^-?\d{1,21}$/.test(n.id) &&
@@ -106,6 +107,7 @@ export function decode(data: unknown, token?: string): Message | undefined {
 		packet.items.length > (token ? 2000 : 100) ||
 		!Number.isSafeInteger(packet.frame) ||
 		!field(packet.selected) ||
+		[packet.move, packet.undo, packet.redo].some((v) => v !== undefined && typeof v !== "boolean") ||
 		!["play", "inspect"].includes(packet.mode)
 	)
 		return;
@@ -130,6 +132,7 @@ export function decode(data: unknown, token?: string): Message | undefined {
 		)
 			return packet;
 	} else if (!token && packet.selected && typeof packet.powered === "boolean" && typeof packet.opened === "boolean") {
+		if (packet.status !== undefined && !["hit", "gone", "conflict"].includes(packet.status)) return;
 		if (packet.structure !== undefined) {
 			if (!Array.isArray(packet.structure) || packet.structure.length > 2000) return;
 			const known = new Set<string>();

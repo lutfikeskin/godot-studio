@@ -27,6 +27,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
 | `npm run test:language` | Bilingual Pi and standalone browser journeys, preference changes, preserved grants, quotes and drafts |
+| `npm run test:move` | Real Inspect gestures on disposable 2D/3D starters, shortcuts, Play isolation, byte-identical sources |
 | `npm run test:viewport` · `npm run test:display` | Standalone demo interaction and display selection logic |
 
 Additional integration runs (POSIX shell or Git Bash):

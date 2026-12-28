@@ -84,5 +84,6 @@ try {
 adaptLoader("roam/dist/stage.js");
 cpSync("frame", "roam/dist", { recursive: true });
 cpSync("bridge","roam/dist/bridge",{recursive:true});
+for (const file of ["move_gizmo.gd","position_tool.gd"]) cpSync(join("godot/__studio",file),join("roam/dist/bridge",file));
 await bundleStudio();
 console.log("Godot 4.7.2 web build ready.");

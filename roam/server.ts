@@ -127,7 +127,7 @@ export default defineFacet((host) => {
 					if (caller?.kind !== "person" || !caller.signIn) throw forbidden("Sign in required");
 					try {
 						const bridge = new Map<string, Buffer>();
-						for (const key of ["lens.gd", "scene_probe.gd", "outline.gd"])
+						for (const key of ["lens.gd", "scene_probe.gd", "outline.gd", "position_tool.gd", "move_gizmo.gd"])
 							bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));
 						const token = randomUUID();
 						const signIn = caller.signIn;

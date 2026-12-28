@@ -84,7 +84,8 @@
 .dot {
 	flex: none;
 }
-.top > button[aria-pressed="true"] {
+.top > button[aria-pressed="true"],
+.sceneBar > button[aria-pressed="true"] {
 	color: var(--accent);
 	background: var(--selected);
 }

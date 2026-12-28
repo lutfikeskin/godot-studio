@@ -8,7 +8,7 @@ import { PathSearch } from "./path-search.tsx";
 import type { Command, SceneItem } from "./protocol.ts";
 import s from "./studio.module.css";
 
-type Select = (id: string) => void;
+type Select = (id: string, frame?: boolean) => void;
 const rawName = (node: SceneItem) => node.path.split("/").at(-1) || node.name;
 
 // The breadcrumb uses Godot names, even if a game has a friendlier display label.
@@ -245,12 +245,12 @@ export function NodeTree({
 			return next;
 		});
 	}
-	function go(id: string) {
+	function go(id: string, frame = false) {
 		if (playing) return;
 		search("");
 		move(id);
 		if (id === selected) expand(id, true);
-		select(id);
+		select(id, frame);
 	}
 	function jump(i: number) {
 		if (i < 0 || i >= rows.length) return;
@@ -262,6 +262,11 @@ export function NodeTree({
 		if (!row) return;
 		const { node, count, expanded } = row;
 		switch (event.key) {
+			case "f":
+			case "F":
+				if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+				go(node.id, true);
+				break;
 			case "Enter":
 			case " ":
 				if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "treeitem") return;
@@ -349,7 +354,7 @@ export function NodeTree({
 					const row = rows.known.get(Number(el.dataset.row));
 					if (!row || el.dataset.branch !== row.node.path) return;
 					if (btn.hasAttribute("data-toggle")) expand(row.node.id, !row.expanded);
-					else if (btn.dataset.node === row.node.id) go(row.node.id);
+					else if (btn.dataset.node === row.node.id) go(row.node.id, e.detail === 2);
 				}}
 				aria-label={t.sceneTree}
 				data-full={!selected && !playing}

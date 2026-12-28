@@ -18,6 +18,10 @@ const allowed = new Set([
 	"select",
 	"home",
 	"set",
+	"undo",
+	"redo",
+	"cancel",
+	"move",
 	"focus",
 	"sync",
 ]);

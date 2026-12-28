@@ -9,6 +9,10 @@
 		status.textContent = String(err);
 		post({ type: "failure", message: String(err) });
 	};
+	let dragging = false;
+	const cancelDrag = () => {
+		if (canvas.hasAttribute("data-inspecting")) command?.('{"op":"cancel"}');
+	};
 	window.StudioTransport = {
 		bind(handler) {
 			command = handler;
@@ -16,6 +20,7 @@
 		},
 		send(payload) {
 			const packet = JSON.parse(payload);
+			if (packet?.type === "drag") dragging = packet.active === true;
 			if (packet?.type === "scene") canvas.toggleAttribute("data-inspecting", packet.mode === "inspect");
 			post(packet);
 		},
@@ -26,9 +31,12 @@
 		(e) => {
 			if (!e.isTrusted || e.isComposing || !canvas.hasAttribute("data-inspecting")) return;
 			if (e.key === "Tab") e.stopImmediatePropagation();
+			if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) e.preventDefault();
 			if (e.key === "Escape") {
 				e.stopImmediatePropagation();
 				e.preventDefault();
+				if (e.repeat) return;
+				if (dragging) return cancelDrag();
 				window.parent.postMessage("studio.escape", location.origin);
 			}
 		},
@@ -43,7 +51,18 @@
 	window.addEventListener("blur", () => command?.('{"op":"blur"}'));
 	window.addEventListener("focus", () => command?.('{"op":"resume"}'));
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-	canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }));
+	canvas.addEventListener("pointerdown", (e) => {
+		canvas.focus({ preventScroll: true });
+		if (e.button <= 2 && canvas.hasAttribute("data-inspecting") && e.isTrusted)
+			canvas.setPointerCapture(e.pointerId);
+	});
+	canvas.addEventListener("pointercancel", cancelDrag);
+	canvas.addEventListener("pointerup", (e) => {
+		if (!dragging && e.button !== 2) return;
+		const rect = canvas.getBoundingClientRect();
+		if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom)
+			cancelDrag();
+	});
 	canvas.addEventListener("webglcontextlost", () => fail("WebGL bağlantısı kesildi. Sahneyi yenileyin."));
 	const paths = document.body.dataset.assets;
 	const signed = paths ? JSON.parse(decodeURIComponent(paths)) : null;

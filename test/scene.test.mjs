@@ -26,6 +26,7 @@ function inspectFixtures(example) {
 		});
 		copyFileSync("bridge/scene_probe.gd", join(dir, "scene_probe.gd"));
 		cpSync("bridge", join(dir, "__studio"), { recursive: true });
+		for(const file of ["move_gizmo.gd","position_tool.gd"]) copyFileSync(join("godot/__studio",file),join(dir,"__studio",file));
 		copyFileSync("test/headless_lens.gd", join(dir, "mock.gd"));
 		if (example) copyFileSync("test/tree_cases.gd", join(dir, "reader.gd"));
 		const args = [

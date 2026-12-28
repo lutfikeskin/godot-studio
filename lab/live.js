@@ -119,12 +119,17 @@
 	window.addEventListener("blur", () => send({ op: "blur" }));
 	for (const name of ["keydown", "keyup"])
 		canvas.addEventListener(name, (e) => {
-			if (
+			if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {
+                e.preventDefault();
+                if (!e.repeat && e.type === "keydown") send({op: e.shiftKey ? "redo" : "undo"});
+                return;
+            }
+            if (
 				e.repeat ||
 				e.ctrlKey ||
 				e.metaKey ||
 				e.altKey ||
-				!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE"].includes(e.code)
+				!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "KeyF", "Escape"].includes(e.code)
 			)
 				return;
 			e.preventDefault();
@@ -150,10 +155,10 @@
 				canvas.focus({ preventScroll: true });
 				send({ op: "resume" });
 			}
-			send({ op: "mouse", button: e.button, down: e.type === "pointerdown", ...point(e) });
+			send({ op: "mouse", button: e.button, down: e.type === "pointerdown", snap:e.ctrlKey || e.metaKey, shift:e.shiftKey, ...point(e) });
 		});
 	canvas.addEventListener("pointermove", (e) => {
-		if (!(e.buttons & 6)) return;
+		if (!(e.buttons & 7)) return;
 		send({
 			op: "motion",
 			...point(e),
@@ -161,6 +166,7 @@
 			dx: (e.movementX * canvas.width) / canvas.clientWidth,
 			dy: (e.movementY * canvas.height) / canvas.clientHeight,
 			shift: e.shiftKey,
+			snap: e.ctrlKey || e.metaKey,
 		});
 	});
 	canvas.addEventListener("pointercancel", () => send({ op: "blur" }));

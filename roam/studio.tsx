@@ -50,6 +50,7 @@ const paths = {
 	play: "M7 4v16l13-8L7 4Z",
 	inspect: "M4 3 20 13l-7 1-4 7L4 3Z",
 
+	move: "M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3",
 	focus: "M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
 	quote: "M4 7h6v6l-5 5 2-5H4zm10 0h6v6l-5 5 2-5h-3z",
 
@@ -82,16 +83,12 @@ function Details({
 	node,
 	send,
 	attach,
-	undo,
-	hasUndo,
 }: {
 	node: SceneItem;
 	kids: SceneItem[];
 	total?: number;
 	send: (c: Command) => void;
 	attach: () => void;
-	undo: () => void;
-	hasUndo: boolean;
 }) {
 	const t = studioCopy[useLanguage()];
 	return (
@@ -125,7 +122,7 @@ function Details({
 								key={node.id + axis + numeric(node.position?.[i])}
 								type="number"
 								readOnly={node.readOnly}
-								title={node.readOnly ? t.readOnly : undefined}
+								title={node.readOnly ? (node.layer ? t.locked : t.readOnly) : undefined}
 								min={node.layer ? -1000000 : -6}
 								max={node.layer ? 1000000 : 6}
 								step={0.1}
@@ -157,11 +154,6 @@ function Details({
 				<Button hierarchy="secondary" onClick={attach} iconStart={<Icon name="quote" />}>
 					{t.quote}
 				</Button>
-				{hasUndo && (
-					<Button density="compact" hierarchy="tertiary" onClick={undo} iconStart={<UndoIcon />}>
-						{t.undo}
-					</Button>
-				)}
 			</Stack>
 			<dl data-selectable="">
 				<dt>{t.node}</dt>
@@ -373,7 +365,7 @@ export function Studio({
 	const [right, toggleRight] = useState(() => window.innerWidth > 1110);
 	const [error, setError] = useState("");
 	const [cycle, reload] = useState(0);
-	const [history, setHistory] = useState<Command[]>([]);
+	const [moving, showMove] = useState(false);
 	const [pick, setPick] = useState(0);
 	const [feedback, setFeedback] = useState<Feedback | "">("");
 	const view = useRef<HTMLIFrameElement>(null);
@@ -410,7 +402,7 @@ export function Studio({
 		showOutline(undefined);
 		waitingFor.current = undefined;
 		let feed: ReturnType<typeof sceneFeed> | undefined;
-		setHistory([]);
+		showMove(false);
 		if (meter.current) meter.current.textContent = "";
 		setError("");
 		setFeedback("");
@@ -422,7 +414,7 @@ export function Studio({
 				loaded = true;
 				setError(detail);
 				setScene(undefined);
-				setHistory([]);
+				showMove(false);
 			}
 		}
 		function update(data: unknown) {
@@ -434,6 +426,18 @@ export function Studio({
 				return;
 			}
 			const kind = (data as { type?: unknown } | null)?.type;
+			if (
+				kind === "drag" &&
+				data &&
+				typeof data === "object" &&
+				"channel" in data &&
+				data.channel === "studio.1" &&
+				"active" in data &&
+				typeof data.active === "boolean"
+			) {
+				showMove(data.active);
+				return;
+			}
 			let msg: ReturnType<typeof decode>;
 			if (token && (kind === "scene" || kind === "branch")) {
 				feed ??= sceneFeed(token);
@@ -464,7 +468,8 @@ export function Studio({
 					setScene(msg);
 				}
 				if (msg.status === "hit") setPick((p) => p + 1);
-				if (msg.run !== undefined && msg.status) {
+				if (msg.mode === "play") showMove(false);
+				if (msg.status) {
 					switch (msg.status) {
 						case "ambiguous_2d":
 						case "gone":
@@ -556,9 +561,9 @@ export function Studio({
 	}
 	const tree = useMemo(() => outline?.tree ?? hierarchy(scene?.items ?? []), [outline?.tree, scene?.items]);
 	const node = scene?.run !== undefined ? scene.items[0] : tree.ids.get(scene?.selected ?? "");
-	function select(id: string) {
+	function select(id: string, frame = false) {
 		if (id === node?.id) setPick((p) => p + 1);
-		send({ op: "select", id });
+		send({ op: "select", id, frame });
 	}
 	const playing = scene?.mode === "play";
 	function change(cmd: Command) {
@@ -568,22 +573,7 @@ export function Studio({
 			if (expected !== undefined) send({ ...cmd, expected });
 			return;
 		}
-		if (!game && cmd.op === "set" && node?.position) {
-			const value = node.position[["x", "y", "z"].indexOf(cmd.axis)];
-			if (value !== undefined) setHistory((log) => [...log.slice(-29), { ...cmd, value }]);
-		}
 		send(cmd);
-	}
-	function undo() {
-		if (game) {
-			send({ op: "undo" });
-			return;
-		}
-		const last = history.at(-1);
-		if (!last || last.op !== "set") return;
-		send({ op: "select", id: last.id });
-		send(last);
-		setHistory((h) => h.slice(0, -1));
 	}
 	function attachResource(card: ResourceCard) {
 		if (
@@ -680,7 +670,7 @@ export function Studio({
 					onValueChange={([mode = playing ? "play" : "inspect"]) => {
 						if (mode === "inspect") send({ op: "mode", id: "inspect" });
 						else if (mode === "play") {
-							setHistory([]);
+							showMove(false);
 							if (overlay) toggleRight(false);
 							if (widthMode === 2) toggleLeft(false);
 							send({ op: "mode", id: "play" });
@@ -702,7 +692,7 @@ export function Studio({
 					title={game ? t.restart : t.reset}
 					disabled={!scene}
 					onClick={() => {
-						setHistory([]);
+						showMove(false);
 						if (game) reload((x) => x + 1);
 						else send({ op: "reset" });
 					}}
@@ -785,8 +775,6 @@ export function Studio({
 									node={node}
 									send={change}
 									attach={attach}
-									undo={undo}
-									hasUndo={scene?.run !== undefined ? scene.undo : history.length > 0}
 								/>
 							)
 						)}
@@ -805,7 +793,40 @@ export function Studio({
 							<>
 								<IconButton
 									type="button"
-									title={t.focus}
+									data-testid="move-tool"
+									aria-pressed={scene?.move === true}
+									disabled={scene?.move === undefined}
+									aria-label={t.move}
+									title={`${t.move} · W — ${t.moveHint}`}
+									onClick={() => send({ op: "move", id: scene?.move ? "off" : "on" })}
+								>
+									<Icon name="move" />
+								</IconButton>
+								<IconButton
+									type="button"
+									data-testid="undo-move"
+									aria-label={t.undo}
+									disabled={!scene?.undo}
+									title={`${t.undo} · Ctrl / ⌘ Z`}
+									onClick={() => send({ op: "undo" })}
+								>
+									<UndoIcon />
+								</IconButton>
+								<IconButton
+									type="button"
+									data-testid="redo-move"
+									aria-label={t.redo}
+									disabled={!scene?.redo}
+									title={`${t.redo} · Ctrl / ⌘ Shift Z`}
+									onClick={() => send({ op: "redo" })}
+								>
+									<span className={s.mirror}>
+										<UndoIcon />
+									</span>
+								</IconButton>
+								<IconButton
+									type="button"
+									title={t.framing}
 									aria-label={t.focus}
 									disabled={
 										!node?.position ||
@@ -855,7 +876,7 @@ export function Studio({
 									onClick={() => {
 										setError("");
 										setScene(undefined);
-										setHistory([]);
+										showMove(false);
 										reload((x) => x + 1);
 									}}
 								>
@@ -863,7 +884,12 @@ export function Studio({
 								</Button>
 							</div>
 						)}
-						{feedback && !covered && <output className={s.toast}>{feedback && t.notices[feedback]}</output>}
+						{moving && !playing && !covered && (
+							<output className={s.toast} data-testid="moving">
+								{t.moveKeys}
+							</output>
+						)}
+						{!moving && feedback && !covered && <output className={s.toast}>{t.notices[feedback]}</output>}
 					</div>
 					{game &&
 						scene?.run &&

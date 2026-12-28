@@ -16,6 +16,7 @@ import { checkViewportFocus } from "../test/focus-probe.mjs";
 import { checkShelf, checkPilotShelf, checkTransition } from "../test/assets-probe.mjs";
 import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
+import { checkMove } from "../test/move-probe.mjs";
 import { checkLanguage } from "../test/language-probe.mjs";
 import { launch } from "./browser.mjs";
 import { withReviewFixtures, verifyMismatch, verifyExport } from "../test/review-play.mjs";
@@ -30,7 +31,8 @@ cpSync("test/scenes", copy, {
 const unchanged = () => Object.fromEntries(readdirSync(copy).map((f) => [f, readFileSync(join(copy, f), "utf8")]));
 const before = unchanged();
 const language=process.argv[2]==="--language";
-const plugin=language ? process.argv[3] : process.argv[2];
+const moveTest=process.argv[2]==="--move";
+const plugin=language||moveTest ? process.argv[3] : process.argv[2];
 const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const page = await browser.newPage({ locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } });
@@ -414,6 +416,7 @@ try {
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
     if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(moveTest){await checkMove({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(ux){
         await checkCreate({dir,page,find,click,open,waitNode,makeSession});
         const lamp=join(dir,"route");
@@ -850,15 +853,15 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux&&!language)await buildGame();
+    if(!tour&&!ux&&!language&&!moveTest)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",
 		e.message.slice(0, 480),
 		e.stack
 			.split("\n")
-			.filter((l) => l.includes("project-test")||l.includes("language-probe"))
-			.pop(),
+			.filter((l) => /project-test|language-probe|move-probe/.test(l))
+			.slice(0,3).join("\n"),
 		errors,
 	);
 	console.log((await page.locator("body").innerText()).slice(-800));

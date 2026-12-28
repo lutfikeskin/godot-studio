@@ -16,6 +16,10 @@
 		boot.hidden = true;
 		post({ type: "failure", message: String(detail).slice(0, 350) });
 	}
+	let dragging = false;
+	const cancelDrag = () => {
+		if (canvas.hasAttribute("data-inspecting")) callback?.('{"op":"cancel"}');
+	};
 	window.StudioTransport = {
 		bind(handler) {
 			callback = handler;
@@ -24,6 +28,7 @@
 		send(json) {
 			if (failed) return;
 			const packet = JSON.parse(json);
+			if (packet?.type === "drag") dragging = packet.active === true;
 			if (packet?.type === "scene") canvas.toggleAttribute("data-inspecting", packet.mode === "inspect");
 			post(packet);
 		},
@@ -35,15 +40,29 @@
 		(e) => {
 			if (!e.isTrusted || e.isComposing || !canvas.hasAttribute("data-inspecting")) return;
 			if (e.key === "Tab") e.stopImmediatePropagation();
+			if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) e.preventDefault();
 			if (e.key === "Escape") {
 				e.stopImmediatePropagation();
 				e.preventDefault();
+				if (e.repeat) return;
+				if (dragging) return cancelDrag();
 				link.postMessage("studio.escape");
 			}
 		},
 		true,
 	);
-	canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }));
+	canvas.addEventListener("pointerdown", (e) => {
+		canvas.focus({ preventScroll: true });
+		if (e.button <= 2 && canvas.hasAttribute("data-inspecting") && e.isTrusted)
+			canvas.setPointerCapture(e.pointerId);
+	});
+	canvas.addEventListener("pointercancel", cancelDrag);
+	canvas.addEventListener("pointerup", (e) => {
+		if (!dragging && e.button !== 2) return;
+		const rect = canvas.getBoundingClientRect();
+		if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom)
+			cancelDrag();
+	});
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 	canvas.addEventListener("webglcontextlost", () => fail("WebGL bağlantısı kesildi."));
 	window.addEventListener("blur", () => callback?.('{"op":"blur"}'));

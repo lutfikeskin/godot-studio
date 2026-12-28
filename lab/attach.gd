@@ -1,7 +1,7 @@
 # Only loaded by the disposable native lab copy of Relay Point.
 extends Node
 
-const KEYS := {"KeyW": KEY_W, "KeyA": KEY_A, "KeyS": KEY_S, "KeyD": KEY_D, "KeyE": KEY_E}
+const KEYS := {"KeyW": KEY_W, "KeyA": KEY_A, "KeyS": KEY_S, "KeyD": KEY_D, "KeyE": KEY_E, "KeyF": KEY_F, "KeyQ":KEY_Q, "Escape":KEY_ESCAPE}
 const BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
 var socket := WebSocketPeer.new()
 var scene
@@ -97,6 +97,8 @@ func player_event(msg: Dictionary) -> void:
         click.global_position = pos
         click.button_index = BUTTONS[i]
         click.pressed = msg.get("down",false) == true
+        click.ctrl_pressed = msg.get("snap",false)==true
+        click.shift_pressed = msg.get("shift",false)==true
         Input.parse_input_event(click)
     elif msg.op == "motion":
         var motion := InputEventMouseMotion.new()
@@ -104,5 +106,6 @@ func player_event(msg: Dictionary) -> void:
         motion.global_position = pos
         motion.relative = Vector2(float(msg.get("dx",0)),float(msg.get("dy",0)))
         motion.button_mask = int(msg.get("buttons",0)) & 7
+        motion.ctrl_pressed = msg.get("snap",false)==true
         motion.shift_pressed = msg.get("shift",false) == true
         Input.parse_input_event(motion)

@@ -34,7 +34,7 @@ func check(scene: Node, target: Node) -> Dictionary:
     command("set",original.x-1,48.0)
     out["stale_edit"] = target.global_position==original
     target.global_position = original
-    edits.clear()
+    moves.reset()
     command("set",original.x,11.0)
     target.global_position.y = 53.0
     command("undo",0,0)
@@ -48,7 +48,7 @@ func check(scene: Node, target: Node) -> Dictionary:
     command("select",0,0)
     out["order"] = not point.is_finite()
     command("set",75.0,8.0)
-    edits.clear()
+    moves.reset()
     var host := Node2D.new()
     host.name = "Holder"
     added.add_child(host)

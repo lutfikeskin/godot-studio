@@ -76,9 +76,15 @@ try {
 		await page.mouse.down({ button: "middle" });
 		await page.mouse.move(x + 98, y + 42, { steps: 8 });
 		await page.mouse.up({ button: "middle" });
+		await button("Gezgin").click();
+		await page.waitForTimeout(100);
+		const orbit = await page.evaluate(() => window.log.at(-1).items[2].screen);
+		await page.mouse.move(x,y);
+		await page.mouse.down({button:"right"});
 		await page.keyboard.down("w");
 		await page.waitForTimeout(430);
 		await page.keyboard.up("w");
+		await page.mouse.up({button:"right"});
 		await page.waitForTimeout(200);
 		await button("Gezgin").click();
 		await page.waitForTimeout(150);
@@ -89,6 +95,8 @@ try {
 		});
 		assert.deepEqual(compare.position, [1.35, 0, 3]);
 		assert(compare.delta > 12);
+		const flight = await page.evaluate(()=>window.log.at(-1).items[2].screen);
+		assert(Math.hypot(...flight.map((v,i)=>v-orbit[i]))>5,"RMB + W did not move the Inspect camera after orbit");
 		console.log("inspect: selected 3D, 2D, quote, property edit, undo, orbit, camera-only movement", compare);
 		await button("Play").click();
 		await wait(() => window.log.at(-1).mode === "play");
