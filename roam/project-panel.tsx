@@ -1,9 +1,19 @@
 import { Button, Checkbox, IconButton, SelectionControlAndLabel, Stack } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { CloseIcon, ErrorLine, useAction, useHeld, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import {
+	CloseIcon,
+	ErrorLine,
+	type Held,
+	useAction,
+	useHeld,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { autoCopy } from "./auto-copy.ts";
+import { ReviewCurrent, usePrivateSnapshot } from "./auto-state.tsx";
 import { FrameKind, type Manifest, ProjectScope, type ReviewStatus } from "./frame-access.ts";
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
@@ -13,7 +23,8 @@ import s from "./studio.module.css";
 import { deliver, type Testing } from "./trial.ts";
 import { Evidence, TrialRunner } from "./trial-view.tsx";
 
-type Task = "preview" | "enable" | "testing" | "visuals" | "stop" | "peek" | "zip";
+type Task = "preview" | "enable" | "testing" | "visuals" | "automation" | "peek" | "zip";
+type Reduction = "testing" | "visuals" | "automation" | "stop";
 const FILTER = { kind: FrameKind } as const;
 const READ = [] as const;
 function download(encoded: string) {
@@ -34,15 +45,93 @@ function pathList(keys: string[]) {
 		</ul>
 	);
 }
-export function ProjectPanel({
-	session,
-	at,
-	run,
-	insert,
-	ready,
-	status,
-	destination,
+// Keep consent local to this disclosure. A new grant, dialog or test must
+// never inherit a checkmark, even if the permission request was refused.
+function AutoConsent({
+	folder,
+	scene,
+	disabled,
+	pending,
+	enable,
 }: {
+	folder: string;
+	scene: string;
+	disabled: boolean;
+	pending: boolean;
+	enable: () => void;
+}) {
+	const lang = useLanguage();
+	const t = autoCopy[lang];
+	const details = useRef<HTMLDetailsElement>(null);
+	const [checked, agree] = useState(false);
+	useLayoutEffect(() => {
+		if (disabled) agree(false);
+	}, [disabled]);
+	return (
+		<details
+			ref={details}
+			className={s.testConsent}
+			data-testid="auto-details"
+			onToggle={(event) => {
+				if (!event.currentTarget.open) agree(false);
+			}}
+		>
+			<summary>{t.details}</summary>
+			<p data-selectable="">
+				{permissionCopy[lang].review.project(folder)}
+				<br />
+				{t.scene}: <bdi>{scene}</bdi>
+			</p>
+			<p data-selectable="">
+				<strong>{t.risk}</strong>
+			</p>
+			<p data-selectable="">{t.scope}</p>
+			<p data-selectable="">{t.gate}</p>
+			<p data-selectable="">{t.limits}</p>
+			{disabled && !pending && <p>{t.unavailable}</p>}
+			<SelectionControlAndLabel
+				control={
+					<Checkbox.Root data-testid="auto-consent" checked={checked} disabled={disabled} onCheckedChange={agree}>
+						<Checkbox.Indicator />
+					</Checkbox.Root>
+				}
+			>
+				{t.consent}
+			</SelectionControlAndLabel>
+			<Stack className={s.reviewButtons} direction="row" gap="small" align="center" wrap="wrap">
+				<Button
+					hierarchy="tertiary"
+					disabled={pending}
+					onClick={() => {
+						agree(false);
+						if (details.current) {
+							details.current.open = false;
+							details.current.querySelector("summary")?.focus();
+						}
+					}}
+				>
+					{t.cancel}
+				</Button>
+				<Button
+					data-testid="auto-enable"
+					hierarchy="secondary"
+					semantic="negative"
+					disabled={disabled || !checked}
+					pending={pending}
+					onClick={() => {
+						if (!checked || disabled || !details.current?.open) return;
+						agree(false);
+						enable();
+					}}
+				>
+					{t.enable}
+				</Button>
+			</Stack>
+		</details>
+	);
+}
+
+type ProjectProps = {
 	session: SessionId;
 	at: Location;
 	run: string;
@@ -50,17 +139,31 @@ export function ProjectPanel({
 	status?: ReviewStatus;
 	ready: boolean;
 	destination: string;
-}) {
+};
+const TRIAL = ["trial"] as const;
+const noTests: Testing = { enabled: false, remaining: 0, visuals: false };
+
+export function ProjectPanel(props: ProjectProps) {
+	const [view] = useState(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"));
+	const remote = useHeld(ProjectScope, { session: props.session, view }, TRIAL);
+	// Drop the entire private preview (including file text) if the hold is lost.
+	return remote.kind === "ready" ? <ProjectAccess {...props} held={remote.held} /> : null;
+}
+
+function ProjectAccess({
+	session,
+	at,
+	run,
+	insert,
+	ready,
+	status,
+	destination,
+	held,
+}: ProjectProps & { held: Held<typeof ProjectScope, typeof TRIAL> }) {
 	const lang = useLanguage();
 	const { close, project: t } = permissionCopy[lang];
-	const [view] = useState(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"));
-	const remote = useHeld(ProjectScope, { session, view }, ["trial"] as const);
-	const held = remote.kind === "ready" ? remote.held : undefined;
+	const auto = autoCopy[lang];
 	const action = useAction(held);
-	const tests: Testing = held?.data.trial
-		? JSON.parse(held.data.trial)
-		: { enabled: false, remaining: 0, visuals: false };
-	const job = tests.latest;
 	const workspace = useWorkspace(session, READ);
 	const target = workspace.kind === "ready" ? workspace.held : undefined;
 	const create = useAction(target);
@@ -70,8 +173,11 @@ export function ProjectPanel({
 	const [active, set] = useState<{ grant: string; until: number }>();
 	const [now, tick] = useState(Date.now);
 	const [pending, lock] = useState<Task>();
-	const busy = !!pending;
-	const [message, say] = useState<keyof typeof t.notices | { issue: string }>();
+	const [reducing, reduce] = useState<Partial<Record<Reduction, boolean>>>({});
+	const [revokeFailed, warn] = useState(false);
+	const busy = !!pending || Object.values(reducing).some(Boolean);
+	const [message, say] = useState<keyof typeof t.notices | "automation" | { issue: string }>();
+	const [managing, manage] = useState(false);
 	const [file, select] = useState<{ key: string; text: string; uses: string[]; usedBy: string[] }>();
 	const [consent, agree] = useState(false);
 	const [pngConsent, agreePng] = useState(false);
@@ -84,6 +190,30 @@ export function ProjectPanel({
 	const needsConsent = (hasPng && !pngConsent) || (hasWav && !wavConsent) || (hasObj && !objConsent);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const sharing = active && status?.project === active.grant;
+	const reviewCurrent = useContext(ReviewCurrent);
+	const ticket = sharing ? manifest?.ticket : undefined;
+	const trialTick = JSON.stringify([held.data.trial, status?.armed, status?.auto]);
+	const trial = usePrivateSnapshot<Testing>(ticket, trialTick, async () => {
+		if (!ticket) return;
+		const reply = await action.overlap((c) => held.plain.readTrial({ ticket }, c));
+		if (reply.kind === "done") return reply.value ? JSON.parse(reply.value) : noTests;
+	});
+	const tests = trial.value ?? noTests;
+	const job = tests.latest;
+	const current = reviewCurrent && trial.current;
+	useLayoutEffect(() => {
+		if (!status) {
+			manage(false);
+			select(undefined);
+			say(undefined);
+		}
+		if (!reviewCurrent) agree(false);
+		if (!current) {
+			agreePng(false);
+			agreeWav(false);
+			agreeObj(false);
+		}
+	}, [reviewCurrent, current, status]);
 	// Pi caches idle held references. Close this specific ticket explicitly
 	// on leaving Inspect, changing session or removing the project panel.
 	const leave = useRef<(() => void) | undefined>(undefined);
@@ -95,6 +225,19 @@ export function ProjectPanel({
 		},
 		[],
 	);
+	// A remote write or expiry can end access with this dialog still open.
+	// Never offer the just-consumed snapshot as a fresh permission preview.
+	const sharedGrant = useRef<string | undefined>(undefined);
+	useLayoutEffect(() => {
+		if (sharing) sharedGrant.current = active.grant;
+		else if (status && active && active.grant === sharedGrant.current) {
+			sharedGrant.current = undefined;
+			dialog.current?.close();
+			set(undefined);
+			show(undefined);
+			select(undefined);
+		}
+	}, [active, sharing, status]);
 	const jobId = job?.id;
 	const canSend = Boolean(sharing && tests.enabled && (!job?.frames || tests.visuals) && jobId);
 	useLayoutEffect(() => {
@@ -109,6 +252,26 @@ export function ProjectPanel({
 		return () => clearInterval(timer);
 	}, [sharing]);
 	const seconds = active ? Math.max(0, Math.ceil((active.until - now) / 1000)) : 0;
+	// Auto is consumed before the transaction starts. Keep revocation within
+	// reach until the transaction settles, including on the last test.
+	const writing = sharing && status?.busy && !status.pending;
+	const armed = sharing && (status?.auto || writing);
+	const canEnableAuto = !!(
+		sharing &&
+		current &&
+		status?.armed &&
+		status.desk &&
+		!status.busy &&
+		!status.pending &&
+		!status.undo &&
+		!armed &&
+		!busy &&
+		seconds > 0 &&
+		tests.enabled &&
+		tests.remaining > 0 &&
+		job?.state !== "queued" &&
+		job?.state !== "running"
+	);
 	async function runTask(name: Task, task: () => Promise<void>) {
 		if (busy) return;
 		lock(name);
@@ -116,18 +279,20 @@ export function ProjectPanel({
 		try {
 			await task();
 		} catch {
-			say("unverified");
+			say(name === "automation" ? "automation" : "unverified");
 		} finally {
 			lock(undefined);
 		}
 	}
 	function open() {
 		dialog.current?.showModal();
+		manage(true);
 		say(undefined);
 		agreePng(false);
 		agreeWav(false);
 		agreeObj(false);
-		if (!held || sharing) return;
+		if (sharing) return;
+		warn(false);
 		agree(false);
 		set(undefined);
 		show(undefined);
@@ -147,7 +312,7 @@ export function ProjectPanel({
 		});
 	}
 	function enable() {
-		if (!held || !manifest || !consent || list.kind !== "ready") return;
+		if (!reviewCurrent || !manifest || !consent || list.kind !== "ready") return;
 		void runTask("enable", async () => {
 			let thing = marker?.thing;
 			if (!thing) {
@@ -172,7 +337,11 @@ export function ProjectPanel({
 		return (
 			<SelectionControlAndLabel
 				control={
-					<Checkbox.Root checked={checked} disabled={busy || !!status?.pending} onCheckedChange={onCheckedChange}>
+					<Checkbox.Root
+						checked={checked}
+						disabled={!current || busy || !!status?.pending}
+						onCheckedChange={onCheckedChange}
+					>
 						<Checkbox.Indicator />
 					</Checkbox.Root>
 				}
@@ -181,15 +350,14 @@ export function ProjectPanel({
 			</SelectionControlAndLabel>
 		);
 	}
-	function testPermission(enable: boolean) {
-		if (!enable) transfer.current?.abort();
-		if (!held || !manifest || (enable && needsConsent)) return;
+	function allowTests() {
+		if (!manifest || !current || needsConsent) return;
 		const input = {
 			ticket: manifest.ticket,
-			enable,
-			...(enable && hasPng ? { allowPng: pngConsent } : {}),
-			...(enable && hasWav ? { allowWav: wavConsent } : {}),
-			...(enable && hasObj ? { allowObj: objConsent } : {}),
+			enable: true,
+			...(hasPng ? { allowPng: pngConsent } : {}),
+			...(hasWav ? { allowWav: wavConsent } : {}),
+			...(hasObj ? { allowObj: objConsent } : {}),
 		};
 		agreePng(false);
 		agreeWav(false);
@@ -199,33 +367,53 @@ export function ProjectPanel({
 			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
-	function visualPermission(enable: boolean) {
-		if (!enable && job?.frames) transfer.current?.abort();
-		if (!held || !manifest) return;
+	function enableAuto() {
+		if (!sharing || !manifest || !canEnableAuto || !dialog.current?.open || active.until <= Date.now()) return;
+		void runTask("automation", async () => {
+			const reply = await action.overlap((c) => held.plain.automation({ ticket: manifest.ticket, enable: true }, c));
+			if (reply.kind !== "done" || !reply.value) throw Error();
+		});
+	}
+	function allowVisuals() {
+		if (!manifest || !current) return;
 		void runTask("visuals", async () => {
-			const reply = await action.overlap((c) => held.plain.visuals({ ticket: manifest.ticket, enable }, c));
+			const reply = await action.overlap((c) => held.plain.visuals({ ticket: manifest.ticket, enable: true }, c));
 			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
 	async function loadPicture(id: string, index: number) {
-		if (!held || !manifest || !tests.visuals || !sharing) return;
+		if (!manifest || !current || !tests.visuals || !sharing) return;
 		const reply = await action.overlap((c) => held.plain.picture({ ticket: manifest.ticket, id, index }, c));
 		if (reply.kind === "done") return reply.value;
 	}
-	function stop() {
-		if (!held || !manifest) return;
-		transfer.current?.abort();
-		void runTask("stop", async () => {
-			const result = await action.overlap((c) => held.plain.close({ ticket: manifest.ticket }, c));
+	// Permission reductions never queue behind a read, an approval or a
+	// different reduction. Even when status is unknown these calls can only
+	// narrow the original ticket, never create or extend access.
+	async function revoke(kind: Reduction) {
+		if (!manifest || !active || reducing[kind]) return;
+		if (kind === "stop" || kind === "testing" || (kind === "visuals" && job?.frames)) transfer.current?.abort();
+		const { ticket } = manifest;
+		reduce((prior) => ({ ...prior, [kind]: true }));
+		warn(false);
+		try {
+			const result = await action.overlap((c) =>
+				kind === "stop" ? held.plain.close({ ticket }, c) : held.plain[kind]({ ticket, enable: false }, c),
+			);
 			if (result.kind !== "done" || !result.value) throw Error();
-			set(undefined);
-			show(undefined);
-			select(undefined);
-			dialog.current?.close();
-		});
+			if (kind === "stop") {
+				set(undefined);
+				show(undefined);
+				select(undefined);
+				dialog.current?.close();
+			}
+		} catch {
+			warn(true);
+		} finally {
+			reduce((prior) => ({ ...prior, [kind]: false }));
+		}
 	}
 	function peek(key: string) {
-		if (!held || !manifest) return;
+		if (!manifest) return;
 		void runTask("peek", async () => {
 			const result = await action.overlap((c) => held.plain.peek({ ticket: manifest.ticket, key }, c));
 			if (result.kind !== "done" || result.value.text === undefined) throw Error();
@@ -233,7 +421,7 @@ export function ProjectPanel({
 		});
 	}
 	function zip() {
-		if (!held || !manifest) return;
+		if (!manifest) return;
 		void runTask("zip", async () => {
 			const result = await action.overlap((c) => held.plain.download({ ticket: manifest.ticket }, c));
 			if (result.kind !== "done") throw Error();
@@ -241,6 +429,63 @@ export function ProjectPanel({
 			else say(result.value.error ? { issue: result.value.error } : "archive");
 		});
 	}
+	const stopAuto = (armed || !status) && (
+		<Button
+			data-testid="auto-stop"
+			density="compact"
+			hierarchy="secondary"
+			pending={reducing.automation}
+			onClick={() => revoke("automation")}
+		>
+			{auto.stop}
+		</Button>
+	);
+	const stopProject = (
+		<Button hierarchy="secondary" pending={reducing.stop} onClick={() => revoke("stop")}>
+			{t.revoke}
+		</Button>
+	);
+	const stopTests = (
+		<>
+			{(!trial.value || tests.visuals) && (
+				<Button density="compact" hierarchy="tertiary" pending={reducing.visuals} onClick={() => revoke("visuals")}>
+					{t.disableImages}
+				</Button>
+			)}
+			<Button density="compact" hierarchy="tertiary" pending={reducing.testing} onClick={() => revoke("testing")}>
+				{t.disableTests}
+			</Button>
+		</>
+	);
+	const failed = active && (message === "automation" || revokeFailed) && (
+		<div data-testid={status?.autoIssue ? undefined : "auto-error"}>
+			<ErrorLine text={revokeFailed ? t.notices.unverified : auto.unverified} />
+		</div>
+	);
+	if (!status)
+		return active && manifest ? (
+			<div className={s.reviewBar} data-project-access="" onKeyDownCapture={requireNewPress}>
+				{stopAuto}
+				{stopTests}
+				{stopProject}
+				{failed}
+			</div>
+		) : null;
+	const unknown = trial.failed && (
+		<Stack direction="row" align="center" gap="xSmall" wrap="wrap">
+			<ErrorLine text={auto.trialUnknown} />
+			<Button
+				data-testid="trial-retry"
+				density="compact"
+				hierarchy="secondary"
+				pending={trial.retrying}
+				onClick={trial.retry}
+			>
+				{auto.retry}
+			</Button>
+			{stopTests}
+		</Stack>
+	);
 	return (
 		<div className={s.reviewBar} data-project-access="" onKeyDownCapture={requireNewPress}>
 			<strong>
@@ -252,37 +497,21 @@ export function ProjectPanel({
 				density="compact"
 				hierarchy="tertiary"
 				aria-haspopup="dialog"
-				disabled={!held || busy}
+				disabled={!sharing && (!reviewCurrent || busy)}
 				focusableWhenDisabled={busy}
 				pending={pending === "preview"}
 				onClick={open}
 			>
 				{sharing ? t.manage : t.inspect}
 			</Button>
-			{sharing && tests.enabled && manifest && held && (
+			{!managing && stopAuto}
+			{!managing && failed}
+			{!managing && unknown}
+			{sharing && tests.enabled && manifest && (
 				<div className={s.testStrip}>
 					<Stack className={s.shareHead} direction="row" align="center" gap="xSmall" wrap="wrap">
 						<span>{t.remaining(tests.remaining)}</span>
-						{tests.visuals && (
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								disabled={busy}
-								pending={pending === "visuals"}
-								onClick={() => visualPermission(false)}
-							>
-								{t.disableImages}
-							</Button>
-						)}
-						<Button
-							density="compact"
-							hierarchy="tertiary"
-							disabled={busy}
-							pending={pending === "testing"}
-							onClick={() => testPermission(false)}
-						>
-							{t.disableTests}
-						</Button>
+						{stopTests}
 					</Stack>
 					{job && (
 						<>
@@ -346,7 +575,13 @@ export function ProjectPanel({
 					)}
 				</div>
 			)}
-			<dialog ref={dialog} aria-label={t.resources} className={s.reviewDialog} onKeyDown={closeOnPendingEscape}>
+			<dialog
+				ref={dialog}
+				aria-label={t.resources}
+				className={s.reviewDialog}
+				onKeyDown={closeOnPendingEscape}
+				onClose={() => manage(false)}
+			>
 				<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
 					<strong>{sharing ? t.shared : t.preview}</strong>
 					<IconButton aria-label={close} title={close} onClick={() => dialog.current?.close()}>
@@ -423,83 +658,121 @@ export function ProjectPanel({
 						{sharing ? (
 							<>
 								<p data-selectable="">{t.expiry}</p>
-								<details className={s.testConsent}>
-									<summary>{t.testing(tests.enabled)}</summary>
-									<p data-selectable="">{t.testTerms}</p>
-									{hasPng && (
-										<div data-testid="png-test-consent">
-											<p data-selectable="">{t.pngTests}</p>
-											{testCheckbox(t.pngTestConsent, pngConsent, agreePng)}
-										</div>
-									)}
-									{hasWav && (
-										<div data-testid="wav-test-consent">
-											<p data-selectable="">{t.wavTests}</p>
-											{testCheckbox(t.wavTestConsent, wavConsent, agreeWav)}
-										</div>
-									)}
-									{hasObj && (
-										<div data-testid="obj-test-consent">
-											<p data-selectable="">{t.objTests}</p>
-											{testCheckbox(t.objTestConsent, objConsent, agreeObj)}
-										</div>
-									)}
-									{tests.enabled ? (
-										<Button
-											density="compact"
-											hierarchy="secondary"
-											disabled={busy}
-											pending={pending === "testing"}
-											onClick={() => testPermission(false)}
-										>
-											{t.revokeTests}
-										</Button>
+								{!trial.value ? (
+									trial.failed ? (
+										managing && unknown
 									) : (
-										<Button
-											density="compact"
-											hierarchy="secondary"
-											pending={pending === "testing"}
-											disabled={busy || !!status?.pending || needsConsent}
-											onClick={() => testPermission(true)}
-										>
-											{t.allowTests}
-										</Button>
-									)}
-									{tests.enabled && (
-										<div data-testid="visual-consent">
-											<p data-selectable="">
-												<b>{t.images(tests.visuals)}</b>
-											</p>
-											<p data-selectable="">{t.imageTerms}</p>
+										<small>{t.preparing}</small>
+									)
+								) : (
+									<details className={s.testConsent}>
+										<summary>{t.testing(tests.enabled)}</summary>
+										<p data-selectable="">{t.testTerms}</p>
+										{hasPng && (
+											<div data-testid="png-test-consent">
+												<p data-selectable="">{t.pngTests}</p>
+												{testCheckbox(t.pngTestConsent, pngConsent, agreePng)}
+											</div>
+										)}
+										{hasWav && (
+											<div data-testid="wav-test-consent">
+												<p data-selectable="">{t.wavTests}</p>
+												{testCheckbox(t.wavTestConsent, wavConsent, agreeWav)}
+											</div>
+										)}
+										{hasObj && (
+											<div data-testid="obj-test-consent">
+												<p data-selectable="">{t.objTests}</p>
+												{testCheckbox(t.objTestConsent, objConsent, agreeObj)}
+											</div>
+										)}
+										{tests.enabled ? (
 											<Button
 												density="compact"
 												hierarchy="secondary"
-												pending={pending === "visuals"}
-												disabled={
-													busy ||
-													(!tests.visuals &&
-														(!tests.remaining ||
+												pending={reducing.testing}
+												onClick={() => revoke("testing")}
+											>
+												{t.revokeTests}
+											</Button>
+										) : (
+											<Button
+												density="compact"
+												hierarchy="secondary"
+												pending={pending === "testing"}
+												disabled={!current || busy || !!status?.pending || needsConsent}
+												focusableWhenDisabled={!current}
+												onClick={allowTests}
+											>
+												{t.allowTests}
+											</Button>
+										)}
+										{tests.enabled && (
+											<div data-testid="visual-consent">
+												<p data-selectable="">
+													<b>{t.images(tests.visuals)}</b>
+												</p>
+												<p data-selectable="">{t.imageTerms}</p>
+												<Button
+													density="compact"
+													hierarchy="secondary"
+													pending={pending === "visuals" || reducing.visuals}
+													focusableWhenDisabled={!current}
+													disabled={
+														!tests.visuals &&
+														(busy ||
+															!current ||
+															!tests.remaining ||
 															!!status?.pending ||
 															job?.state === "running" ||
-															job?.state === "queued"))
-												}
-												onClick={() => visualPermission(!tests.visuals)}
-											>
-												{tests.visuals ? t.revokeImages : t.shareImages}
-											</Button>
-										</div>
-									)}
-								</details>
+															job?.state === "queued")
+													}
+													onClick={() => (tests.visuals ? revoke("visuals") : allowVisuals())}
+												>
+													{tests.visuals ? t.revokeImages : t.shareImages}
+												</Button>
+											</div>
+										)}
+									</details>
+								)}
+								{managing &&
+									(armed ? (
+										<Stack className={s.reviewButtons} direction="row" gap="small" align="center" wrap="wrap">
+											<strong>{writing ? auto.writing : auto.active}</strong>
+											{stopAuto}
+										</Stack>
+									) : (
+										tests.enabled && (
+											<AutoConsent
+												key={`${active.grant}:${lang}:${jobId}`}
+												folder={at.folder}
+												scene={manifest.scene}
+												disabled={!canEnableAuto}
+												pending={pending === "automation"}
+												enable={enableAuto}
+											/>
+										)
+									))}
+								{managing && failed}
+								{status?.autoIssue && <ErrorLine text={localizeIssue(status.autoIssue, lang)} />}
 								<Stack className={s.reviewButtons} direction="row" gap="small" align="center" wrap="wrap">
-									<Button hierarchy="secondary" disabled={busy} pending={pending === "stop"} onClick={stop}>
-										{t.revoke}
-									</Button>
+									{stopProject}
 									<Button
 										hierarchy="primary"
-										disabled={busy || !ready || !!status?.pending}
+										disabled={
+											busy ||
+											!ready ||
+											!current ||
+											!!status?.pending ||
+											!!writing ||
+											(!!armed && (!tests.enabled || !tests.remaining))
+										}
 										onClick={() => {
-											const request =
-												tests.enabled && tests.remaining ? t.testPrompt(tests.visuals) : t.prompt;
+											const request = armed
+												? auto.prompt(tests.visuals)
+												: tests.enabled && tests.remaining
+													? t.testPrompt(tests.visuals)
+													: t.prompt;
 											if (insert(request)) dialog.current?.close();
 											else say("unavailable");
 										}}
@@ -530,7 +803,11 @@ export function ProjectPanel({
 										<small data-selectable="">{t.reviewTerms}</small>
 										<SelectionControlAndLabel
 											control={
-												<Checkbox.Root checked={consent} onCheckedChange={(checked) => agree(checked)}>
+												<Checkbox.Root
+													checked={consent}
+													disabled={!reviewCurrent}
+													onCheckedChange={(checked) => agree(checked)}
+												>
 													<Checkbox.Indicator />
 												</Checkbox.Root>
 											}
@@ -542,7 +819,7 @@ export function ProjectPanel({
 											pending={pending === "enable"}
 											disabled={
 												!consent ||
-												!status ||
+												!reviewCurrent ||
 												busy ||
 												list.kind !== "ready" ||
 												(!marker && !target?.can.make)
@@ -563,7 +840,7 @@ export function ProjectPanel({
 						<small>{t.preparing}</small>
 					</Stack>
 				)}
-				{message && (
+				{message && message !== "automation" && (
 					<ErrorLine
 						text={typeof message === "string" ? t.notices[message] : localizeIssue(message.issue, lang)}
 					/>

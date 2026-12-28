@@ -1,8 +1,10 @@
 import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { CloseIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { CloseIcon, ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { autoCopy } from "./auto-copy.ts";
+import { ReviewCurrent, usePrivateSnapshot } from "./auto-state.tsx";
 import { ReviewDesk, type ReviewPreview, type ReviewStatus } from "./frame-access.ts";
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
@@ -20,7 +22,8 @@ export function requireNewPress(event: KeyboardEvent<HTMLElement>) {
 		event.repeat &&
 		!event.nativeEvent.isComposing &&
 		(event.key === "Enter" || event.key === " ") &&
-		event.target instanceof HTMLButtonElement
+		(event.target instanceof HTMLButtonElement ||
+			(event.target instanceof HTMLElement && event.target.getAttribute("role") === "checkbox"))
 	) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -40,11 +43,35 @@ export function closeOnPendingEscape(event: KeyboardEvent<HTMLDialogElement>) {
 		event.currentTarget.close();
 }
 
-function Diff({ edit }: { edit: ReviewPreview }) {
-	const t = permissionCopy[useLanguage()].review;
+// Focus a simple one-line correction without hiding any other
+// changes. More than one difference keeps the original full-file view.
+function correction(before: string, after: string) {
+	const a = before.split("\n"),
+		b = after.split("\n");
+	if (a.length !== b.length) return;
+	const i = a.findIndex((line, n) => line !== b[n]);
+	if (i < 0 || !a[i].trim() || !b[i].trim() || a.some((line, n) => n !== i && line !== b[n])) return;
+	return { line: i + 1, before: a[i], after: b[i] };
+}
+function Diff({ edit, compact = false }: { edit: ReviewPreview; compact?: boolean }) {
+	const lang = useLanguage();
+	const t = permissionCopy[lang].review;
 	const [key, choose] = useState("");
 	if (edit.files?.length) {
 		const file = edit.files.find((f) => f.key === key) ?? edit.files[0];
+		const line = compact && !file.created ? correction(file.before, file.after) : undefined;
+		const full = (
+			<div className={s.diff} data-testid="bundle-diff" key={file.key}>
+				{!file.created && (
+					<pre data-selectable="" data-part="before">
+						{file.before}
+					</pre>
+				)}
+				<pre data-selectable="" data-part="after">
+					{file.after}
+				</pre>
+			</div>
+		);
 		return (
 			<>
 				<p data-selectable="">{t.note(edit.summary)}</p>
@@ -59,16 +86,25 @@ function Diff({ edit }: { edit: ReviewPreview }) {
 				<small data-selectable="">
 					{file.created ? t.newFile : file.base.slice(0, 12)} → {file.next.slice(0, 12)} · {file.key}
 				</small>
-				<div className={s.diff} data-testid="bundle-diff" key={file.key}>
-					{!file.created && (
-						<pre data-selectable="" data-part="before">
-							{file.before}
-						</pre>
-					)}
-					<pre data-selectable="" data-part="after">
-						{file.after}
-					</pre>
-				</div>
+				{line ? (
+					<>
+						<small>{t.line(line.line)}</small>
+						<div className={s.diff} data-testid="auto-line">
+							<pre data-selectable="" data-part="before">
+								{line.before}
+							</pre>
+							<pre data-selectable="" data-part="after">
+								{line.after}
+							</pre>
+						</div>
+						<details key={file.key}>
+							<summary>{autoCopy[lang].full}</summary>
+							{full}
+						</details>
+					</>
+				) : (
+					full
+				)}
 			</>
 		);
 	}
@@ -117,16 +153,38 @@ export function ReviewBar({
 	const { close, review: t } = permissionCopy[lang];
 	const link = useHeld(ReviewDesk, { session, machine: at.machine, folder: at.folder }, READ);
 	const held = link.kind === "ready" ? link.held : undefined;
-	const status = held?.data.status;
 	const action = useAction(held);
+	const identity = JSON.stringify([session, at.machine, at.folder]);
+	const {
+		value: status,
+		current,
+		failed,
+		retry,
+		retrying,
+	} = usePrivateSnapshot<ReviewStatus>(identity, held?.data.status, async () => {
+		if (!held) return;
+		const reply = await action.overlap((c) => held.plain.readStatus({}, c));
+		if (reply.kind === "done") return reply.value;
+	});
 	const [message, say] = useState<keyof typeof t.notices | { issue: string }>();
 	const [operation, lock] = useState<Operation>();
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [discard, confirm] = useState(false);
+	const [discard, confirm] = useState<string>();
 	const [opened, view] = useState<string>();
+	useLayoutEffect(() => {
+		if (status) return;
+		confirm(undefined);
+		view(undefined);
+		say(undefined);
+	}, [status]);
 	const pending = status?.pending,
 		undo = status?.undo;
-	const disabled = !!operation || status?.busy || !held;
+	const disabled = !!operation || status?.busy || !current;
+	const auto = autoCopy[lang];
+	const receipt = status?.desk && undo && status.automatic?.id === undo.id ? status.automatic : undefined;
+	const mode = receipt ? "Auto" : "Review";
+	const active = status?.auto ? auto.active : status?.project && status.busy && !pending ? auto.writing : undefined;
+	const issue = status?.desk && status.autoIssue ? localizeIssue(status.autoIssue, lang) : undefined;
 	async function perform(op: Operation) {
 		if (disabled || !held || !status?.desk) return;
 		const desk = status.desk;
@@ -140,7 +198,7 @@ export function ReviewBar({
 				if (op === "reject" && pending && (await held.plain.reject({ id: pending.id }, ctx))) return "";
 				if (
 					op === "finish" &&
-					(!undo || discard) &&
+					(!undo || discard === undo.id) &&
 					(await held.plain.finish({ desk, ...(undo ? { discard: undo.id } : {}) }, ctx))
 				)
 					return "";
@@ -152,7 +210,7 @@ export function ReviewBar({
 				say(result.value ? { issue: result.value } : "expired");
 				return;
 			}
-			confirm(false);
+			confirm(undefined);
 			if (op === "undo") say("undone");
 			if (op === "reject") say("rejected");
 		} catch {
@@ -165,20 +223,27 @@ export function ReviewBar({
 		<>
 			{status?.armed && (
 				<div className={s.reviewBar} data-testid="review-bar" onKeyDownCapture={requireNewPress}>
-					<strong>Review · {pending ? t.ready : undo ? t.applied : t.locked}</strong>
+					<strong data-testid={active ? "auto-active" : undefined} aria-live="polite">
+						{active ?? `${mode} · ${pending ? t.ready : undo ? t.applied : t.locked}`}
+					</strong>
 					<Button
 						density="compact"
 						hierarchy={pending ? "secondary" : "tertiary"}
 						aria-haspopup="dialog"
 						onClick={() => {
 							say(undefined);
-							confirm(false);
+							confirm(undefined);
 							view(pending?.id);
 							dialog.current?.showModal();
 						}}
 					>
 						{pending ? t.diff : undo ? t.undo : t.manage}
 					</Button>
+					{issue && (
+						<div data-testid="auto-error" data-selectable="">
+							<ErrorLine text={issue} />
+						</div>
+					)}
 					<dialog
 						className={s.reviewDialog}
 						ref={dialog}
@@ -186,13 +251,14 @@ export function ReviewBar({
 						onKeyDown={closeOnPendingEscape}
 					>
 						<Stack className={s.reviewTitle} direction="row" gap="small" align="center">
-							<strong>Review · {pending ? t.proposal : undo ? t.written : t.guard}</strong>
+							<strong>{active ?? `${mode} · ${pending ? t.proposal : undo ? t.written : t.guard}`}</strong>
 							<IconButton aria-label={close} title={close} onClick={() => dialog.current?.close()}>
 								<CloseIcon />
 							</IconButton>
 						</Stack>
 						{status.desk ? (
 							<>
+								{issue && <ErrorLine text={issue} />}
 								{pending ? (
 									<>
 										<small data-selectable="">{t.project(at.folder)}</small>
@@ -226,10 +292,26 @@ export function ReviewBar({
 								) : undo ? (
 									<>
 										<small data-selectable="">{t.project(at.folder)}</small>
-										<strong data-selectable="">
-											{undo.script.startsWith("res://") ? undo.script : localizeIssue(undo.script, lang)}
-										</strong>
-										<div data-selectable="">{undo.node}</div>
+										{receipt ? (
+											<Stack data-testid="auto-receipt" align="stretch" gap="small" key={receipt.id}>
+												<p data-selectable="">{auto.receipt}</p>
+												{receipt.trial ? (
+													<Evidence test={JSON.parse(receipt.trial)} />
+												) : (
+													<small>{t.untested}</small>
+												)}
+												<Diff edit={receipt} compact />
+											</Stack>
+										) : (
+											<>
+												<strong data-selectable="">
+													{undo.script.startsWith("res://")
+														? undo.script
+														: localizeIssue(undo.script, lang)}
+												</strong>
+												<div data-selectable="">{undo.node}</div>
+											</>
+										)}
 										<p data-selectable="">{t.undoTerms}</p>
 										<Button
 											hierarchy="secondary"
@@ -264,8 +346,8 @@ export function ReviewBar({
 									<>
 										<hr />
 										<small data-selectable="">{t.exitTerms}</small>
-										{undo && !discard ? (
-											<Button hierarchy="tertiary" disabled={disabled} onClick={() => confirm(true)}>
+										{undo && discard !== undo.id ? (
+											<Button hierarchy="tertiary" disabled={disabled} onClick={() => confirm(undo.id)}>
 												{t.confirmExit}
 											</Button>
 										) : (
@@ -288,7 +370,25 @@ export function ReviewBar({
 					</dialog>
 				</div>
 			)}
-			{children(status)}
+			{failed && (
+				<div className={s.reviewBar} onKeyDownCapture={requireNewPress}>
+					<ErrorLine text={auto.reviewUnknown} />
+					<Button
+						data-testid="review-retry"
+						density="compact"
+						hierarchy="secondary"
+						pending={retrying}
+						onClick={retry}
+					>
+						{auto.retry}
+					</Button>
+				</div>
+			)}
+			{held && (
+				<ReviewCurrent.Provider key={identity} value={current}>
+					{children(status)}
+				</ReviewCurrent.Provider>
+			)}
 		</>
 	);
 }

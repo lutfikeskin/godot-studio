@@ -63,7 +63,7 @@ export const studioCopy = {
 		dropHint: "Drop to preview a quote · No message will be sent",
 		review: "Project Review",
 		openSession: "Start empty session",
-		reviewWarning: "Inspector changes are temporary · Approving in Review writes to disk",
+		reviewWarning: "Inspector edits are temporary · Review or Auto can write files",
 		demoWarning: "Temporary scene · Changes are not saved",
 		nodes: (count: number) =>
 			`${count === -2 ? "20,000+" : count === -1 ? "…" : count} ${count === 1 ? "node" : "nodes"}`,
@@ -146,7 +146,7 @@ export const studioCopy = {
 		dropHint: "Alıntı önizlemesine bırak · Mesaj gönderilmez",
 		review: "Proje Review",
 		openSession: "Boş oturum aç",
-		reviewWarning: "Inspector geçici · Review onayı dosyaya yazar",
+		reviewWarning: "Inspector geçici · Review veya Auto dosyaya yazabilir",
 		demoWarning: "Geçici sahne · Değişiklikler kaydedilmez",
 		nodes: (count: number) => `${count === -2 ? "20.000+" : count === -1 ? "…" : count} düğüm`,
 		notices: {

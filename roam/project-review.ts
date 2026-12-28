@@ -6,10 +6,11 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { admitOwner, OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { ProjectScope, type Result } from "./frame-access.ts";
+import { type AutoPack, autoCheck } from "./auto-proof.ts";
+import { ProjectScope, type Result, type SubmitProject } from "./frame-access.ts";
 import { dependencies } from "./library.ts";
 import { framePath } from "./plugin.ts";
-import type { serveReviews } from "./review-server.ts";
+import { followLogins, type serveReviews } from "./review-server.ts";
 import type { sourceCatalog } from "./source-server.ts";
 import { trials } from "./trial-server.ts";
 import { archive, capture, inventory, workbench } from "./workbench.ts";
@@ -22,6 +23,8 @@ type Scope = {
 	expires: number;
 	draft: Workshop;
 	tests: ReturnType<typeof trials>;
+	tested?: AutoPack;
+	current: () => boolean;
 };
 const seconds = 900;
 const refused = { available: false };
@@ -33,10 +36,24 @@ export function serveProjects(
 ) {
 	const active = new Map<SessionId, Scope>();
 	const holds = new Set<string>();
+	function projectAt(session: SessionId, thing: ThingId, at: Location) {
+		const s = active.get(session);
+		return s &&
+			s.thing === thing &&
+			at.folder === s.at.folder &&
+			at.machine === s.at.machine &&
+			s.expires > Date.now() &&
+			s.current()
+			? s
+			: undefined;
+	}
 	host.serve(
 		ProjectScope,
-		({ session }, _who, _admitted, self) => {
-			const events = self.writable("");
+		({ session, view }, who, _admitted, self) => {
+			// Pi keys remote state by person, not by browser sign-in. Never
+			// publish trial details through a shared state subscription.
+			const events = self.writable(randomUUID() as string);
+			let lastTrial = "";
 			const device = self.get(OneThing, { kind: ThisDevice.name });
 			const signIns = self.get(SignIns, {});
 			let stored:
@@ -58,6 +75,8 @@ export function serveProjects(
 					active.delete(session);
 					stored.scope.tests.cancel();
 				}
+				lastTrial = "";
+				events.set(randomUUID());
 				if (reservation) holds.delete(reservation);
 				reservation = undefined;
 				stored = undefined;
@@ -68,9 +87,23 @@ export function serveProjects(
 				if (lease) reviews.cancel(session, lease);
 			}
 			self.open(async () => null, cancel);
+			// A second device may keep the same object held. Neither a
+			// dropped link nor a revoked sign-in may leave that grant alive.
+			const holdsForProject = host.references(ProjectScope);
+			const current = (id: string) =>
+				live(id) &&
+				holdsForProject.value.some(
+					({ params, principal: p }) =>
+						params.session === session && params.view === view && p?.kind === "person" && p.signIn === id,
+				);
+			function checkOwner() {
+				if (stored && !current(stored.signIn)) cancel();
+			}
+			const live = followLogins(self, who, checkOwner);
+			self.on(holdsForProject, checkOwner);
 			function lookup(ticket: string, p: PiRoamPrincipal | undefined) {
 				if (!stored || stored.ticket !== ticket || p?.kind !== "person" || p.signIn !== stored.signIn) return;
-				if (stored.until <= Date.now()) {
+				if (!current(stored.signIn) || stored.until <= Date.now()) {
 					cancel();
 					return;
 				}
@@ -78,10 +111,26 @@ export function serveProjects(
 			}
 			return {
 				trial: self.derive([events], ([value]) => value),
+				readTrial: async ({ ticket }, ctx) => (lookup(ticket, ctx.principal)?.scope ? lastTrial : ""),
+				automation: async ({ ticket, enable }, ctx) => {
+					const scope = lookup(ticket, ctx.principal)?.scope;
+					if (!scope) return false;
+					const { tests, grant } = scope;
+					const { enabled, remaining } = tests.info();
+					if (enable && (!enabled || !remaining || tests.busy() || ctx.abortSignal?.aborted)) return false;
+					const changed = reviews.automation(session, grant, enable);
+					if (changed) scope.tested = undefined;
+					return changed;
+				},
 				testing: async ({ ticket, enable, allowPng, allowWav, allowObj }, ctx) => {
 					const v = lookup(ticket, ctx.principal);
 					if (!v?.scope) return false;
 					const { tests, grant } = v.scope;
+					// Renewing a test budget never silently renews write access.
+					if (!enable || tests.info().enabled) {
+						reviews.automation(session, grant, false);
+						v.scope.tested = undefined;
+					}
 					// Every trial grant covers one fixed snapshot. A stale client cannot
 					// start or keep a trial that could read pixels, samples or geometry.
 					if (
@@ -116,10 +165,22 @@ export function serveProjects(
 						const bridge = await readFile(pluginFile("dist/bridge/playtest.gd"));
 						if (!s.tests.valid(id, token)) return {};
 						let mix = false;
+						const auto = reviews.auto(session, s.grant);
+						s.tested = undefined;
 						const zip = s.draft
-							.playPack(job.revision, job.scene, bridge, (enabled) => {
-								mix = enabled;
-							})
+							.playPack(
+								job.revision,
+								job.scene,
+								bridge,
+								(enabled) => {
+									mix = enabled;
+								},
+								auto
+									? (sources) => {
+											s.tested = { token: auto, job: id, sources };
+										}
+									: undefined,
+							)
 							.toString("base64");
 						const url = await signIns.urlToken({ signIn, path: `${framePath}/sandbox.html` }, ctx);
 						const wasm = await signIns.urlToken({ signIn, path: `${framePath}/stage.wasm` }, ctx);
@@ -141,6 +202,8 @@ export function serveProjects(
 					if (
 						p?.kind !== "person" ||
 						!p.signIn ||
+						!current(p.signIn) ||
+						(stored && stored.signIn !== p.signIn) ||
 						at.machine !== device.thing.value ||
 						stored?.scope ||
 						(reservation && !stored) ||
@@ -163,7 +226,7 @@ export function serveProjects(
 						const s = await capture(root.folder, root.scene);
 						if (reservation !== ticket || s.rootId !== root.rootId) throw Error();
 						const launchBridge = s.images.size || s.sounds.size || s.models.size ? await lensFiles() : undefined;
-						if (reservation !== ticket) throw Error();
+						if (reservation !== ticket || !current(p.signIn)) throw Error();
 						stored = { s, launchBridge, signIn: p.signIn, ticket, at, until: Date.now() + 300000 };
 						timer = setTimeout(cancel, 300000);
 						return { manifest: inventory(s, ticket) };
@@ -216,11 +279,15 @@ export function serveProjects(
 						return { seconds: 0 };
 					v.scope = {
 						thing,
+						current: () => !!current(v.signIn),
 						at: v.at,
 						grant,
 						expires,
 						draft: workbench(v.s, v.launchBridge),
-						tests: trials(expires, (data) => events.set(JSON.stringify(data))),
+						tests: trials(expires, (data) => {
+							lastTrial = JSON.stringify(data);
+							events.set(randomUUID());
+						}),
 					};
 					v.until = expires;
 					active.set(session, v.scope);
@@ -239,31 +306,63 @@ export function serveProjects(
 	);
 	return {
 		picture(session: SessionId, thing: ThingId, at: Location, id: string, index: number) {
-			const s = active.get(session);
-			if (
-				!s ||
-				s.thing !== thing ||
-				at.folder !== s.at.folder ||
-				at.machine !== s.at.machine ||
-				s.expires <= Date.now()
-			)
-				return refused;
+			const s = projectAt(session, thing, at);
+			if (!s) return refused;
 			return s.tests.picture(id, index);
 		},
 		async report(session: SessionId, thing: ThingId, at: Location, id: string): Promise<Result> {
-			const s = active.get(session);
-			if (
-				!s ||
-				s.thing !== thing ||
-				at.folder !== s.at.folder ||
-				at.machine !== s.at.machine ||
-				s.expires <= Date.now()
-			)
-				return refused;
+			const s = projectAt(session, thing, at);
+			if (!s) return refused;
 			await s.tests.wait(id);
 			const data = s.tests.current(id);
 			if (active.get(session) !== s || !data) return refused;
 			return { available: true, data: JSON.stringify(data) };
+		},
+		async submit(
+			session: SessionId,
+			thing: ThingId,
+			at: Location,
+			edit: SubmitProject,
+			signal?: AbortSignal,
+		): Promise<Result> {
+			const s = projectAt(session, thing, at);
+			if (!s || signal?.aborted) return refused;
+			const say = (body: unknown) => ({ available: true, data: JSON.stringify(body) });
+			const fail = (error: string) => say({ error });
+			if (!reviews.available(session, s.grant)) return fail("Wait for owner review.");
+			if (s.tests.busy()) return fail("Test in progress. Read report first.");
+			const auto = reviews.auto(session, s.grant);
+			if (edit.auto !== auto)
+				return fail("Write permission changed. Check project({}) and the owner's intent before submitting.");
+			const patch = s.draft.submit(edit);
+			if ("error" in patch) return say(patch);
+			const trial = s.tests.evidence(edit.revision);
+			if (trial) patch.view.trial = trial;
+			const files = patch.changes.map((c) => c.key);
+			if (!auto) {
+				return reviews.submit(session, s.grant, patch)
+					? say({ status: "pending-owner-review", files })
+					: fail("Review unavailable.");
+			}
+			const pack = s.tested;
+			const job = pack ? s.tests.current(pack.job) : undefined;
+			const error = autoCheck(pack, auto, job, edit.revision, patch);
+			if (error || !trial || !pack) return fail(error ?? "Test report unavailable.");
+			const applied = await reviews.automate(
+				session,
+				s.grant,
+				auto,
+				patch,
+				() =>
+					!signal?.aborted &&
+					projectAt(session, thing, at) === s &&
+					s.tested === pack &&
+					s.draft.revision() === edit.revision &&
+					s.tests.evidence(edit.revision) === trial,
+			);
+			return applied
+				? say({ status: "applied-auto", files, revision: edit.revision, test: pack.job })
+				: fail("Auto write not confirmed. Stop and ask the owner to check the receipt and disk.");
 		},
 		call(
 			session: SessionId,
@@ -272,15 +371,8 @@ export function serveProjects(
 			act: (w: Workshop, lease: string, tests: Scope["tests"]) => unknown,
 			mutating = false,
 		): Result {
-			const s = active.get(session);
-			if (
-				!s ||
-				s.thing !== thing ||
-				at.folder !== s.at.folder ||
-				at.machine !== s.at.machine ||
-				s.expires <= Date.now()
-			)
-				return refused;
+			const s = projectAt(session, thing, at);
+			if (!s) return refused;
 			if (mutating && !reviews.available(session, s.grant))
 				return { available: true, data: JSON.stringify({ error: "Wait for owner review." }) };
 			if (mutating && s.tests.busy())

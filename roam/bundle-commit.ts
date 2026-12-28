@@ -19,6 +19,12 @@ const formats = {
 type Asset = { format: keyof typeof formats; key: string; data: Buffer };
 type Placement = { key: string; inventory: string };
 type Peers = (staging: ReadonlySet<string>) => Promise<boolean>;
+export type BundlePeers = (
+	project: Awaited<ReturnType<typeof readProject>>,
+	targets: ReadonlySet<string>,
+) => Promise<boolean>;
+// Only the trusted base check can retain a peer verifier, never a field on the proposal.
+type BaseCheck = () => Promise<boolean | BundlePeers>;
 type OwnerReview = { asset: Asset; peers?: Peers } | { placement: Placement; peers: Peers };
 type Operation = Change | { format: Asset["format"]; key: string; before: null; after: Buffer; version: "" };
 type Image = { data: string | Buffer; version: string };
@@ -260,7 +266,7 @@ export function commitBundle(
 	root: ProjectRoot,
 	changes: Change[],
 	valid: () => boolean,
-	check: () => Promise<boolean>,
+	check: BaseCheck,
 	undoVersion?: string,
 ): Promise<Outcome> {
 	return commit(root, changes, valid, check, undoVersion);
@@ -300,7 +306,7 @@ async function commit(
 	{ folder, rootId }: ProjectRoot,
 	changes: Change[],
 	valid: () => boolean,
-	check: () => Promise<boolean>,
+	check: BaseCheck,
 	undoVersion?: string,
 	owner?: OwnerReview,
 ): Promise<Outcome> {
@@ -349,16 +355,22 @@ async function commit(
 			busy.add(path);
 			locks.add(path);
 		}
-		await guardRoot(root);
-		if (!undo || owner) {
-			const project = await readProject(folder);
+		const additions = undo || owner ? 0 : plan.filter((c) => c.before === null).length;
+		async function inspect(installed: boolean, staging?: ReadonlySet<string>) {
+			await guardRoot(root);
+			const project = await readProject(folder, staging, rootId);
 			requireMatch(project.info.folder === folder);
+			// The walk also counts ignored entries, not just files in the manifest.
+			if (!installed) requireMatch(project.entries + additions <= 2048);
 			if (placement) requireMatch([...project.images, ...project.sounds, ...project.models].includes(placement.key));
 			for (const c of plan) {
 				if ("format" in c) requireMatch(project[formats[c.format].files].includes(c.key) === undo);
-				else requireMatch(project.files.includes(c.key) === (c.before !== null));
+				else requireMatch(project.files.includes(c.key) === (installed || c.before !== null));
 			}
+			return project;
 		}
+		if (!undo || owner) await inspect(false);
+		else await guardRoot(root);
 		// The server keeps this receipt private. Bind both installed identities
 		// and the original asset digest, never a preview encoding or serialized bytes.
 		const sceneParent = owner ? await directoryId(dirname(join(folder, plan[0].key))) : undefined;
@@ -389,9 +401,12 @@ async function commit(
 			slot.mode = await verifyPublic(slot, from);
 			slots.push(slot);
 		}
+		let bundlePeers: BundlePeers | undefined;
 		if (!undo || owner) {
 			authorize();
-			requireMatch(await check());
+			const proof = await check();
+			if (typeof proof === "function") bundlePeers = proof;
+			else requireMatch(proof);
 			if (placement) requireMatch(!(await mediaConflict(folder, placement.key, true)));
 		}
 		for (const slot of slots) {
@@ -399,20 +414,31 @@ async function commit(
 			await stage(slot);
 		}
 		const version = receipt(slots.map((slot) => slot.to?.version ?? ""));
-		// Publish the asset before its reference, and undo in the opposite
-		// order. Recheck both slots after the owner's callback and staging.
-		const checkPeers = async () => {
-			if (owner?.peers) requireMatch(await owner.peers(new Set(slots.map((slot) => slot.temp))));
+		// Only our own staging directories are exempt from the entry budget.
+		// Text Undo still checks just the receipt and each target identity.
+		const checkPeers = async (installed: boolean) => {
+			const staging = new Set(slots.map((slot) => slot.temp));
+			if (bundlePeers || additions) {
+				authorize();
+				const project = await inspect(installed, staging).catch(() => undefined);
+				requireMatch(!!project);
+				if (bundlePeers) {
+					const targets = new Set(plan.map((c) => c.key));
+					requireMatch(await bundlePeers(project, targets).catch(() => false));
+				}
+			}
+			if (owner?.peers) requireMatch(await owner.peers(staging));
 			if (placement) requireMatch(!(await mediaConflict(folder, placement.key, true)));
 		};
+		await checkPeers(false);
 		if (owner) {
-			await checkPeers();
+			// Publish the asset before its reference, and undo in the opposite order.
 			for (const slot of slots) await verifyPublic(slot, slot.from);
 			if (asset && !undo) slots.reverse();
 		}
 		for (const slot of slots) await install(slot, authorize);
 		// Retain every original until the entire installed set passes together.
-		if (owner) await checkPeers();
+		await checkPeers(true);
 		for (const slot of slots) {
 			await verifyPublic(slot, slot.to);
 			if (slot.moved) await verify(join(slot.temp, "original"), slot.from);

@@ -171,7 +171,14 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
             assert.equal(await approve(preview.ticket),false);
             assert.equal(await approve(fresh.ticket),true);
             const desk=await ctx.get(ReviewDesk,{session:h.session,...at});
-            const status=pred=>until(desk.status,pred,ctx);
+            const status=async pred=>{
+                for(;;){
+                    const tick=await until(desk.status,Boolean,ctx);
+                    const state=await desk.readStatus({},ctx);
+                    if(pred(state))return state;
+                    await until(desk.status,id=>id!==tick,ctx);
+                }
+            };
             const suggestion={target:{run,frame:12,id:node.id},sha256:fresh.sha256,summary:"Sayıyı değiştir",before:"const REVIEW_ONLY = 177",after:"const REVIEW_ONLY = 202"};
             const propose=(edit=suggestion)=>ask(h,"return await tools.lutfy__godot__frame__propose("+JSON.stringify(edit)+");");
             assert.match(await propose(),/available[^a-z]+false/);
@@ -306,7 +313,8 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
             await blocked("write",payload);
             const launched=await ask(h,requestTest);
             assert.match(launched,/queued/);
-            const pendingTest=JSON.parse(await until(scope.trial,s=>s&&JSON.parse(s).latest?.state==="queued",ctx)).latest;
+            const pendingTest=JSON.parse(await scope.readTrial({ticket:first},ctx)).latest;
+            assert.equal(pendingTest.state,"queued");
             const id=pendingTest.id;
             const begin=()=>scope.begin({ticket:first,id},ctx);
             const testLaunch=(await begin()).frame;

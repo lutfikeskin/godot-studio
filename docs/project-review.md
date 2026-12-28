@@ -1,5 +1,7 @@
 # Phase 4.2 · Project Review, scenes, and multi-file changes
 
+This page describes manual approval, the default. [Tested Auto](tested-auto.md) is an optional, separately authorized one-bundle exception.
+
 Use Project Review to see all the **text resources** Studio can open in a game, read them individually, and propose related changes as a single bundle.
 
 [Usage and permissions](../roam/README.md) · [Review a single GDScript file](review-editing.md) · [Sample game](../examples/orbit-post/project.godot) · [ZIP](../examples/orbit-post.zip)

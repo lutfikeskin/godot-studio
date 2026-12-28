@@ -19,17 +19,17 @@ import { studioPlugin } from "./plugin.ts";
 export const frameLabels = studioPlugin.messages({
 	en: {
 		title: "Godot Studio",
-		read: "Inspect shared Godot frames and approved project sources; propose changes for Review",
+		read: "Read shared Godot data; submit for Review or one explicitly authorized Auto write",
 		status: "See the Godot Studio connection",
 	},
 	tr: {
 		title: "Godot Studio",
-		read: "Paylaşılan kareyi, izinli kaynakları incele ve Review için değişiklik öner",
+		read: "Paylaşılan Godot verilerini incele; Review önerisi veya açık izinle tek Auto paketi gönder",
 		status: "Godot Studio bağlantısını gör",
 	},
 	de: {
 		title: "Godot Studio",
-		read: "Freigegebene Godot-Daten und Projektquellen prüfen und Änderungen vorschlagen",
+		read: "Freigegebene Godot-Daten lesen; Änderungen zur Prüfung oder mit Auto-Freigabe einmalig anwenden",
 		status: "Godot-Studio-Verbindung sehen",
 	},
 });
@@ -67,15 +67,19 @@ const status = obj({
 	project: opt(grant),
 	pending: opt(preview),
 	undo: opt(obj(receipt)),
+	auto: opt(bool()),
+	automatic: opt(preview),
+	autoIssue: opt(str()),
 });
 export type ReviewStatus = Static<typeof status>;
 export const ReviewDesk = studioPlugin.remote("review-desk", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId, machine: str(), folder: str() },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { status },
+	state: { status: str() },
 	methods: {
+		readStatus: method(obj({}), status),
 		reject: method(obj({ id: grant }), bool()),
 		apply: method(obj({ id: grant, next: sha }), str()),
 		undo: method(obj({ id: grant, base: sha }), str()),
@@ -104,7 +108,7 @@ export const StageFile = obj({
 	body: opt(str({ max: 48000 })),
 });
 export type StageFile = Static<typeof StageFile>;
-export const SubmitProject = obj({ revision: grant, summary: str({ min: 1, max: 300 }) });
+export const SubmitProject = obj({ revision: grant, summary: str({ min: 1, max: 300 }), auto: opt(grant) });
 export type SubmitProject = Static<typeof SubmitProject>;
 const manifest = obj({
 	ticket: grant,
@@ -140,12 +144,14 @@ export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
 export const ProjectScope = studioPlugin.remote("project-scope", {
-	version: 5,
+	version: 6,
 	params: { session: SessionId, view: grant },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { trial: str() },
 	methods: {
+		readTrial: method(obj({ ticket: grant }), str()),
+		automation: method(obj({ ticket: grant, enable: bool() }), bool()),
 		testing: method(
 			obj({ ticket: grant, enable: bool(), allowPng: opt(bool()), allowWav: opt(bool()), allowObj: opt(bool()) }),
 			bool(),
@@ -179,7 +185,7 @@ export const ProjectScope = studioPlugin.remote("project-scope", {
 // No seed. Only a person may opt a session into this interface. The marker
 // persists, not the contents. No path parameter or command contract.
 export const FrameKind = studioPlugin.thing("frame", {
-	version: 2,
+	version: 3,
 	make: { atLeast: editor, for: "people" },
 	override: true,
 	input: obj({}),

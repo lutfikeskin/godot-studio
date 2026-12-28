@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pack } from "./archive.ts";
-import { type Change, commitBundle, directoryId, fileVersion, type ProjectRoot } from "./bundle-commit.ts";
+import {
+	type BundlePeers,
+	type Change,
+	commitBundle,
+	directoryId,
+	fileVersion,
+	type ProjectRoot,
+} from "./bundle-commit.ts";
 import type { Manifest, ProjectQuery, ReviewPreview, StageFile, SubmitProject } from "./frame-access.ts";
 import {
 	binaryFile,
@@ -37,6 +44,7 @@ const clean = (text: string) =>
 	) && Buffer.from(text).toString() === text;
 type File = { text: string; version: string; digest: string };
 type Snapshot = ProjectRoot & {
+	entries: number;
 	main: string;
 	mainUid?: string;
 	scene: string;
@@ -119,6 +127,7 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 	return {
 		folder,
 		rootId,
+		entries: project.entries,
 		scene,
 		main: info.main,
 		mainUid,
@@ -149,6 +158,7 @@ function mountDraft(
 	bridge: ReadonlyMap<string, Buffer>,
 	entry: "lens" | "playtest",
 	onMix?: (enabled: boolean) => void,
+	onSources?: (files: ReadonlyMap<string, string>) => void,
 ) {
 	const needed = new Set([scene]),
 		pack = new Map<string, Buffer>(),
@@ -166,7 +176,11 @@ function mountDraft(
 		pack.set(key, Buffer.from(body));
 		for (const dep of dependencies(key, body)) needed.add(dep);
 	}
+	// Capture exactly the text files in this test scene's static closure,
+	// before mountWeb adds generated settings and the private bridge.
+	const tested = onSources ? new Map([...pack].map(([key, bytes]) => [key, hash(bytes)])) : undefined;
 	const zip = mountWeb(pack, scene, s.config, bridge, entry, images, sounds, models);
+	if (tested) onSources?.(tested);
 	onMix?.(sounds.size > 0);
 	return zip;
 }
@@ -232,19 +246,51 @@ export function archive(s: Snapshot) {
 	for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) entries.set(key, bytes);
 	return pack(entries).toString("base64");
 }
+// Recheck the exact approved inventory around publication. The transaction
+// verifies target bytes and identities separately. A fresh capture of the
+// installed scene alone could silently omit media it no longer references.
+function retainPeers(s: Snapshot): BundlePeers {
+	return async (project, targets) => {
+		if (!project.settings.equals(s.settings)) return false;
+		const peers = new Set(project.files.filter((key) => !targets.has(key)));
+		for (const [key, file] of s.files) {
+			if (targets.has(key)) continue;
+			if (!peers.delete(key)) return false;
+			if (hash(await textFile(s.folder, key, Buffer.byteLength(file.text))) !== file.digest) return false;
+			if (file.version && (await fileVersion(join(s.folder, key))) !== file.version) return false;
+		}
+		if (peers.size) return false;
+		const media = new Set([...project.images, ...project.sounds, ...project.models]);
+		for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) {
+			if (!media.delete(key) || !bytes.equals(await binaryFile(s.folder, key, bytes.length))) return false;
+		}
+		// A formerly missing dependency can appear without a text edit. Never
+		// open these extra paths or reject unrelated, unused media.
+		if (media.size) {
+			for (const [key, file] of s.files) {
+				for (const dep of dependencies(key, file.text)) if (media.has(dep)) return false;
+			}
+		}
+		return true;
+	};
+}
+
 export async function saveBundle(bundle: Bundle, valid: () => boolean, version?: string) {
 	const { folder, scene, stamp } = bundle;
 	return commitBundle(
 		bundle,
 		bundle.changes,
 		valid,
-		async () => (await capture(folder, scene)).stamp === stamp,
+		async () => {
+			const base = await capture(folder, scene);
+			return base.stamp === stamp && retainPeers(base);
+		},
 		version,
 	);
 }
 
 const rules =
-	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. You can reuse resolved PNG, WAV and OBJ paths from saved sources, not read, edit or add these files. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Never run code outside an explicitly permitted playtest.";
+	"Use relative file keys without res://. project({key,offset}) reads current draft by UTF-16 offset, find searches literal text across files. project({key,links:true,offset?}) pages all literal dependency and reference edges, including unresolved ones. You can reuse resolved PNG, WAV and OBJ paths from saved sources, not read, edit or add these files. stage({revision,key,mode,body}) changes memory only: mode scene with JSON.stringify(steps); file with complete .gd or .tscn UTF-8 source including final newline; replace with JSON.stringify({before,after}) for a unique literal substring; reset drops this file's draft. Use the returned revision each time. Create files only at root with simple ASCII names, e.g. player.gd. 24 files / 192 KiB before+after per proposal; each body <=48000 chars. Preserve the main scene key and scene header UIDs. When changing a scene reference, match its UID to the target or remove that reference’s uid explicitly. Resolve uidIssue before testing or submitting. Read back staged files. submit({revision,summary}) with one line of at most 300 characters once for owner review. Only for an explicitly requested Auto write, include auto from the current project response, after a fresh passing test of scene with player input and a check. Every changed file must be in that test pack. Never run code outside an explicitly permitted playtest.";
 export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer> = new Map()) {
 	const draft = new Map<string, Change>();
 	const savedImports = importedUids(s.files);
@@ -426,7 +472,7 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 		if (!clean(edit.summary) || !edit.summary.trim() || /[\r\n\t]/.test(edit.summary))
 			return { error: "A one-line summary is required." };
 		const data = files();
-		if (!fits(s, data)) return { error: "Project too large." };
+		if (s.entries + (data.size - s.files.size) > 2048 || !fits(s, data)) return { error: "Project too large." };
 		const issue = uidIssue();
 		if (issue) return { error: issue };
 		const visit = new Set([s.main, s.scene, ...draft.keys()]);
@@ -493,13 +539,19 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 		};
 		return { folder: s.folder, rootId: s.rootId, stamp: s.stamp, scene: s.scene, changes, view };
 	}
-	function playPack(expected: string, scene: string, bridge: Buffer, onMix?: (enabled: boolean) => void) {
+	function playPack(
+		expected: string,
+		scene: string,
+		bridge: Buffer,
+		onMix?: (enabled: boolean) => void,
+		onSources?: (files: ReadonlyMap<string, string>) => void,
+	) {
 		if (expected !== revision || !scene.endsWith(".tscn")) throw Error();
 		const issue = uidIssue();
 		if (issue) throw Error(issue);
 		const data = files();
 		if (!fits(s, data)) throw Error();
-		return mountDraft(s, data, scene, new Map([["playtest.gd", bridge]]), "playtest", onMix);
+		return mountDraft(s, data, scene, new Map([["playtest.gd", bridge]]), "playtest", onMix, onSources);
 	}
 	return {
 		project,

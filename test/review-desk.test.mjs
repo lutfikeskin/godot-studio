@@ -85,7 +85,14 @@ async function exercise(t, runCheck, spelling = (folder) => folder, rootName = "
 				const slot = await ctx.get(FrameShare, { session, view: "frame" });
 				const scope = await ctx.get(ProjectScope, { session, view: "project" });
 				const desk = await ctx.get(ReviewDesk, { session, ...at });
-				const state = (check = () => true) => until(desk.status, check, ctx);
+				const state = async (check = () => true) => {
+                    for(;;){
+                        const tick=await until(desk.status,Boolean,ctx);
+                        const value=await desk.readStatus({},ctx);
+                        if(check(value))return value;
+                        await until(desk.status,id=>id!==tick,ctx);
+                    }
+                };
 				const share = (location = at) => slot.share({ at: location, thing, body }, ctx);
 				const approve = async ({ grant }) => {
 					const { preview } = await slot.previewScript({ grant }, ctx);

@@ -281,7 +281,9 @@ async function ownerScope(t, folder, lensFiles) {
 	const self = {
 		writable: () => ({ set() {} }),
 		derive: () => "",
-		get: () => ({ thing: { value: at.machine } }),
+		get: () => ({ thing: { value: at.machine }, rows: {} }),
+		liveQuery: () => ({ value: { rows: [owner.principal], more: false } }),
+		on() {},
 		open: (_, close) => t.after(close),
 	};
 	let desk, scope;
@@ -299,6 +301,7 @@ async function ownerScope(t, folder, lensFiles) {
 			serve(_, setup) {
 				scope = setup({ session }, owner.principal, {}, self);
 			},
+			references: () => ({ value: [{ params: { session }, principal: owner.principal }] }),
 		},
 		{ entry: async () => ({ folder, rootId, scene }) },
 		reviews,

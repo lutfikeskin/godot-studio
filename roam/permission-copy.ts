@@ -122,7 +122,7 @@ const tr = {
 		shareTerms:
 			"15 dakika okuyup birlikte düzenleme önerebilir. Ana sahne, önizleme için açtığın sahne ve ekran boyutu görünür. Ayar dosyasının metni ve canlı seçim paylaşılmaz. Okunanlar Pi geçmişinde kalabilir. Sırları kontrol et.",
 		reviewTerms:
-			"Review bu oturumdaki diğer yeni araç çağrılarını çıkana kadar engeller. Devam eden işleri durdurmaz. Onaylamadan dosya yazılmaz. Mesaj gönderilmez.",
+			"Review bu oturumdaki diğer yeni araç çağrılarını çıkana kadar engeller. Devam eden işleri durdurmaz. Dosya yazmak için paket onayın ya da ayrı Auto iznin gerekir. Mesaj gönderilmez.",
 		consent: "Bu kaynakların tamamını paylaşmak istiyorum.",
 		start: "Proje Review’ı başlat · 15 dk",
 		preparing: "Hazırlanıyor…",
@@ -297,7 +297,7 @@ export const permissionCopy = {
 			shareTerms:
 				"and propose changes to them as a bundle. The main scene, the scene opened for preview and the viewport size are visible. The settings file text and live selection aren’t shared. Anything the agent reads may remain in Pi history. Check for secrets.",
 			reviewTerms:
-				"Review blocks new calls to other tools in this session until you exit. It doesn’t stop work in progress. No files are written without your approval. No message is sent.",
+				"Review blocks new calls to other tools in this session until you exit. It doesn’t stop work in progress. Writing requires approval of the bundle or a separate Auto grant. No message is sent.",
 			consent: "I want to share all these resources.",
 			start: "Start Project Review · 15 min",
 			preparing: "Preparing…",
