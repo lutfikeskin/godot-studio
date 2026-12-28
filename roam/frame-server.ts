@@ -33,6 +33,7 @@ type Share = {
 const refused = { available: false };
 export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) {
 	const shares = new Map<SessionId, Share>();
+	const pending = new Map<SessionId, { hold: symbol }>();
 	const reviews = serveReviews(host, approved, invalidate);
 	const projects = serveProjects(host, sources, reviews);
 	function approved(session: SessionId) {
@@ -70,14 +71,24 @@ export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) 
 			// A hold is per browser view. Releasing it cannot revoke a newer
 			// grant from another tab. Drop the data on release or expiry.
 			const device = self.get(OneThing, { kind: ThisDevice.name });
+			const hold = Symbol();
 			let owned: string | undefined;
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			function drop() {
+				if (pending.get(session)?.hold === hold) pending.delete(session);
 				if (timer) clearTimeout(timer);
 				if (owned) forget(session, owned);
 				owned = undefined;
 			}
 			self.open(async () => null, drop);
+			function checkSlot() {
+				prune();
+				const existing = shares.get(session);
+				const checking = pending.get(session);
+				if ((existing && existing.grant !== owned) || (checking && checking.hold !== hold))
+					throw forbidden("Session already has a shared frame");
+				if (!existing && shares.size >= 32) throw forbidden("Too many shared frames");
+			}
 			function current(grant: string, principal: PiRoamPrincipal | undefined) {
 				prune();
 				const value = shares.get(session);
@@ -93,13 +104,37 @@ export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) 
 			}
 			return {
 				share: async ({ at, thing, body }, ctx) => {
-					if (ctx.principal?.kind !== "person" || !ctx.principal.signIn) throw forbidden("Sign in required");
+					const caller = ctx.principal;
+					if (caller?.kind !== "person" || !caller.signIn) throw forbidden("Sign in required");
 					const frame = readFrame(body);
 					if (!frame) throw forbidden("Invalid Godot frame");
-					prune();
-					const existing = shares.get(session);
-					if (existing && existing.grant !== owned) throw forbidden("Session already has a shared frame");
-					if (!existing && shares.size >= 32) throw forbidden("Too many shared frames");
+					if (at.machine !== device.thing.value) throw forbidden("Invalid Godot launch");
+					checkSlot();
+					// The catalog checks the packaged directory identity, not just spelling.
+					// Keep the exact session location for worker reads, even on Windows.
+					const request = { hold };
+					pending.set(session, request);
+					// A cancelled view can remain held while filesystem I/O
+					// unwinds. Release only this pending slot immediately.
+					const retire = () => {
+						if (pending.get(session) === request) pending.delete(session);
+					};
+					ctx.abortSignal?.addEventListener("abort", retire, { once: true });
+					try {
+						if (ctx.abortSignal?.aborted) throw forbidden("Cancelled frame share");
+						const launch = await sources.entry(caller.signIn, at.folder, frame.run);
+						if (
+							!launch ||
+							at.machine !== device.thing.value ||
+							ctx.abortSignal?.aborted ||
+							pending.get(session) !== request
+						)
+							throw forbidden("Invalid Godot launch");
+					} finally {
+						ctx.abortSignal?.removeEventListener("abort", retire);
+						retire();
+					}
+					checkSlot();
 					drop();
 					const grant = randomUUID();
 					owned = grant;
@@ -108,8 +143,8 @@ export function serveFrames(host: FacetHost<PiRoamPrincipal>, sources: Sources) 
 						grant,
 						at,
 						thing,
-						signIn: ctx.principal.signIn,
-						person: ctx.principal.person,
+						signIn: caller.signIn,
+						person: caller.person,
 						expires: Date.now() + seconds * 1000,
 						frame,
 					});

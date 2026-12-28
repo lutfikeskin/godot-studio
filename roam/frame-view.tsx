@@ -1,7 +1,7 @@
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { type Context, type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { useAction, useHeld, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readFrame } from "./context.ts";
 import { FrameKind, FrameShare, type ReviewStatus, type SourcePreview } from "./frame-access.ts";
 import { ProjectPanel } from "./project-panel.tsx";
@@ -92,9 +92,16 @@ function Access({
 	const [active, set] = useState<{ grant: string; seconds: number; body: string }>();
 	const [busy, lock] = useState(false);
 	const [error, fail] = useState("");
+	// An outstanding action (e.g. a script preview) keeps even a non-lingering
+	// hold alive. Cancel a pending share or revoke its exact grant on unmount.
+	const leave = useRef<() => void>(undefined);
+	useLayoutEffect(() => () => leave.current?.(), []);
 	useEffect(() => {
 		if (!active) return;
-		const timer = setTimeout(() => set(undefined), 1000 * active.seconds);
+		const timer = setTimeout(() => {
+			leave.current = undefined;
+			set(undefined);
+		}, 1000 * active.seconds);
 		return () => clearTimeout(timer);
 	}, [active]);
 	async function change() {
@@ -105,24 +112,37 @@ function Access({
 			if (active) {
 				const reply = await action.overlap((ctx) => held.plain.revoke({ grant: active.grant }, ctx));
 				if (reply.kind !== "done") throw Error();
+				leave.current = undefined;
 				set(undefined);
 				return;
 			}
 			if (!body || list.kind !== "ready") return;
+			const request = new AbortController();
+			leave.current = () => request.abort();
 			let thing = marker?.thing;
 			if (!thing) {
 				const api = target?.can.make;
 				if (!api) throw Error();
 				const made = await create.overlap((ctx) =>
-					api.makeThing({ kind: FrameKind.name, name: "Godot Studio", input: {} }, ctx),
+					api.makeThing(
+						{ kind: FrameKind.name, name: "Godot Studio", input: {} },
+						withAbortSignal(request.signal, ctx),
+					),
 				);
+				if (request.signal.aborted) return;
 				if (made.kind !== "done") throw Error();
 				thing = made.value.thing;
 			}
 			const input = { thing, at, body };
-			const result = await action.overlap((ctx) => held.plain.share(input, ctx));
+			const result = await action.overlap(async (ctx) => {
+				const value = await held.plain.share(input, withAbortSignal(request.signal, ctx));
+				const revoke = (c: Context) => held.plain.revoke({ grant: value.grant }, c);
+				// Handle a late answer before useAction gives back its hold.
+				if (request.signal.aborted) return revoke(ctx);
+				leave.current = () => void action.overlap(revoke);
+				set({ ...value, body });
+			});
 			if (result.kind !== "done") throw Error();
-			set({ ...result.value, body });
 		} catch {
 			fail("İşlem doğrulanamadı. Erişim en çok iki dakika sürer.");
 		} finally {
@@ -131,7 +151,7 @@ function Access({
 	}
 	if (!body && !active && !busy) return null;
 	return (
-		<section className={s.pending} data-agent-access="">
+		<section className={s.pending} data-agent-access="" data-active={!!active}>
 			{active ? (
 				<>
 					<div className={s.shareHead}>

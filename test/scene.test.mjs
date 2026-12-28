@@ -69,6 +69,10 @@ test("native Godot discovers 2D scene hierarchy, scripts and composed transforms
 	assert.equal(map.picks[1].status, "ambiguous_2d");
 	assert.equal(map.picks[2].status, "empty");
 });
+test("root signal links omit nameless engine callbacks, not declared signals", () => {
+	assert.deepEqual(map.snapshot.nodes[0].links, []);
+	assert.deepEqual(map.snapshot.nodes.find((node) => node.name === "TideSwitch").links, ["tide_changed"]);
+});
 test("UI covers a 3D object; another click hits the actual 3D physics body", () => {
 	assert.equal(station.picks[0].layer, "ui");
 	assert.equal(station.picks[0].node.path, "/root/Station/HUD/Status");
@@ -115,6 +119,36 @@ function replay(example) {
 	}
 	return updates;
 }
+
+test("all old commands are rejected across reset; only fresh Inspect pauses the new run", () => {
+	const updates = replay("reset");
+	const runs = Map.groupBy(updates, ({ state, quote }) => (state ?? quote).run);
+	assert.equal(runs.size, 4);
+	const [initial, harbor, reset, repeated] = runs.values();
+	assert.equal(initial.at(-1).state.mode, "play");
+	const [gap, freshPause, selected, captured, edit, playing, inspect, undo] = harbor;
+    assert.equal(gap.state.mode,"play");
+    assert.equal(freshPause.state.mode,"inspect");
+	const links = ["/root/Harbor/Dock/TideSwitch.tide_changed → set_visible"];
+	assert.deepEqual(selected.state.items[0].links, links);
+	assert.deepEqual(captured.quote.items[0].links, links);
+	assert.match(quote(captured.quote, captured.quote.items[0]), /tide_changed → set_visible$/);
+	for (const { state } of [edit, playing, inspect]) {
+		assert.equal(state.undo, true);
+		assert.equal(state.items[0].position[0], 50);
+	}
+	assert.equal(undo.state.items[0].position[0], 0);
+	assert.equal(undo.state.undo, false);
+	assert.equal(harbor.at(-1).state.undo, true);
+
+	// Stale commands emit nothing. Only the fresh Inspect, a fresh
+	// selection and a fresh Play may follow the reset itself.
+	assert.deepEqual(reset.map(({ state }) => state.mode), ["play", "inspect", "inspect", "play"]);
+	assert.equal(reset[0].state.selected, "");
+	assert.equal(reset[0].state.undo, false);
+	assert.equal(reset.at(-1).state.items[0].position[0], 0);
+	assert.deepEqual(repeated.map(({ state }) => state.mode), ["play"]);
+});
 
 test("SpinBox editor and arrows stay in the public tree; the next selection still works", () => {
 	const updates = replay("spin");

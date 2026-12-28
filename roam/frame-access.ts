@@ -211,21 +211,26 @@ export const FrameKind = studioPlugin.thing("frame", {
 		},
 	},
 });
-export const FrameShare = studioPlugin.remote("frame-share", {
-	version: 1,
-	params: { session: SessionId, view: str({ min: 1, max: 80 }) },
-	hostAddress: () => Server(),
-	admission: obj({}),
-	state: {},
-	methods: {
-		share: method(
-			obj({ at: Location, thing: ThingId, body: str({ min: 1, max: 48000 }) }),
-			obj({ grant: str(), seconds: int() }),
-		),
-		revoke: method(obj({ grant }), bool()),
-		previewScript: method(obj({ grant }), obj({ preview: opt(sourcePreview) })),
-		approveScript: method(obj({ grant, ticket: grant }), bool()),
-		revokeScript: method(obj({ grant }), bool()),
-		startReview: method(obj({ grant }), bool()),
+// The hold owns a live read grant. Never cache it after leaving Inspect.
+export const FrameShare = studioPlugin.remote(
+	"frame-share",
+	{
+		version: 1,
+		params: { session: SessionId, view: str({ min: 1, max: 80 }) },
+		hostAddress: () => Server(),
+		admission: obj({}),
+		state: {},
+		methods: {
+			share: method(
+				obj({ at: Location, thing: ThingId, body: str({ min: 1, max: 48000 }) }),
+				obj({ grant: str(), seconds: int() }),
+			),
+			revoke: method(obj({ grant }), bool()),
+			previewScript: method(obj({ grant }), obj({ preview: opt(sourcePreview) })),
+			approveScript: method(obj({ grant, ticket: grant }), bool()),
+			revokeScript: method(obj({ grant }), bool()),
+			startReview: method(obj({ grant }), bool()),
+		},
 	},
-});
+	{ linger: false },
+);

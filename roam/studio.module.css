@@ -328,6 +328,7 @@
 	white-space: nowrap;
 }
 .agent {
+	position:relative;
 	flex: 0 0 clamp(300px, 26%, 460px);
 	min-width: 0;
 	min-height: 0;
@@ -401,7 +402,7 @@
 		top: 0;
 		bottom: 0;
 		z-index: 3;
-		width: min(88vw, 370px);
+		width: min(100%, 370px);
 		box-shadow: -5px 0 18px #0001;
 	}
 	.help {
@@ -676,4 +677,57 @@
  .assetTools output{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  .assetCards{padding:6px}
  .assetDetails{padding:6px 7px}
+}
+
+/* Keep the quote actions together and reserve space for the native session.
+   Large permission panels scroll as one group instead of crushing the quote. */
+.agentTools{flex:none;max-height:min(62%,max(178px,100% - 320px));overflow:auto;scrollbar-width:thin}
+.agentTools:empty{display:none}
+/* The frame stop control lives outside the scroll budget, including when
+   the quote preview and Review bar are taller than the available space. */
+.agent:has(.pending[data-active=true]){padding-top:40px}
+.agentTools .pending[data-active=true]>.shareHead{position:absolute;top:0;left:0;right:0;z-index:3;height:40px;box-sizing:border-box;padding:5px 10px;border-bottom:1px solid var(--edge)}
+
+.agentTools .pending{max-height:none;overflow:visible}
+.agentTools .pending[data-agent-access]:has(.scriptPanel){max-height:none}
+.quotes{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);border-bottom:1px solid var(--edge)}
+.quotes>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.studio .quotes button{font-size:13px;padding:4px 8px;border-color:var(--edge)}
+.studio .quotes>.label button{font-size:12px;color:var(--accent);padding:2px 7px;border-color:transparent}
+.quotes .label strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio .quotes .label button{flex:none}
+.quotes>pre{margin:0;max-height:clamp(52px,9vh,106px);line-height:1.45;scrollbar-width:thin;padding:7px 9px;border-radius:6px}
+.quotes output{font-size:12px;color:var(--accent)}
+.quoteButtons{display:flex;justify-content:space-between;gap:5px}
+.studio .quoteButtons .primary{color:var(--strong);background:var(--accent)}
+.studio .quoteButtons .primary:hover{background:color-mix(in srgb,var(--accent) 88%,var(--text))}
+.quoteRows{flex:none;max-height:min(27vh,194px);overflow:auto}
+.quoteRows>div{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--edge);padding:4px 1px;font-size:13px}
+.quoteRows span{flex:1;min-width:0;overflow-wrap:anywhere}
+.studio .quoteRows button{height:28px;width:28px;font-size:16px;flex:none}
+.studio .quotes dialog pre{max-height:40vh;min-height:60px;margin:0}
+.studio .quotes dialog button:focus-visible{outline-offset:-2px}
+.sourceGrid pre[data-empty=true]{white-space:pre-wrap;overflow-wrap:anywhere}
+.studio .assetCards button[draggable=true]{cursor:grab;user-select:none}
+.studio .top button[data-dropping=true]{outline:2px dashed var(--accent);color:var(--accent)}
+.agent:has(.dropHint){position:relative}
+.dropHint{position:absolute;inset:6px;display:grid;place-content:center;text-align:center;padding:24px;background:color-mix(in srgb,var(--paper) 94%,transparent);color:var(--accent);font-weight:600;border:2px dashed;border-radius:12px;z-index:10}
+.studio[data-lifting=true] iframe{pointer-events:none}
+.body>.toast{z-index:4;white-space:normal;width:max-content;max-width:90%}
+.dismissOverlay{position:absolute;z-index:1;inset:0;border:0;background:#101b2820;cursor:pointer}
+@container(min-width:706px){.side{position:relative;z-index:2}}
+@container(max-width:705px){.dismissOverlay[data-agent=true]{z-index:2}}
+@media(max-height:660px){
+ .studio .quotes dialog{gap:6px;padding:12px;max-height:88vh}
+ .studio .quotes dialog pre{padding:8px}
+}
+@media(max-height:810px){
+ .side{padding:10px;gap:8px}
+ .side .tree{max-height:26%}
+ .details{margin-top:0;padding-top:9px}
+ .side .item{margin:6px 0}
+ .side .quoteActions{margin-top:9px}
+ .studio .side .quoteActions button{padding-block:6px}
+ .quotes{gap:3px;padding:5px 9px}
+ .quotes>pre{max-height:49px}
 }

@@ -3,6 +3,152 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+// Use the actual OS/browser drag event pipeline, including drops over Pi's
+// own composer. Only a transient marker may be exported from the shelf.
+async function mixedPreview({ page, click, fields, gallery, original }) {
+	const get = (id) => page.getByTestId(id);
+	const preview = get("quote-preview");
+	const panel = get("agent-panel");
+	const inspector = get("inspector");
+	const card = (key) => page.locator('[data-testid="asset-card"][data-key="' + key + '"]');
+	const node = (name) => page.locator('[data-path="/root/Game/' + name + '"]');
+	const editor = page.locator("[contenteditable=true]").first();
+	const rows = get("reference-row");
+	const select = async (name) => {
+		await node(name).click();
+		await inspector
+			.locator("dd")
+			.first()
+			.getByText("/root/Game/" + name, { exact: true })
+			.waitFor();
+		await inspector.getByRole("button", { name: "Alıntıla" }).click();
+		await preview.filter({ hasText: "/root/Game/" + name }).waitFor();
+	};
+	const text = () => preview.textContent();
+	const add = page.locator("[data-add-quote]");
+	// Dragging across or releasing above the game must never give the
+	// iframe the drop. A second gesture can target the collapsed Agent button.
+	const toggle = page.getByLabel("Agent paneli", { exact: true });
+	await toggle.click();
+	const box = await card("pilot.gd").boundingBox();
+	const game = await page.locator('iframe[title^="Godot ·"]').boundingBox();
+	const header = await toggle.boundingBox();
+	async function gesture(x, y) {
+		await page.mouse.move(box.x + 16, box.y + 22);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 25, box.y + 22, { steps: 4 });
+		await page.locator("[data-lifting=true]").waitFor();
+		await page.mouse.move(x, y, { steps: 16 });
+		await page.mouse.move(x + 1, y);
+		await page.mouse.up();
+		await page.locator("[data-lifting=true]").waitFor({ state: "detached", timeout: 3000 });
+	}
+	await gesture(game.x + game.width / 2, game.y + game.height / 2);
+	assert.equal(await preview.count(), 0);
+	await gesture(header.x + 12, header.y + 11);
+	await preview.waitFor();
+	assert((await text()).includes("res://pilot.gd"));
+	assert.equal(await fields(), original);
+	await click("Kaldır");
+	const active = async (button) =>
+		assert(
+			await button.evaluate((el) => {
+				const b = el.getBoundingClientRect();
+				return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+			}),
+			"action initially occluded",
+		);
+
+	await card("pilot.gd").evaluate((el) => {
+		window.addEventListener(
+			"dragstart",
+			(event) => {
+				const d = event.dataTransfer;
+				el.dataset.exported = JSON.stringify({
+					types: Array.from(d.types),
+					plain: d.getData("text/plain"),
+					files: d.files.length,
+				});
+			},
+			{ once: true },
+		);
+	});
+	await card("pilot.gd").dragTo(editor);
+	await preview.waitFor();
+	const first = await text();
+	assert(first.includes("res://pilot.gd") && !first.includes("extends"));
+	assert.deepEqual(JSON.parse(await card("pilot.gd").getAttribute("data-exported")), {
+		types: ["application/x-studio-local-reference"],
+		plain: "",
+		files: 0,
+	});
+	assert.equal(await fields(), original);
+	assert.equal(await page.locator("[data-agent-access]").count(), 0);
+	await card("pilot.gd").dragTo(panel);
+	assert.equal(await text(), first);
+	await panel.getByText(/zaten önizlemede/).waitFor();
+	// A selected card has no effect until the explicit keyboard action.
+	await card("hud.tscn").focus();
+	await page.keyboard.press("Enter");
+	assert.equal(await text(), first);
+	await get("asset-quote").press("Enter");
+	const pair = await text();
+	assert(pair.startsWith(first + "\n\n") && pair.includes("res://hud.tscn"));
+	await select("Pilot");
+	const triple = await text();
+	assert(triple.startsWith(pair + "\n\n"));
+	const frame = page.locator("[data-agent-access]");
+	await frame.locator("summary").click();
+	const json = JSON.parse(await get("frame-preview").innerText());
+	assert.equal(json.nodes[0].path, "/root/Game/Pilot");
+	assert(!JSON.stringify(json).includes("sha256"));
+	await frame.locator("summary").click();
+	await select("HUD");
+	await frame.waitFor({ state: "detached" });
+	assert.equal(await fields(), original);
+	await active(add);
+	const four = await text();
+	assert(four.startsWith(triple + "\n\n"));
+	assert(!four.includes("extends Node2D"));
+	await get("edit-quotes").click();
+	const dialog = page.getByRole("dialog", { name: "Alıntıları düzenle" });
+	assert.equal(await rows.count(), 4);
+	if (gallery) await dialog.screenshot({ path: ".cache/gallery/references.png", animations: "disabled" });
+	await rows.nth(2).getByLabel("Yukarı taşı").click();
+	await rows.nth(1).getByLabel("Yukarı taşı").press("Enter");
+	assert((await text()).startsWith(triple.slice(pair.length + 2)));
+	assert.equal(await dialog.locator("pre").textContent(), await text());
+	await rows.nth(3).getByLabel("Alıntıyı sil").click();
+	await rows.first().getByLabel("Aşağı taşı").click();
+	await page.keyboard.press("Escape");
+	await dialog.waitFor({ state: "hidden" });
+	await frame.waitFor();
+	assert((await text()).startsWith(first));
+	assert.equal(await fields(), original);
+	const size = page.viewportSize();
+	await page.setViewportSize({ width: 819, height: 576 });
+	await page.locator("[inert] [aria-label='Kamera başlangıcı']").waitFor({ state: "attached" });
+	await active(add);
+	await page.setViewportSize(size);
+	await page.locator("[inert] [aria-label='Kamera başlangıcı']").waitFor({ state: "detached" });
+	await get("edit-quotes").click();
+	await rows.nth(1).getByLabel("Alıntıyı sil").click();
+	await click("Kapat");
+	assert.equal(await text(), pair);
+	await add.click();
+	await preview.waitFor({ state: "detached" });
+	const inserted = await editor.innerText();
+	assert.equal(inserted.split("res://pilot.gd").length, 2, JSON.stringify(inserted.slice(-1000)));
+	assert.equal(inserted.split("res://hud.tscn").length, 2);
+	assert(inserted.indexOf("res://pilot.gd") < inserted.indexOf("res://hud.tscn"));
+	assert(!inserted.includes("extends Node2D"));
+	await node("Pilot").click();
+	await card("game.gd").click();
+	console.log(
+		"PASS native marker-only drag, mixed 2+2 preview, duplicate suppression, frame separation, keyboard, reorder, remove, compact controls, insert once",
+	);
+}
+
 export async function checkShelf({ page, fields, click, installed, gallery, studio }) {
 	const byId = (id) => page.getByTestId(id);
 	const toggle = byId("assets-toggle"),
@@ -54,7 +200,7 @@ export async function checkShelf({ page, fields, click, installed, gallery, stud
 	assert.equal(await fields(), original);
 	await pick("hud.gd");
 	assert.equal(await quote.innerText(), preview);
-	assert(await byId("asset-quote").isDisabled());
+	assert(await byId("asset-quote").isEnabled());
 	await click("Kaldır");
 	await quote.waitFor({ state: "detached" });
 	assert.equal(await fields(), original);
@@ -79,6 +225,7 @@ export async function checkShelf({ page, fields, click, installed, gallery, stud
 	assert(!after.includes("extends Node2D"));
 	assert.equal(await page.locator('iframe[title^="Godot ·"]').getAttribute("src"), selectedFrame);
 	assert.equal(await studio().locator('iframe[title^="Godot ·"]').count(), 1);
+	await mixedPreview({ page, click, fields, gallery, original: after });
 	await toggle.click();
 	await drawer.waitFor({ state: "detached" });
 	console.log(
@@ -147,6 +294,20 @@ func _input(event):
 		return [...first, ...rest];
 	}
 	const start = await inspect();
+	await click("Boş oturum aç");
+	await page.locator('[aria-label="Proje oturumu"] option').nth(1).waitFor({ state: "attached" });
+	await find('[data-path="/root/Title"]').click();
+	await click("Alıntıla");
+	const pre = page.getByTestId("quote-preview");
+	await page.locator("[data-agent-access]").waitFor();
+	await trigger.click();
+	await cards.first().click();
+	const add = page.getByTestId("asset-quote");
+	await add.click();
+	const frozen = await pre.textContent();
+	await add.click();
+	await page.getByText(/zaten önizlemede/).waitFor();
+	await trigger.click();
 	await click("Play");
 	await page.waitForTimeout(250);
 	await mouse(320, 180);
@@ -154,6 +315,10 @@ func _input(event):
 	await waitNode("/root/NextRoom");
 	await click("Inspect");
 	await waitNode("/root/NextRoom");
+	await page.getByText("Önceki çalışmadan alıntı var.").waitFor();
+	assert.equal(await pre.textContent(), frozen);
+	assert.equal(await page.locator("[data-agent-access]").count(), 0);
+	await click("Kaldır");
 	assert.deepEqual(await inspect(), start);
 	assert.deepEqual(errors, []);
 	console.log("PASS 17 packaged resources, 12 + 5 paging, Enter → NextRoom → Inspect retains launch scene");

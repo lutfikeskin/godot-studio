@@ -10,6 +10,9 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { testServer, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {mission as beacon,summary as beaconSummary} from "../test/beacon.mjs";
+import { checkCreate } from "../test/create-probe.mjs";
+import { checkReset, watchResetPort } from "../test/reset-probe.mjs";
+import { checkViewportFocus } from "../test/focus-probe.mjs";
 import { checkShelf, checkPilotShelf, checkTransition } from "../test/assets-probe.mjs";
 import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
@@ -25,7 +28,7 @@ cpSync("test/scenes", copy, {
 });
 const unchanged = () => Object.fromEntries(readdirSync(copy).map((f) => [f, readFileSync(join(copy, f), "utf8")]));
 const before = unchanged();
-const pi = await testServer({ plugins: [resolve(process.argv[2] ?? "roam")] }, ctx);
+const pi = await testServer({ plugins: [resolve(process.argv[2] ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1496, height: 950 } });
 page.setDefaultTimeout(11000);
@@ -276,7 +279,11 @@ async function buildGame(){
     await chooser.getByRole("button",{name:/main\.tscn/}).click();
     await click("Kullanır · pilot.tscn");
     await click("Kullanır · pilot.gd");
-    assert((await find("[data-testid=project-source]").textContent()).includes("extends Node2D"));
+    // The source read is a remote action. Clicking a link does not mean its
+    // reply has replaced the previous scene in the preview yet.
+    const source = find("[data-testid=project-source]");
+    await source.filter({hasText:"extends Node2D"}).waitFor();
+    assert.equal(await source.textContent(),installed["pilot.gd"]);
     await click("Kullanan · pilot.tscn");
     await chooser.getByText("Godot’a aktar",{exact:true}).click();
     const waiting=page.waitForEvent("download");
@@ -363,7 +370,21 @@ try {
 	await page.screenshot({ path: ".cache/home-projects.png" });
 	if(gallery)await galleryDemo();
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
-	if(tour)await checkTransition({dir,find,open,waitNode,page,click,mouse,errors});
+	const ux=process.env.STUDIO_UX==="1"&&!gallery;
+    if(ux){
+        await checkCreate({dir,page,find,click,open,waitNode,makeSession});
+        const lamp=join(dir,"route");
+        cpSync("examples/lamp-route",lamp,{recursive:true,filter:p=>!p.endsWith(".godot")||p.endsWith("project.godot")});
+        await watchResetPort(page);
+        await find("#game-folder").fill(lamp);
+        await find("[data-scan]").click();
+        await open();
+        await waitNode("/root/LampRoute");
+        await checkReset(page);
+        await checkViewportFocus(page);
+        assert.deepEqual(errors,[]);
+    }
+    else if(tour)await checkTransition({dir,find,open,waitNode,page,click,mouse,errors});
 	else if(!process.env.ONLY_WORKBENCH){
 	await find("#game-folder").fill(join(copy, "project.godot"));
 	await find("[data-scan]").click();
@@ -444,6 +465,28 @@ try {
     await page.getByText("Review ile düzenleme hazırla…",{exact:true}).click();
     await click("Review’ı etkinleştir");
     await find("[data-testid=review-bar]").waitFor();
+    // Appending a local reference while a previous frozen grant is active
+    // must not move revoke offscreen or silently widen that grant.
+    await find("[data-testid=inspector] button:has-text('Alıntıla')").click();
+    await find("[data-testid=reference-list]").getByText(/2 alıntı/).waitFor();
+    const size=page.viewportSize();
+    for(const width of [1280,819]){
+        await page.setViewportSize({width,height:width===819?576:720});
+        await page.waitForTimeout(120);
+        for(const target of [page.getByRole("button",{name:"Erişimi kapat",exact:true}),page.locator("[data-add-quote]")]){
+            assert(await target.evaluate(button=>{
+                const b=button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+            }),"hidden action on "+width+"px: "+await target.innerText());
+        }
+    }
+    await page.setViewportSize(size);
+    console.log("PASS revoke and insert stay visible with a shared script and Review on compact screens");
+    await page.getByTestId("edit-quotes").click();
+    await page.getByTestId("reference-row").last().getByLabel("Alıntıyı sil").click();
+    await click("Kapat");
+    const {checkFrameGrants}=await import("../test/grant-probe.mjs");
+    await checkFrameGrants({page,click,pi,session:editSession,thing,at:{machine,folder:copy}});
     const oldLine='            created.name = "TideFlag"',newLine='            created.name = "BlueFlag"';
     const submit=()=>pi.host.root(async c=>{
         // This disposable worker principal exercises exactly the same thing
@@ -665,10 +708,13 @@ try {
     assert.match(resourcePreview,/res:\/\/console\.tscn/);
     assert.equal(await share.count(),0,"no frame grant on an asset quote");
     await click("Alıntıla");
-    assert.equal(await quote.innerText(),resourcePreview,"node quote replaced an asset reference");
+    await quote.filter({hasText:"/root/"}).waitFor();
+    const mixed=await quote.innerText();
+    assert(mixed.startsWith(resourcePreview+"\n\n"),"node quote replaced an asset reference");
+    assert.equal(await share.count(),0,"frame offered to off-folder composer");
     if(await acceptQuote.isEnabled())await acceptQuote.click();
     await page.waitForTimeout(250);
-    assert.equal(await quote.innerText(),resourcePreview);
+    assert.equal(await quote.innerText(),mixed);
     assert(!(await fields()).includes("Varlık referansı"),"asset quote leaked into wrong project");
 	await selector.selectOption({ label: "Station review" });
 	await page.waitForFunction(() =>
@@ -681,7 +727,7 @@ try {
     assert.equal(await quote.count(),0);
     await selector.selectOption({ label: "Other folder" });
     await quote.waitFor();
-    assert.equal(await quote.innerText(),resourcePreview);
+    assert.equal(await quote.innerText(),mixed);
     await click("Kaldır");
     await selector.selectOption({ label: "Station review" });
     await page.waitForFunction(()=>Array.from(document.querySelectorAll("[contenteditable=true],textarea")).some(e=>(e.innerText||e.value||"").includes("RightConsole/Shell")));
@@ -757,7 +803,7 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour)await buildGame();
+    if(!tour&&!ux)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",

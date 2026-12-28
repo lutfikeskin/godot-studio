@@ -1,11 +1,22 @@
-import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AssetBrowser } from "./asset-browser.tsx";
 import { sharedFrame } from "./context.ts";
 import { hierarchy } from "./hierarchy.ts";
 import { ChildPicker, NodeTrail, NodeTree } from "./node-tree.tsx";
 import { sceneFeed, type TreeView } from "./outline.ts";
 import { type Command, decode, quote, type Runtime, type Scene, type SceneItem } from "./protocol.ts";
+import { QuotePreview } from "./quote-preview.tsx";
+import {
+	addReference,
+	assetReference,
+	compose,
+	frameCandidate,
+	MAX_TEXT,
+	type PreviewList,
+	type Reference,
+} from "./references.ts";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
+import { useResourceDrag } from "./resource-drag.ts";
 import s from "./studio.module.css";
 export type Preview = { url: string; wasm: string; token: string; zip: string; shelf?: ResourceShelf };
 export type Game = {
@@ -263,22 +274,49 @@ export function Studio({
 			return;
 		waitingFor.current = undefined;
 		const item = snapshot.items[0];
-		setDraft(quote(snapshot, item, game?.title), sharedFrame(snapshot, item));
-		toggleRight(true);
+		if (!item || scene?.mode !== "inspect" || scene.run !== snapshot.run || binding) return;
+		append({
+			id: JSON.stringify(["node", snapshot.run, item.id]),
+			label: item.path,
+			run: snapshot.run,
+			text: quote(snapshot, item, game?.title),
+			body: sharedFrame(snapshot, item),
+		});
 	});
 	const meter = useRef<HTMLOutputElement>(null);
-	type Pending = { text: string; run?: string; body?: string; asset?: boolean };
+	type Pending = { items: PreviewList; notice?: string };
 	const [pending, saveDraft] = useState(() => new Map<string | undefined, Pending>());
 	const heldDraft = pending.get(sessionKey);
-	const draft = heldDraft?.text ?? "";
+	const items = heldDraft?.items ?? [];
+	const draft = compose(items);
 	const [binding, lock] = useState(false);
-	function setDraft(text: string, body?: string, asset = false) {
+	useLayoutEffect(() => {
+		if (waitingFor.current?.session !== sessionKey || scene?.mode !== "inspect" || binding)
+			waitingFor.current = undefined;
+	}, [sessionKey, scene?.mode, binding]);
+	function changePreview(nextItems: PreviewList) {
+		waitingFor.current = undefined;
 		saveDraft((old) => {
 			const next = new Map(old);
-			if (text) next.set(sessionKey, { text, run: scene?.run, body, asset });
+			if (nextItems.length) next.set(sessionKey, { items: nextItems });
 			else next.delete(sessionKey);
 			return next;
 		});
+	}
+	function append(item: Reference) {
+		if (item.text.length > MAX_TEXT) {
+			setFeedback("Alıntı 32.000 karakteri aşıyor.");
+			return;
+		}
+		saveDraft((old) => {
+			const existing = old.get(sessionKey)?.items ?? [];
+			const value = addReference(existing, item);
+			return new Map(old).set(
+				sessionKey,
+				typeof value === "string" ? { items: existing, notice: value } : { items: value },
+			);
+		});
+		toggleRight(true);
 	}
 	async function bindPreview() {
 		if (binding || !game?.createBound || !heldDraft) return;
@@ -310,6 +348,7 @@ export function Studio({
 	const [pick, setPick] = useState(0);
 	const [feedback, setFeedback] = useState("");
 	const view = useRef<HTMLIFrameElement>(null);
+	const cameraHome = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
 	const request = useEffectEvent(
 		async (): Promise<Preview | string> =>
@@ -318,6 +357,19 @@ export function Studio({
 	const [source, setSource] = useState<{ cycle: number; scene?: string; url: string; shelf?: ResourceShelf }>();
 	const port = useRef<MessagePort | undefined>(undefined);
 	const resource = game?.scene;
+	// The user can click Inspect on the old tree while Godot is already
+	// running a replacement. Retry just that pause once, never replay inputs,
+	// selections or edits. No timer or relaxed run check in the bridge.
+	const pauseFrom = useRef<string | undefined>(undefined);
+	useLayoutEffect(() => {
+		const intended = pauseFrom.current;
+		if (!intended) return;
+		if (!scene?.run || scene.mode === "inspect") pauseFrom.current = undefined;
+		else if (scene.run !== intended) {
+			pauseFrom.current = undefined;
+			port.current?.postMessage({ channel: "host.1", op: "mode", id: "inspect", run: scene.run });
+		}
+	}, [scene?.run, scene?.mode]);
 	useEffect(() => {
 		let current = true,
 			loaded = false,
@@ -346,6 +398,12 @@ export function Studio({
 		}
 		function update(data: unknown) {
 			if (!current) return;
+			// A bootstrap-only signal, never a target supplied by project data.
+			// Ignore late Escapes if focus moved or Inspect is no longer mounted.
+			if (data === "studio.escape") {
+				if (document.hasFocus() && document.activeElement === view.current) cameraHome.current?.focus();
+				return;
+			}
 			const kind = (data as { type?: unknown } | null)?.type;
 			let msg: ReturnType<typeof decode>;
 			if (token && (kind === "scene" || kind === "branch")) {
@@ -440,6 +498,7 @@ export function Studio({
 		}, 30000);
 		return () => {
 			current = false;
+			pauseFrom.current = undefined;
 			abort.abort();
 			clearTimeout(timeout);
 			port.current?.close();
@@ -456,6 +515,8 @@ export function Studio({
 	function send(cmd: Command) {
 		if (game) {
 			if (scene?.run && outline) {
+				if (cmd.op === "mode")
+					pauseFrom.current = cmd.id === "inspect" && scene.mode === "play" ? scene.run : undefined;
 				const path =
 					"id" in cmd ? (outline.tree.ids.get(cmd.id) ?? outline.catalog?.ids.get(cmd.id))?.path : undefined;
 				port.current?.postMessage({ channel: "host.1", ...cmd, run: scene.run, rev: outline.rev, path });
@@ -496,29 +557,22 @@ export function Studio({
 		setHistory((h) => h.slice(0, -1));
 	}
 	function attachResource(card: ResourceCard) {
-		if (!game || !scene?.run || playing || draft || binding || !source?.shelf?.cards.includes(card)) return;
-		// A resource reference is only inert, immutable text. Invalidate any
-		// in-flight node quote. Never attach a frame grant or include source bytes.
-		waitingFor.current = undefined;
-		const reference = JSON.stringify(
-			{ resource: `res://${card.key}`, kind: card.kind, bytes: card.bytes, sha256: card.sha256 },
-			null,
-			2,
-		);
-		setDraft(
-			`Godot Studio · Varlık referansı (açılış anı)\n${reference}\nYalnız referans · dosya içeriği veya erişim izni eklenmedi.`,
-			undefined,
-			true,
-		);
-		toggleRight(true);
-	}
-	function attach() {
-		if (heldDraft?.asset) {
-			setFeedback("Önce varlık alıntısını taslağa ekle veya kaldır.");
-			toggleRight(true);
+		if (
+			!game ||
+			!scene?.run ||
+			playing ||
+			binding ||
+			error ||
+			source?.cycle !== cycle ||
+			source.scene !== resource ||
+			!source.shelf?.cards.includes(card)
+		)
 			return;
-		}
-		if (!scene || !node) return;
+		append(assetReference(card, scene.run));
+	}
+	const drag = useResourceDrag(!playing && !binding && !error ? scene?.run : undefined, sessionKey, attachResource);
+	function attach() {
+		if (!scene || !node || playing || binding) return;
 		if (game && scene.run) {
 			const request = ++quoteRequest.current;
 			waitingFor.current = { session: sessionKey, request, id: node.id, run: scene.run };
@@ -526,10 +580,37 @@ export function Studio({
 			return;
 		}
 		toggleRight(true);
-		setDraft(quote(scene, node));
+		changePreview([{ id: node.id, label: node.path, text: quote(scene, node) }]);
 	}
+	const body = useRef<HTMLDivElement>(null);
+	const [widthMode, compact] = useState(0);
+	useLayoutEffect(() => {
+		if (!body.current) return;
+		let initial = true;
+		const resize = new ResizeObserver(([entry]) => {
+			const width = entry.contentRect.width;
+			if (!width) return;
+			if (initial) {
+				initial = false;
+				toggleLeft(width > 705);
+				toggleRight(width > 1110);
+			}
+			compact(width <= 705 ? 2 : width <= 980 ? 1 : 0);
+		});
+		resize.observe(body.current);
+		return () => resize.disconnect();
+	}, []);
+	const overlay = right && widthMode > 0;
+	const covered = overlay || (widthMode === 2 && left);
+	const agentButton = useRef<HTMLButtonElement>(null);
+	const inspectorButton = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		// inert alone doesn't blur a previously focused cross-origin canvas.
+		if (covered && view.current && document.activeElement === view.current)
+			(overlay ? agentButton : inspectorButton).current?.focus({ preventScroll: true });
+	}, [covered, overlay]);
 	return (
-		<section className={s.studio} aria-labelledby={titleId}>
+		<section className={s.studio} data-lifting={drag.dragging} aria-labelledby={titleId}>
 			<header className={s.top}>
 				{onBack && (
 					<button type="button" title="Projeler" aria-label="Projeler" onClick={onBack}>
@@ -538,10 +619,16 @@ export function Studio({
 				)}
 				<button
 					type="button"
+					ref={inspectorButton}
 					aria-label="Inspector paneli"
 					title="Inspector"
 					aria-pressed={left}
-					onClick={() => toggleLeft((v) => !v)}
+					onClick={() => {
+						if (widthMode === 2 && right) {
+							toggleRight(false);
+							toggleLeft(true);
+						} else toggleLeft((v) => !v);
+					}}
 				>
 					<Icon name="left" />
 				</button>
@@ -567,6 +654,8 @@ export function Studio({
 						disabled={!scene}
 						onClick={() => {
 							setHistory([]);
+							if (overlay) toggleRight(false);
+							if (widthMode === 2) toggleLeft(false);
 							send({ op: "mode", id: "play" });
 						}}
 					>
@@ -589,17 +678,20 @@ export function Studio({
 				</button>
 				<button
 					type="button"
+					ref={agentButton}
 					aria-label="Agent paneli"
-					title="Agent"
+					title={drag.dragging ? "Alıntı önizlemesine bırak" : "Agent"}
+					data-dropping={drag.dragging}
+					{...drag.target}
 					aria-pressed={right}
 					onClick={() => toggleRight((v) => !v)}
 				>
 					<Icon name="right" />
 				</button>
 			</header>
-			<div className={s.body}>
+			<div className={s.body} ref={body}>
 				{left && (
-					<aside className={s.side}>
+					<aside className={s.side} inert={widthMode === 2 && right}>
 						<div className={s.label}>
 							Sahne{" "}
 							{game ? (
@@ -681,7 +773,7 @@ export function Studio({
 						)}
 					</aside>
 				)}
-				<div className={s.stage}>
+				<div className={s.stage} inert={covered}>
 					<div className={s.sceneBar}>
 						<span className={s.dot} data-ready={Boolean(scene && !error)} />
 						{!playing && node ? (
@@ -706,6 +798,7 @@ export function Studio({
 									<Icon name="focus" />
 								</button>
 								<button
+									ref={cameraHome}
 									type="button"
 									title="Kamera başlangıcı"
 									aria-label="Kamera başlangıcı"
@@ -720,6 +813,7 @@ export function Studio({
 						{!error && source?.cycle === cycle && source.scene === resource && (
 							<iframe
 								ref={view}
+								tabIndex={playing ? -1 : undefined}
 								key={source.url}
 								src={source.url}
 								title={`Godot · ${game?.title ?? "Relay Point"}`}
@@ -745,7 +839,7 @@ export function Studio({
 								</button>
 							</div>
 						)}
-						{feedback && <output className={s.toast}>{feedback}</output>}
+						{feedback && !covered && <output className={s.toast}>{feedback}</output>}
 					</div>
 					{game &&
 						scene?.run &&
@@ -758,14 +852,16 @@ export function Studio({
 								key={source.url}
 								shelf={source.shelf}
 								scene={game.scene}
-								blocked={!!draft || binding}
+								blocked={binding}
+								start={drag.start}
+								clear={drag.clear}
 								quote={attachResource}
 							/>
 						)}
 					<div className={s.help}>
 						{game
 							? playing
-								? "Oyunun kendi kontrolleri · Inspect ile duraklat"
+								? "Klavye için sahneye tıkla · Inspect ile duraklat"
 								: scene?.run !== undefined && scene.camera === "3d"
 									? "Tıkla   Seç    ·    Orta tuş   Döndür    ·    Sağ + WASD   Gezin    ·    Tekerlek   Yaklaş"
 									: "Tıkla   Seç    ·    Orta tuş   Kaydır    ·    Tekerlek   Yaklaş"
@@ -774,75 +870,69 @@ export function Studio({
 								: "Tıkla   Seç    ·    Orta tuş   Döndür    ·    Sağ + WASD   Gezin    ·    Tekerlek   Yaklaş"}
 					</div>
 				</div>
-				<aside hidden={!right} className={s.agent}>
-					{agent && draft && (
-						<section className={s.pending}>
-							<div className={s.label}>Alıntı önizlemesi</div>
-							{game && <small>Hedef: {game.destination}</small>}
-							<pre data-testid="quote-preview">{draft}</pre>
-							{game?.createBound ? (
-								<>
-									<small>
-										Yeni sohbetin klasörü değişebilir. Alıntı için projeye bağlı boş bir oturum aç. Mevcut
-										yazı taşınmaz.
-									</small>
-									<button type="button" disabled={binding} onClick={bindPreview}>
-										Projeye bağlı oturum aç
-									</button>
-								</>
-							) : (
+				{feedback && covered && <output className={s.toast}>{feedback}</output>}
+				{covered && (
+					<button
+						type="button"
+						className={s.dismissOverlay}
+						data-agent={overlay}
+						tabIndex={-1}
+						aria-label={overlay ? "Agent panelini kapat" : "Inspector panelini kapat"}
+						onClick={() => (overlay ? toggleRight(false) : toggleLeft(false))}
+					/>
+				)}
+				<aside hidden={!right} className={s.agent} data-testid="agent-panel" {...drag.target}>
+					{drag.dragging && <div className={s.dropHint}>Alıntı önizlemesine bırak · Mesaj gönderilmez</div>}
+					<div className={s.agentTools}>
+						{agent && draft && (
+							<QuotePreview
+								key={sessionKey}
+								items={items}
+								run={scene?.run}
+								target={game?.destination}
+								busy={binding}
+								notice={heldDraft?.notice}
+								change={changePreview}
+								bind={game?.createBound ? bindPreview : undefined}
+								insert={() => {
+									if (onQuote?.(draft)) {
+										changePreview([]);
+										setFeedback("Pi taslağına eklendi. Göndermek sana ait.");
+									} else
+										setFeedback(
+											"Hedef hazır değil veya klasörü farklı. Bu proje klasöründeki bir oturum seç.",
+										);
+								}}
+							/>
+						)}
+						{game?.createBound && !draft && !playing && (
+							<div className={s.reviewBar}>
+								<strong>Proje Review</strong>
 								<button
-									data-add-quote=""
 									type="button"
-									onClick={() => {
-										if (onQuote?.(draft)) {
-											setDraft("");
-											setFeedback("Pi taslağına eklendi. Göndermek sana ait.");
-										} else
-											setFeedback(
-												"Hedef hazır değil veya klasörü farklı. Bu proje klasöründeki bir oturum seç.",
-											);
+									disabled={binding}
+									onClick={async () => {
+										if (binding || !game?.createBound) return;
+										lock(true);
+										try {
+											if (!(await game.createBound())) setFeedback("Oturum açılamadı.");
+										} catch {
+											setFeedback("Oturum açılamadı.");
+										} finally {
+											lock(false);
+										}
 									}}
 								>
-									Taslağa ekle
+									Boş oturum aç
 								</button>
-							)}
-							<button type="button" disabled={binding} onClick={() => setDraft("")}>
-								Kaldır
-							</button>
-						</section>
-					)}
-					{game?.createBound && !draft && !playing && (
-						<div className={s.reviewBar}>
-							<strong>Proje Review</strong>
-							<button
-								type="button"
-								disabled={binding}
-								onClick={async () => {
-									if (binding || !game?.createBound) return;
-									lock(true);
-									try {
-										if (!(await game.createBound())) setFeedback("Oturum açılamadı.");
-									} catch {
-										setFeedback("Oturum açılamadı.");
-									} finally {
-										lock(false);
-									}
-								}}
-							>
-								Boş oturum aç
-							</button>
-						</div>
-					)}
-					{framePanel?.(
-						!playing && scene?.run ? scene.run : "",
-						heldDraft?.run === scene?.run ? heldDraft?.body : undefined,
-						() => {
+							</div>
+						)}
+						{framePanel?.(!playing && scene?.run ? scene.run : "", frameCandidate(items, scene?.run), () => {
 							if (game && !game.scenes.includes(game.scene) && game.scenes[0]) game.choose(game.scenes[0]);
 							else reload((x) => x + 1);
-						},
-					)}
-					{agent ?? <Notebook value={draft} onClear={() => setDraft("")} />}
+						})}
+					</div>
+					{agent ?? <Notebook value={draft} onClear={() => changePreview([])} />}
 				</aside>
 			</div>
 			<footer className={s.foot}>

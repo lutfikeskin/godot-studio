@@ -22,9 +22,27 @@
 			boot.hidden = true;
 		},
 		send(json) {
-			if (!failed) post(JSON.parse(json));
+			if (failed) return;
+			const packet = JSON.parse(json);
+			if (packet?.type === "scene") canvas.toggleAttribute("data-inspecting", packet.mode === "inspect");
+			post(packet);
 		},
 	};
+	// Godot cancels keydown. In Inspect let the browser handle Tab in either
+	// direction; only Escape needs to return focus through the private port.
+	canvas.addEventListener(
+		"keydown",
+		(e) => {
+			if (!e.isTrusted || e.isComposing || !canvas.hasAttribute("data-inspecting")) return;
+			if (e.key === "Tab") e.stopImmediatePropagation();
+			if (e.key === "Escape") {
+				e.stopImmediatePropagation();
+				e.preventDefault();
+				link.postMessage("studio.escape");
+			}
+		},
+		true,
+	);
 	canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }));
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 	canvas.addEventListener("webglcontextlost", () => fail("WebGL bağlantısı kesildi."));

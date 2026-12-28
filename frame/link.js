@@ -14,13 +14,29 @@
 			status.hidden = true;
 		},
 		send(payload) {
-			post(JSON.parse(payload));
+			const packet = JSON.parse(payload);
+			if (packet?.type === "scene") canvas.toggleAttribute("data-inspecting", packet.mode === "inspect");
+			post(packet);
 		},
 	};
+	// As in isolated.js, preserve native Tab navigation only in Inspect.
+	canvas.addEventListener(
+		"keydown",
+		(e) => {
+			if (!e.isTrusted || e.isComposing || !canvas.hasAttribute("data-inspecting")) return;
+			if (e.key === "Tab") e.stopImmediatePropagation();
+			if (e.key === "Escape") {
+				e.stopImmediatePropagation();
+				e.preventDefault();
+				window.parent.postMessage("studio.escape", location.origin);
+			}
+		},
+		true,
+	);
 	window.addEventListener("message", (e) => {
 		if (e.origin !== location.origin || e.source !== window.parent || e.data?.channel !== "host.1" || !command)
 			return;
-		if (e.data.op === "mode") canvas.focus({ preventScroll: true });
+		if (e.data.op === "mode" && e.data.id === "play") canvas.focus({ preventScroll: true });
 		command(JSON.stringify(e.data));
 	});
 	window.addEventListener("blur", () => command?.('{"op":"blur"}'));

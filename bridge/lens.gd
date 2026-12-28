@@ -72,7 +72,7 @@ func queue_tree() -> void:
 
 func _physics_process(_dt: float) -> void:
     var scene := get_tree().current_scene
-    if not scene:
+    if not is_instance_valid(scene) or not scene.is_inside_tree():
         return
     if not is_instance_valid(current) or current != scene:
         begin_scene(scene,str(transport.token))
@@ -113,6 +113,8 @@ func begin_scene(scene: Node, token: String) -> void:
     force_reset = true
     selected = ""
     held.clear()
+    # Play keeps the stack: Undo checks instance, path and the edited axis.
+    # Only a new run retires the entire history.
     edits.clear()
     run = token + ":" + str(scene.get_instance_id()) + ":" + str(outline.revision+1)
     point = Vector2.INF
@@ -240,10 +242,12 @@ func receive(args: Array) -> void:
             point = Vector2.INF
             clear_actions()
         return
-    if not is_instance_valid(current) or current!=get_tree().current_scene or msg.get("run")!=run:
+    # Never retarget a delayed command after reload_current_scene. The host
+    # can issue a new pause for the next run once it sees the replacement.
+    if run.is_empty() or msg.get("run")!=run or not is_instance_valid(current) or current!=get_tree().current_scene or not current.is_inside_tree():
         return
-    var id := str(msg.get("id",""))
     var op = msg.get("op")
+    var id := str(msg.get("id",""))
     if op=="sync":
         force_reset = true
         publish()
@@ -413,7 +417,6 @@ func restore() -> void:
         eye.get_parent().remove_child(eye)
         eye.queue_free()
         eye = null
-    edits.clear()
 
 func _input(event: InputEvent) -> void:
     if not preview or not ready_for_picks or not focused:

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, link, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { createProject, projectPack, readProject } from "../roam/library.ts";
+import { createProject, libraryError, projectPack, readProject } from "../roam/library.ts";
 import { decode, quote } from "../roam/protocol.ts";
 import { readFrame, sharedFrame } from "../roam/context.ts";
 import {sourceCatalog} from "../roam/source-server.ts";
@@ -239,10 +239,43 @@ test("quote limits direct children, without mixing in grandchildren or another i
 	assert(!summary.includes("deep") && !summary.includes("child12"));
 });
 
-test("reserved project.godot names leave no orphan directory", async (t) => {
+test("creation explains the invalid name in Turkish without creating an orphan folder", async (t) => {
 	const root = await scratch(t);
-	await assert.rejects(createProject(root, "project.godot", "2d"));
+	for (const [name, reason] of [
+		["Kutup?Yolu", /Oyun ad.*\?/],
+		["a/b", /Oyun ad.*\//],
+		["a\u202eb", /denetim/],
+		["project.godot", /ayrılmış/],
+		["NUL.txt", /ayrılmış/],
+		[".gizli", /nokta/],
+		["Liman.", /nokta/],
+		[" Liman", /boşluk/],
+		["x".repeat(65), /1–64/],
+	]) {
+		await assert.rejects(createProject(root, name, "2d"), (e) => {
+			assert.match(libraryError(e), reason);
+			assert(!libraryError(e).includes(name));
+			return true;
+		});
+	}
+	await assert.rejects(createProject(root, "Liman", "XX"), /tür/);
 	assert.deepEqual(await readdir(root), []);
+});
+
+test("colliding names explain how to retry; simultaneous creates cannot overwrite the winner", async (t) => {
+	const root = await scratch(t);
+	const collision = /zaten var.*oyun adı.*üst klasör/;
+	await put(root, "Kutup Yolu", "original");
+	await assert.rejects(createProject(root, "Kutup Yolu", "3d"), collision);
+	assert.equal(await readFile(join(root, "Kutup Yolu"), "utf8"), "original");
+	const results = await Promise.allSettled([
+		createProject(root, "İlk Liman", "2d"),
+		createProject(root, "İlk Liman", "2d"),
+	]);
+	const created = results.filter((result) => result.status === "fulfilled");
+	assert.equal(created.length, 1);
+	assert.match(libraryError(results.find((result) => result.status === "rejected").reason), collision);
+	assert.deepEqual((await readProject(created[0].value.folder)).info, created[0].value);
 });
 test("unrelated scene assets don't prevent opening a self-contained scene", async (t) => {
 	const { folder } = await createProject(await scratch(t), "Harbor", "2d");

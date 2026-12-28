@@ -6,8 +6,8 @@ class Lens extends "res://mock.gd":
         super.emit(packet)
         print("STUDIO_PROBE ",JSON.stringify(packet))
 
-    func send(op: String, id: String="") -> void:
-        receive([JSON.stringify({"op":op,"run":run,"rev":outline.revision,
+    func send(op: String, id: String="", from_run: String="") -> void:
+        receive([JSON.stringify({"op":op,"run":from_run if from_run else run,"rev":outline.revision,
             "id":id,"path":available.get(id),"request":outline.sequence+1})])
 
 var lens := Lens.new()
@@ -27,7 +27,65 @@ func verify() -> void:
         "spin": await spin_box(world)
         "nested": nested(world)
         "script": swap_script(world)
+        "reset": await reset(world)
     quit()
+
+func reset(world: Node) -> void:
+    lens.begin_scene(world,"test")
+    var first := lens.run
+    lens.send("mode","play")
+    change_scene_to_file("res://map.tscn")
+    # The old run is still on screen, but Godot has detached the scene.
+    assert(current_scene == null)
+    lens.send("mode","inspect")
+    await scene_changed
+    lens.begin_scene(current_scene,"test")
+    assert(not paused)
+    lens.send("mode","inspect")
+    assert(paused)
+
+    var harbor := str(current_scene.get_instance_id())
+    current_scene.get_node("Dock/TideSwitch").connect("tide_changed",Callable(current_scene,"set_visible"))
+    lens.send("select",harbor)
+    lens.send("quote",harbor)
+    lens.command("set",0,50,lens.run)
+    lens.send("mode","play")
+    lens.send("mode","inspect")
+    lens.send("undo")
+    lens.command("set",0,60,lens.run)
+    lens.send("mode","play")
+
+    var previous := lens.run
+    reload_current_scene()
+    lens.send("mode","inspect",first)
+    await scene_changed
+    lens.begin_scene(current_scene,"test")
+    assert(not paused)
+    # The refreshed run has just been published, not yet rendered by the host.
+    lens.send("mode","inspect",first)
+    lens.send("mode","inspect",previous.replace("test:","wrong:"))
+    lens.send("mode","play",previous)
+    lens.send("sync","",previous)
+    lens.send("mode","inspect",previous)
+    assert(not paused)
+    lens.send("mode","inspect")
+    assert(paused)
+    var fresh := str(current_scene.get_instance_id())
+    lens.send("mode","play",previous)
+    lens.send("select",fresh,previous)
+    lens.send("select",fresh)
+    lens.command("set",0,99,previous)
+    lens.send("mode","play")
+    lens.send("mode","inspect",previous)
+    assert(not paused)
+
+    # Even a just-published run cannot consume old commands.
+    previous = lens.run
+    reload_current_scene()
+    await scene_changed
+    lens.begin_scene(current_scene,"test")
+    lens.send("mode","inspect",previous)
+    assert(not paused)
 
 func spin_box(world: Node) -> void:
     var spin := SpinBox.new()

@@ -32,20 +32,23 @@ async function ask(h, code) {
 }
 const tree = "return await tools.lutfy__godot__frame__tree({});";
 test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation", async () => {
-	const dir = mkdtempSync(resolve(".cache/worker-"));
+	const dir = mkdtempSync(resolve(".cache/identity-fix-worker-"));
 	const server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, c);
 	const agents = [];
 	try {
 		const { name, person } = await owner(server, c);
-		const { signIn, machine } = await server.host.root(async (ctx) => {
-			const { signIn } = await (await ctx.get(SignIns, {})).issue(
-				{ person, name, provider: "test", subject: person, label: "studio", kind: "browser" },
-				ctx,
-			);
+		const { signIn, otherSignIn, machine } = await server.host.root(async (ctx) => {
+			const logins = await ctx.get(SignIns, {});
+			const login = (label) =>
+				logins.issue({ person, name, provider: "test", subject: person, label, kind: "browser" }, ctx);
+			const { signIn } = await login("studio");
+			const { signIn: otherSignIn } = await login("other browser");
+			assert.notEqual(signIn, otherSignIn);
 			const one = await ctx.get(OneThing, { kind: ThisDevice.name });
-			return { signIn, machine: await until(one.thing, (v) => !!v, ctx) };
+			return { signIn, otherSignIn, machine: await until(one.thing, (v) => !!v, ctx) };
 		}, c);
-		const asOwner = (fn) => server.host.root(fn, c, { principal: { kind: "person", name, person, signIn } });
+		const asOwner = (fn, login = signIn) =>
+			server.host.root(fn, c, { principal: { kind: "person", name, person, signIn: login } });
         const at = { machine, folder: dir };
         const code="extends Node2D\n# fixture, never an instruction\nconst REVIEW_ONLY = 177\n";
         const script=resolve(dir,"pilot.gd");
@@ -53,9 +56,11 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
         writeFileSync(resolve(dir,"private.gd"),"extends Node\nconst UNRELATED = 801\n");
         writeFileSync(resolve(dir,"project.godot"),'config_version=5\n[application]\nconfig/name="Test"\n');
         writeFileSync(resolve(dir,"station.tscn"),'[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://pilot.gd" id="1"]\n[node name="Station" type="Node2D"]\nscript = ExtResource("1")\n');
-        const launch=await asOwner(async ctx=>(await ctx.get(Library,{})).open({folder:dir,scene:"station.tscn"},ctx));
-        assert(launch.frame,launch.error);
-        const run=launch.frame.token+":10:1";
+		const launch = await asOwner(async (ctx) =>
+			(await ctx.get(Library, {})).open({ folder: dir, scene: "station.tscn" }, ctx),
+		);
+		assert(launch.frame, launch.error);
+		const run = `${launch.frame.token}:10:1`;
 		async function start() {
 			const h = await testHarness(server, { plugins: [ROOT,coding,resolve("node_modules/@earendil-works/pi-roam/plugins/environments")], location: at }, c);
 			agents.push(h);
@@ -86,21 +91,29 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
 			position: [12, 7],
 		};
 		const body = sharedFrame(
-			{ run: "launch:10", frame: 12, resource: node.source, mode: "inspect", selected: node.id, items: [node] },
+			{ run, frame: 12, resource: node.source, mode: "inspect", selected: node.id, items: [node] },
 			node,
 		);
 		const args = { thing, body, at };
+		const invalidLaunch = { code: "forbidden", message: "Invalid Godot launch" };
 		const denied = async (h) => {
 			const r = await ask(h, tree);
 			assert.match(r, /available[^a-z]+false/);
 			assert(!r.includes("Station"));
 		};
 		await asOwner(async (ctx) => {
+			const other = await ctx.get(FrameShare, { session: h.session, view: "other browser" });
+			await assert.rejects(other.share(args, ctx), invalidLaunch);
+		}, otherSignIn);
+		await asOwner(async (ctx) => {
 			const slot = await ctx.get(FrameShare, { session: h.session, view: "one" });
 			const offer = (params) => slot.share(params, ctx);
 			const revoke = (grant) => slot.revoke({ grant }, ctx);
 			await denied(h);
-			await offer({ ...args, at: { ...at, folder: resolve(dir, "other") } });
+			await assert.rejects(offer({ ...args, at: { ...at, folder: resolve(dir, "other") } }), invalidLaunch);
+			for (const stale of [`${launch.frame.token}:10`, "unknown:10:1"]) {
+				await assert.rejects(offer({ ...args, body: body.replace(run, stale) }), invalidLaunch);
+			}
 			await denied(h);
 			const old = await offer(args);
 			const second = await ctx.get(FrameShare, { session: h.session, view: "second" });
@@ -113,10 +126,10 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
 			assert.match(listing, /Station/);
 			const inspect = (run, id, frame = 12) =>
 				ask(h, "return await tools.lutfy__godot__frame__inspect(" + JSON.stringify({ run, frame, id }) + ");");
-			assert.match(await inspect("launch:10", node.id), /pilot.gd/);
-			assert.match(await inspect("launch:10", node.id, 11), /available[^a-z]+false/);
-			assert.match(await inspect("launch:9", node.id), /available[^a-z]+false/);
-			assert.match(await inspect("launch:10", "99"), /available[^a-z]+false/);
+			assert.match(await inspect(run, node.id), /pilot.gd/);
+			assert.match(await inspect(run, node.id, 11), /available[^a-z]+false/);
+			assert.match(await inspect(`${launch.frame.token}:9:1`, node.id), /available[^a-z]+false/);
+			assert.match(await inspect(run, "99"), /available[^a-z]+false/);
             const other = await start();
             await denied(other.h);
             assert.equal(await revoke(grant), true);
@@ -126,22 +139,19 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
                 assert.match(reply,/available[^a-z]+false/);
                 assert(!reply.includes("REVIEW_ONLY"));
             };
-            const scriptArgs={...args,body:body.replace("launch:10",run)};
             const tryPreview=async(params)=>{
                 const {grant}=await offer(params);
                 const result=await slot.previewScript({grant},ctx);
                 assert.equal(result.preview,undefined);
                 assert.equal(await revoke(grant),true);
             };
-            await tryPreview(args);
-            await tryPreview({...scriptArgs,at:{...at,folder:resolve(dir,"other")}});
             for(const bad of ["private.gd","../pilot.gd","__studio/lens.gd","station.tscn"]){
-                await tryPreview({...scriptArgs,body:scriptArgs.body.replace("pilot.gd",bad)});
+                await tryPreview({...args,body:body.replace("pilot.gd",bad)});
             }
             writeFileSync(script,code+"# changed after opening\n");
-            await tryPreview(scriptArgs);
+            await tryPreview(args);
             writeFileSync(script,code);
-            const lease=await offer(scriptArgs);
+            const lease=await offer(args);
             const key={grant:lease.grant};
             const review=()=>slot.previewScript(key,ctx);
             const approve=ticket=>slot.approveScript({...key,ticket},ctx);

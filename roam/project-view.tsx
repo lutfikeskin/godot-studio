@@ -5,7 +5,7 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { useAction, useHeld, useRolePlaces, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Library, type ProjectInfo } from "./projects.ts";
 import s from "./studio.module.css";
 import type { Game } from "./studio.tsx";
@@ -42,9 +42,13 @@ function recentList(key: string): Recent[] {
 	} catch {}
 	return [];
 }
+// Compare against Library.scan's canonical folder. Unicode case folding is
+// not a filesystem identity test: k and K can be distinct NTFS directories.
+// Refuse a noncanonical component spelling rather than guess a destination.
 export function comparable(path: string) {
-	const value = path.replaceAll("\\", "/").replace(/\/+$/, "");
-	return /^[a-z]:/i.test(value) ? value.toLowerCase() : value;
+	const normalized = path.replace(/\/+$/, "");
+	if (!/^[A-Za-z]:[\\/]/.test(path)) return normalized;
+	return path.charAt(0).toUpperCase() + path.slice(1).replaceAll("\\", "/").replace(/\/+$/, "");
 }
 // A Pi project's fixed defaults are authoritative, not a name or localStorage.
 // Only the user's visible projects on this machine are candidates.
@@ -59,6 +63,25 @@ function ProjectPlace({ id, report }: { id: WorkspaceId; report: LocationReport 
 		if (ready) report(id, state.kind === "failed" ? "failed" : machine && folder ? { machine, folder } : null);
 	}, [id, ready, machine, folder, report, state.kind]);
 	return null;
+}
+const NEW_SESSION = "Yeni oturum";
+function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[]) {
+	// Match the whitespace that browsers display in an option or preview.
+	const shown = rows.map((row) => ({ ...row, name: row.name.trim().replace(/\s+/gu, " ") || "Oturum" }));
+	const groups = Map.groupBy(shown, (row) => row.name);
+	const labels = new Map<WorkspaceId, string>();
+	for (const [name, group] of groups) {
+		if (group.length === 1 && name !== NEW_SESSION) continue;
+		// Number by stable key, not display order. Never expose keys or shadow a real name.
+		let n = 0;
+		for (const id of group.map((row) => row.workspace).sort()) {
+			let label: string;
+			do label = `#${++n} · ${name}`;
+			while (groups.has(label));
+			labels.set(id, label);
+		}
+	}
+	return shown.map(({ workspace, name }) => ({ workspace, label: labels.get(workspace) ?? name }));
 }
 function Editor({
 	project,
@@ -82,10 +105,11 @@ function Editor({
 	const create = useAction(target);
 	const [creating, lock] = useState(false);
 	const [chosen, select] = useState<SessionId | null | undefined>(undefined);
-	const list =
+	const list = sessionOptions(
 		sessions.kind === "ready"
 			? sessions.rows.filter((r) => r.kind === SessionWorkspace.name && r.path.at(-2)?.workspace === id)
-			: [];
+			: [],
+	);
 	const want = chosen === undefined ? project.last : chosen;
 	const active = list.find((r) => sessionOf(r.workspace) === want);
 	const session = active ? sessionOf(active.workspace) : undefined;
@@ -93,10 +117,12 @@ function Editor({
 		if (sessions.kind === "ready" && (!want || session || chosen === undefined)) save({ id, scene, session });
 	}, [sessions.kind, id, scene, session, save, want, chosen]);
 	if (sessions.kind === "loading") return <div className={s.splash}>Proje oturumları açılıyor…</div>;
+	const destination = active?.label ?? NEW_SESSION;
 	const toolbar = (
 		<div className={s.sessions}>
 			<select
 				aria-label="Proje oturumu"
+				title={destination}
 				disabled={creating}
 				value={session ?? ""}
 				onChange={(event) => {
@@ -104,18 +130,18 @@ function Editor({
 					select(match ? sessionOf(match.workspace) : null);
 				}}
 			>
-				<option value="">Yeni oturum</option>
+				<option value="">{NEW_SESSION}</option>
 				{list.map((row) => (
 					<option key={row.workspace} value={row.workspace}>
-						{row.name}
+						{row.label}
 					</option>
 				))}
 			</select>
 			<button
 				type="button"
-				aria-label="Yeni oturum"
+				aria-label={NEW_SESSION}
 				disabled={creating}
-				title="Yeni oturum"
+				title={NEW_SESSION}
 				onClick={() => select(null)}
 			>
 				+
@@ -130,7 +156,7 @@ function Editor({
 		toolbar,
 		game: {
 			title: info.name,
-			destination: active?.name ?? "Yeni oturum",
+			destination,
 			createBound: session
 				? undefined
 				: async () => {
@@ -208,6 +234,7 @@ export function Projects({
 	const [creating, create] = useState(false);
 	const [error, fail] = useState("");
 	const [busy, lock] = useState(false);
+	const inFlight = useRef(false);
 	const [info, setInfo] = useState<ProjectInfo>();
 	const [scene, select] = useState("");
 	const [trusted, trust] = useState(false);
@@ -252,22 +279,33 @@ export function Projects({
 		setSample(false);
 	}
 	function guard(task: () => Promise<void>) {
-		if (busy) return;
+		if (busy || inFlight.current) return;
+		inFlight.current = true;
 		lock(true);
 		fail("");
 		void task()
 			.catch((e: unknown) => fail(e instanceof Error ? e.message : "İşlem yapılamadı."))
-			.finally(() => lock(false));
+			.finally(() => {
+				inFlight.current = false;
+				lock(false);
+			});
+	}
+	const disabled = busy || !held || !path.trim() || (creating && !name.trim());
+	function submit() {
+		if (!disabled) inspect(path, creating);
+	}
+	function onEnter(e: KeyboardEvent<HTMLInputElement>) {
+		if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+		e.preventDefault();
+		if (!e.repeat) submit();
 	}
 	function inspect(folder: string, newGame: boolean, which?: WorkspaceId) {
-		clear();
-		prefer(which);
 		guard(async () => {
+			clear();
+			prefer(which);
 			if (!held) throw Error("Pi proje erişimi yok.");
 			const response = await action.overlap((ctx) =>
-				newGame
-					? held.plain.create({ parent: folder, name: name.trim(), kind }, ctx)
-					: held.plain.scan({ folder }, ctx),
+				newGame ? held.plain.create({ parent: folder, name, kind }, ctx) : held.plain.scan({ folder }, ctx),
 			);
 			if (response.kind !== "done") throw Error("Proje okunamadı. Pi bağlantısını kontrol et.");
 			const value = response.value;
@@ -454,7 +492,11 @@ export function Projects({
 											value={name}
 											maxLength={64}
 											placeholder="Örn. Kuzey Adası"
-											onChange={(e) => rename(e.target.value)}
+											onChange={(e) => {
+												fail("");
+												rename(e.target.value);
+											}}
+											onKeyDown={onEnter}
 										/>
 										<div className={s.tabs}>
 											{["2d", "3d", "b2", "b3"].map((k) => (
@@ -478,12 +520,11 @@ export function Projects({
 										placeholder={creating ? "Mevcut klasörün tam yolu" : "Klasör veya project.godot yolu"}
 										value={path}
 										onChange={(e) => {
+											fail("");
 											setPath(e.target.value);
 											pick(null);
 										}}
-										onKeyDown={(e) => {
-											if (e.key === "Enter" && !creating && path.trim()) inspect(path, false);
-										}}
+										onKeyDown={onEnter}
 									/>
 									<LocationPicker
 										workspace={root}
@@ -509,8 +550,8 @@ export function Projects({
 									type="button"
 									className={s.openButton}
 									data-scan=""
-									disabled={busy || !held || !path.trim() || (creating && !name.trim())}
-									onClick={() => inspect(path, creating)}
+									disabled={disabled}
+									onClick={submit}
 								>
 									{busy ? "Hazırlanıyor…" : creating ? "Proje dosyalarını oluştur" : "Sahneleri bul"}
 								</button>

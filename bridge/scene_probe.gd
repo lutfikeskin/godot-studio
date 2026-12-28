@@ -53,8 +53,11 @@ static func _links(node: Node) -> Array:
                 return links
     for connection in node.get_incoming_connections():
         var source: Object = connection.signal.get_object()
-        if source is Node and source.is_inside_tree():
-            links.append("%s.%s → %s" % [_path(source),connection.signal.get_name(),connection.callable.get_method()])
+        # Engine callbacks can have a debug-only label or no name in Web
+        # exports. Show only connections to actual methods on this node.
+        var method: StringName = connection.callable.get_method()
+        if source is Node and source.is_inside_tree() and not method.is_empty() and node.has_method(method):
+            links.append("%s.%s → %s" % [_path(source),connection.signal.get_name(),method])
         if links.size() >= 8:
             break
     return links

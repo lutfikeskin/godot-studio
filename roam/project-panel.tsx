@@ -315,7 +315,7 @@ export function ProjectPanel({
 									</button>
 								))}
 							</div>
-							<pre data-testid="project-source">
+							<pre data-testid="project-source" data-empty={!file}>
 								{file?.text ??
 									"Kodunu veya sahne yapısını görmek için soldan bir dosya seç. Bu liste diskteki açılış kopyasıdır, agent taslağı değil."}
 							</pre>

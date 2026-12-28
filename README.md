@@ -30,6 +30,12 @@ If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Buil
 
 Open **Varlıklar** in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
 
+### Combine references in one task
+
+Drag a card onto the agent panel or use **Alıntıla**. Add a second asset and quote a node in the Inspector. **Düzenle** lets you check the destination and the exact text, reorder references or remove them. **Taslağa ekle** inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
+
+![Two asset paths and two scene nodes in one local quote preview, with reorder and remove buttons](docs/gallery/references.png)
+
 ### Compare real playtest frames
 
 ![Orbit Post before delivery, at the station and after restart, from one isolated Godot playtest](docs/gallery/compare.png)

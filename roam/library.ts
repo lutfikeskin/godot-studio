@@ -201,24 +201,27 @@ async function openHeader(folder: string, path: string) {
 	}
 }
 export async function createProject(parent: string, name: string, kind: string) {
-	if (
-		!simple(name) ||
-		name.toLowerCase() === "project.godot" ||
-		name.trim() !== name ||
-		name.startsWith(".") ||
-		name.length > 64 ||
-		!["2d", "3d", "b2", "b3"].includes(kind)
-	)
-		fail("1–64 karakterlik bir proje adı ve tür seçin.");
+	if (!name || name.length > 64) fail("Oyun adı 1–64 karakter olmalıdır.");
+	if (name.trim() !== name) fail("Oyun adının başında veya sonunda boşluk bırakmayın.");
+	if (name.startsWith(".") || name.endsWith(".")) fail("Oyun adı noktayla başlayamaz veya bitemez.");
+	if (systemName.test(name) || name.toLowerCase() === "project.godot")
+		fail("Bu ad sistem veya Godot için ayrılmış. Başka bir oyun adı seçin.");
+	if (!simple(name)) fail('Oyun adında < > : " / \\ | ? * ve denetim karakterleri kullanılamaz.');
+	if (!["2d", "3d", "b2", "b3"].includes(kind)) fail("Bir proje türü seçin (2D veya 3D).");
 	const base = await folderAt(parent);
 	for (let at = base; at !== dirname(at); at = dirname(at)) {
 		if (await exists(join(at, "project.godot")))
 			fail("Yeni oyun için başka bir Godot projesinin dışında bir konum seçin.");
 	}
 	const folder = join(base, name);
-	if (await exists(folder)) fail("Klasör zaten var. Üzerine yazılmadı.");
 	const files = starter(name, kind);
-	await mkdir(folder, { recursive: false });
+	try {
+		await mkdir(folder, { recursive: false });
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "EEXIST")
+			fail("Bu adla bir dosya veya klasör zaten var. Başka bir oyun adı veya üst klasör seçin.");
+		throw e;
+	}
 	for (const [key, value] of Object.entries(files)) {
 		if ((await folderAt(folder)) !== folder) fail("Klasör değişti. Oluşturma durduruldu.");
 		await writeFile(join(folder, key), value, { flag: "wx" });

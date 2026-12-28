@@ -12,6 +12,10 @@ body,
 	background: #1e2938;
 	color: #eaf4ff;
 }
+#scene[data-inspecting]:focus-visible {
+	outline: 2px solid #2584db;
+	outline-offset: -2px;
+}
 #boot {
 	position: fixed;
 	top: 48%;

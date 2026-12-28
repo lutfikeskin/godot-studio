@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import s from "./studio.module.css";
 
@@ -7,6 +7,8 @@ type Props = {
 	scene: string;
 	quote: (item: ResourceCard) => void;
 	blocked: boolean;
+	start: (e: DragEvent<HTMLButtonElement>, card: ResourceCard) => void;
+	clear: () => void;
 };
 
 const PAGE = 12;
@@ -90,7 +92,7 @@ function fold(text: string) {
 	return text.toLocaleLowerCase("tr").replaceAll("ı", "i");
 }
 
-function Drawer({ shelf, scene, quote, blocked }: Props) {
+function Drawer({ shelf, scene, quote, blocked, start: lift, clear }: Props) {
 	const search = useRef<HTMLInputElement>(null);
 	useLayoutEffect(() => search.current?.focus(), []);
 	const [query, setQuery] = useState("");
@@ -169,7 +171,15 @@ function Drawer({ shelf, scene, quote, blocked }: Props) {
 			</div>
 			{page.length ? (
 				<div className={s.assetBody}>
-					<Cards key={`${start}:${kind}:${query}`} page={page} scene={scene} selected={item} select={select} />
+					<Cards
+						start={lift}
+						clear={clear}
+						key={`${start}:${kind}:${query}`}
+						page={page}
+						scene={scene}
+						selected={item}
+						select={select}
+					/>
 					{item ? (
 						<div className={s.assetDetails} key={item.key}>
 							<div aria-live="polite">
@@ -183,13 +193,13 @@ function Drawer({ shelf, scene, quote, blocked }: Props) {
 								{item.colors.length > 0 && <div>Renkler: {item.colors.join(" · ")}</div>}
 								{item.links.length > 0 && <div>Bağlantılar: {item.links.join(" · ")}</div>}
 							</div>
-							{blocked && <output>Başka bir alıntı önizlemesi açık.</output>}
+							{blocked && <output>Oturum hazırlanıyor.</output>}
 							<button data-testid="asset-quote" type="button" disabled={blocked} onClick={() => quote(item)}>
 								Alıntıla
 							</button>
 						</div>
 					) : (
-						<div className={s.assetHint}>Ayrıntıları görmek için bir varlık seç.</div>
+						<div className={s.assetHint}>Bir varlık seç veya alıntı için Agent paneline sürükle.</div>
 					)}
 				</div>
 			) : (
@@ -202,11 +212,15 @@ function Drawer({ shelf, scene, quote, blocked }: Props) {
 // One tab stop for the page. Moving focus never changes the selection.
 function Cards({
 	page,
+	start,
+	clear,
 	scene,
 	selected,
 	select,
 }: {
 	page: ResourceCard[];
+	start: Props["start"];
+	clear: Props["clear"];
 	scene: string;
 	selected?: ResourceCard;
 	select: (item: ResourceCard) => void;
@@ -253,7 +267,10 @@ function Cards({
 					aria-pressed={card === selected}
 					aria-label={`${card.key} · ${card.key === scene ? "Açılış sahnesi" : kinds[card.kind]}`}
 					tabIndex={cursor === i ? 0 : -1}
-					title={card.key}
+					title={`${card.key} · Agent’a sürükle`}
+					draggable
+					onDragStart={(e) => start(e, card)}
+					onDragEnd={clear}
 					onKeyDown={(e) => navigate(e, i)}
 					onFocus={() => move(i)}
 					onClick={() => select(card)}

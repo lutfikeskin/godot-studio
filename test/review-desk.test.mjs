@@ -1,6 +1,6 @@
 // Owner remotes + the real main-session worker. The scripted provider never calls a model.
 import assert from "node:assert/strict";
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as c, until, Workspace } from "@earendil-works/pi-roam/v1";
@@ -11,6 +11,7 @@ import { owner, TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-w
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { readFrame, sharedFrame } from "../roam/context.ts";
 import { FrameKind, FrameShare, ProjectScope, ReviewDesk } from "../roam/frame-access.ts";
+import { serveFrames } from "../roam/frame-server.ts";
 import { projectPack } from "../roam/library.ts";
 import { Library } from "../roam/projects.ts";
 import { sourceCatalog } from "../roam/source-server.ts";
@@ -21,14 +22,15 @@ const after = "const SPEED = 12";
 const code = `extends Node\n${before}\n`;
 const scene = "board.tscn";
 const node = { id: "19", path: "/root/Board", type: "Node", source: `res://${scene}`, script: "res://pilot.gd" };
+const invalidLaunch = { code: "forbidden", message: "Invalid Godot launch" };
 const denied = (result) => assert.match(result, /available[^a-z]+false/, result);
 const pending = (result) => assert.match(result, /pending-owner-review/, result);
 
-async function exercise(t, runCheck, spelling = (folder) => folder) {
+async function exercise(t, runCheck, spelling = (folder) => folder, rootName = "Harbor") {
 	await mkdir(".cache", { recursive: true });
-	const dir = await realpath(await mkdtemp(resolve(".cache/fix-desk-")));
+	const dir = await realpath(await mkdtemp(resolve(".cache/identity-fix-desk-")));
 	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 4 }));
-	const folder = join(dir, "Harbor");
+	const folder = join(dir, rootName);
 	await mkdir(folder);
 	const script = join(folder, "pilot.gd");
 	await writeFile(script, code);
@@ -49,7 +51,7 @@ async function exercise(t, runCheck, spelling = (folder) => folder) {
 			const one = await ctx.get(OneThing, { kind: ThisDevice.name });
 			return { signIn, machine: await until(one.thing, Boolean, ctx) };
 		}, c);
-		const at = { machine, folder: spelling(folder) };
+		const at = { machine, folder: await spelling(folder, dir) };
 		h = await testHarness(
 			server,
 			{ plugins: [root, resolve("node_modules/@earendil-works/pi-roam/plugins/environments")], location: at },
@@ -125,6 +127,7 @@ async function exercise(t, runCheck, spelling = (folder) => folder) {
 					dir,
 					thing,
 					ask,
+					tree: () => call("tree", {}),
 					state,
 					share,
 					approve,
@@ -242,8 +245,9 @@ test(
 	(t) =>
 		exercise(
 			t,
-			async ({ ctx, slot, state, share, approve, propose, source, ask, project, roundTrip }) => {
+			async ({ ctx, slot, state, share, approve, propose, source, ask, tree, project, roundTrip }) => {
 				const { grant } = await share();
+				assert.match(await tree(), /Board/);
 				const preview = await approve({ grant });
 				assert.match(await source(), /SPEED = 11/);
 				assert(await slot.startReview({ grant }, ctx));
@@ -268,6 +272,125 @@ test(
 		),
 );
 
+test(
+	"Windows: a launch in k cannot be shared to a session in the distinct Kelvin-sign folder",
+	{ skip: process.platform !== "win32" },
+	(t) =>
+		exercise(
+			t,
+			async ({ ctx, slot, share, at, folder, tree }) => {
+				assert.notEqual(at.folder, folder);
+				assert.equal(at.folder.toLowerCase(), folder.toLowerCase());
+				const inode = async (path) => (await stat(path, { bigint: true })).ino;
+				assert.notEqual(await inode(at.folder), await inode(folder));
+				await assert.rejects(share(), invalidLaunch);
+				denied(await tree());
+				// A real grant for the launch root must still fail the worker's exact location gate.
+				const { grant } = await share({ ...at, folder });
+				denied(await tree());
+				assert(await slot.revoke({ grant }, ctx));
+			},
+			async (folder, dir) => {
+				const sibling = join(dir, "K");
+				await cp(folder, sibling, { recursive: true });
+				return sibling;
+			},
+			"k",
+		),
+);
+
+test("release, cancellation and a newer share win over an in-flight launch check", async (t) => {
+	// Drive the actual server handler with a controllable identity check, not an I/O timing race.
+	let create, checking;
+	serveFrames(
+		{
+			serve(type, factory) {
+				if (type === FrameShare) create = factory;
+			},
+		},
+		{ entry: () => checking },
+	);
+	const principal = { kind: "person", person: "owner", signIn: "browser" };
+	const at = { machine: "local", folder: "fixture" };
+	const body = sharedFrame(
+		{ run: "test:1:1", frame: 5, resource: node.source, mode: "inspect", selected: node.id, items: [node] },
+		node,
+	);
+	function hold() {
+		let release;
+		const self = {
+			get: () => ({ thing: { value: at.machine } }),
+			open(_, drop) {
+				release = drop;
+			},
+		};
+		const slot = create({ session: "session" }, principal, {}, self);
+		t.after(release);
+		return {
+			release,
+			revoke: (grant) => slot.revoke({ grant }, { principal }),
+			begin(abortSignal) {
+				const { promise, resolve } = Promise.withResolvers();
+				checking = promise;
+				const result = slot.share({ at, thing: "marker", body }, { principal, abortSignal });
+				return () => {
+					resolve({ folder: at.folder, scene, rootId: "fixture-id" });
+					return result;
+				};
+			},
+		};
+	}
+	const closed = hold();
+	const finishClosed = closed.begin();
+	closed.release();
+	const view = hold();
+	const finishOpen = view.begin();
+	await assert.rejects(finishClosed(), invalidLaunch);
+	assert(await view.revoke((await finishOpen()).grant));
+
+	const caller = new AbortController();
+	const finishAborted = view.begin(caller.signal);
+	caller.abort();
+	await assert.rejects(finishAborted(), invalidLaunch);
+
+	const finishSlow = view.begin();
+	const finishNewer = view.begin();
+	const { grant } = await finishNewer();
+	await assert.rejects(finishSlow(), invalidLaunch);
+	const finishReplacement = view.begin();
+	assert(await view.revoke(grant));
+	await assert.rejects(finishReplacement(), invalidLaunch);
+
+	// A cancelled hold can stay alive until its filesystem lookup resolves.
+	// Returning to the session must allow fresh consent in the meantime.
+	const leaving = new AbortController();
+	const late = view.begin(leaving.signal);
+	leaving.abort();
+	const returned = hold();
+	const fresh = await returned.begin()();
+	await assert.rejects(late(), invalidLaunch);
+	assert(await returned.revoke(fresh.grant));
+});
+
+test("an evicted launch cannot authorize another frame, even in the same folder", (t) =>
+	exercise(t, async ({ ctx, slot, at, folder, thing, share, body, run, tree }) => {
+		const library = await ctx.get(Library, {});
+		const initial = await share();
+		assert(await slot.revoke({ grant: initial.grant }, ctx));
+		let latest;
+		// The launch catalog retains at most 32 launches.
+		for (let i = 0; i < 32; ++i) {
+			const launch = await library.open({ folder, scene }, ctx);
+			assert(launch.frame, launch.error);
+			latest = `${launch.frame.token}:7:1`;
+		}
+		await assert.rejects(share(), invalidLaunch);
+		denied(await tree());
+		const { grant } = await slot.share({ at, thing, body: body.replace(run, latest) }, ctx);
+		assert.match(await tree(), /Board/);
+		assert(await slot.revoke({ grant }, ctx));
+	}));
+
 test("launch rejects a different machine, sibling, traversal or linked spelling", (t) =>
 	exercise(t, async ({ ctx, slot, scope, run, at, share, thing, folder, dir }) => {
 		const alias = join(dir, "alias");
@@ -280,15 +403,16 @@ test("launch rejects a different machine, sibling, traversal or linked spelling"
 			{ ...at, folder: alias },
 			{ ...at, machine: thing },
 		]) {
-			const { grant } = await share(location);
-			assert.equal((await slot.previewScript({ grant }, ctx)).preview, undefined, JSON.stringify(location));
+			await assert.rejects(share(location), invalidLaunch, JSON.stringify(location));
 			assert.equal((await scope.preview({ at: location, run }, ctx)).manifest, undefined, JSON.stringify(location));
 		}
 		// A byte-identical replacement at the exact same spelling is a different project root.
+		const { grant } = await share();
 		const original = join(dir, "original");
 		await rename(folder, original);
 		await cp(original, folder, { recursive: true });
-		const { grant } = await share();
+		await assert.rejects(share(), invalidLaunch);
 		assert.equal((await slot.previewScript({ grant }, ctx)).preview, undefined);
 		assert.equal((await scope.preview({ at, run }, ctx)).manifest, undefined);
+		assert(await slot.revoke({ grant }, ctx));
 	}));
