@@ -48,6 +48,8 @@ import type { PngActions } from "./png-api.ts";
 import { Library, type ProjectInfo } from "./projects.ts";
 import shell from "./studio.module.css";
 import type { Game } from "./studio.tsx";
+import { VersionPanel } from "./version-panel.tsx";
+import type { VersionActions } from "./versions.ts";
 
 const CONTAINERS = { containers: true } as const;
 const ALL = {};
@@ -131,6 +133,7 @@ function sessionOptions(rows: readonly { workspace: WorkspaceId; name: string }[
 	return shown.map(({ workspace, name }) => ({ workspace, label: (prefixes.get(workspace) ?? "") + name }));
 }
 function Editor({
+	versions,
 	project,
 	draw,
 	save,
@@ -145,6 +148,7 @@ function Editor({
 	refresh: () => Promise<void>;
 	open: Game["open"];
 	png: PngActions;
+	versions: VersionActions;
 	back: () => void;
 }) {
 	const lang = useLanguage();
@@ -257,6 +261,15 @@ function Editor({
 			choose: (next) => save({ id, scene: next, session }),
 			open,
 			png,
+			versions: (locked) => (
+				<VersionPanel
+					key={JSON.stringify([info.folder, scene])}
+					api={versions}
+					folder={info.folder}
+					scene={scene}
+					locked={locked}
+				/>
+			),
 		},
 	});
 }
@@ -469,6 +482,42 @@ export function Projects({
 		if (!response.value.frame) throw Error(response.value.error ?? "Sahne yüklenemedi.");
 		return response.value.frame;
 	}
+	// Never use a session or agent reference to access owner versions.
+	const versions: VersionActions = {
+		async list() {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.listVersions({}, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async prepare(folder, scene) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.prepareVersion({ folder, scene }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async save(ticket, label) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.saveVersion({ ticket, label }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async discard(ticket) {
+			if (held) await action.overlap((ctx) => held.plain.discardVersion({ ticket }, ctx));
+		},
+		async inspect(id) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.inspectVersion({ id }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async download(id) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.downloadVersion({ id }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+		async remove(id, digest) {
+			if (!held) return { issue: "access" };
+			const reply = await action.overlap((ctx) => held.plain.removeVersion({ id, digest }, ctx));
+			return reply.kind === "done" ? reply.value : { issue: "failed" };
+		},
+	};
 	const png: PngActions = {
 		async preparePlacement(run, key, sha256, x, y, z) {
 			if (!held || !active) return { issue: "access" };
@@ -532,6 +581,7 @@ export function Projects({
 				refresh={refresh}
 				open={open}
 				png={png}
+				versions={versions}
 				back={back}
 			/>
 		);
@@ -734,6 +784,17 @@ export function Projects({
 						level={1}
 						mark={<LayersIcon />}
 						name="Godot Studio"
+						actions={
+							held && (
+								<VersionPanel
+									key={JSON.stringify([info?.folder, scene])}
+									api={versions}
+									folder={info?.folder}
+									scene={info ? scene : undefined}
+									locked={busy}
+								/>
+							)
+						}
 						line={<span className={s.subtitle}>{t.subtitle}</span>}
 					/>
 					<div className={s.layout}>

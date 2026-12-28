@@ -11,7 +11,13 @@ import {
 	forbidden,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { admitOwner, Http, type HttpRequest, type HttpResponse } from "@earendil-works/pi-roam/v1/server";
+import {
+	admitOwner,
+	Http,
+	type HttpRequest,
+	type HttpResponse,
+	PersonsRemoved,
+} from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { frameFiles, frameHeaders } from "./assets.ts";
 import { serveFrames } from "./frame-server.ts";
@@ -23,6 +29,8 @@ import { pngReview, pngTarget } from "./png-review.ts";
 import { Library } from "./projects.ts";
 import { type ResourceShelf, resourceShelf } from "./resource-cards.ts";
 import { sourceCatalog } from "./source-server.ts";
+import { versionService } from "./version-service.ts";
+import { serveVersionVault, VersionVault } from "./version-vault.ts";
 
 const frame = "frame.html";
 const opaque = "sandbox.html";
@@ -95,7 +103,20 @@ function owner(principal: PiRoamPrincipal | undefined) {
 	if (principal?.kind !== "person" || !principal.signIn) throw forbidden("Sign in required");
 	return principal.signIn;
 }
+function versionOwner(principal: PiRoamPrincipal | undefined) {
+	if (principal?.kind !== "person" || !principal.signIn) throw forbidden("Sign in required");
+	return { person: principal.person, signIn: principal.signIn };
+}
 export default defineFacet((host) => {
+	serveVersionVault(host);
+	const versions = versionService();
+	contribute(host, studioPlugin.id("forget-versions"), (self) => {
+		const vault = self.get(VersionVault, {});
+		self.contribute(PersonsRemoved, async (persons, ctx) => {
+			await versions.forgetPersons(new Set(persons));
+			await vault.forgetPersons({ persons: [...persons] }, ctx);
+		});
+	});
 	const sources = sourceCatalog();
 	const imports = pngReview(sources, lensFiles);
 	serveFrames(host, sources, lensFiles);
@@ -126,7 +147,19 @@ export default defineFacet((host) => {
 		Library,
 		(_params, _principal, _admitted, self) => {
 			const signIns = self.get(SignIns, {});
+			const vault = self.get(VersionVault, {});
 			return {
+				listVersions: (_, ctx) => versions.list(versionOwner(ctx.principal), async (args) => vault.list(args, ctx)),
+				prepareVersion: (input, ctx) => versions.prepare(versionOwner(ctx.principal), input),
+				discardVersion: async ({ ticket }, ctx) => versions.discard(versionOwner(ctx.principal), ticket),
+				saveVersion: (input, ctx) =>
+					versions.save(versionOwner(ctx.principal), input, async (args) => vault.put(args, ctx)),
+				inspectVersion: ({ id }, ctx) =>
+					versions.inspect(versionOwner(ctx.principal), id, async (args) => vault.get(args, ctx)),
+				downloadVersion: ({ id }, ctx) =>
+					versions.download(versionOwner(ctx.principal), id, async (args) => vault.get(args, ctx)),
+				removeVersion: (input, ctx) =>
+					versions.remove(versionOwner(ctx.principal), input, async (args) => vault.remove(args, ctx)),
 				preparePlacement: async ({ x, y, z, ...input }, ctx) =>
 					imports.preparePlacement(owner(ctx.principal), {
 						...input,

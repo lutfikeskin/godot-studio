@@ -62,6 +62,7 @@ export type Preview = {
 export type Game = {
 	destination: string;
 	png?: PngActions;
+	versions?: (locked: boolean) => ReactNode;
 	createBound?: () => Promise<string | undefined>;
 	folder: string;
 	machine: string;
@@ -845,6 +846,7 @@ export function Studio({
 				<span className={s.slash}>/</span>
 				<span className={s.projectName}>{game?.title ?? "Relay Point"}</span>
 				{!game && <small className={s.tag}>DEMO</small>}
+				{game?.versions?.(playing || moving || binding || !!checking || drag.dragging)}
 				<SegmentedControl.Root
 					density="compact"
 					className={s.modes}

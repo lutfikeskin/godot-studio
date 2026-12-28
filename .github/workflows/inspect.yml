@@ -52,3 +52,6 @@ jobs:
           npm run test:wav-files
           npm run test:obj-files
           npm run test:drop-files
+          npm run test:version-files
+          npm run test:version-vault
+          npm run test:version-store

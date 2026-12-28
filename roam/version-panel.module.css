@@ -1,0 +1,203 @@
+.dialog[open] {
+	box-sizing: border-box;
+	width: min(92vw, 620px);
+	max-height: 90dvh;
+	gap: 0;
+	padding: 0;
+	overflow: hidden;
+	white-space: normal;
+	text-align: start;
+}
+.head {
+	flex: none;
+	padding: var(--gap) var(--pad);
+}
+.head strong {
+	flex: 1;
+}
+.page {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+}
+.body,
+.info,
+.footer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-auto-rows: max-content;
+	gap: var(--xs);
+}
+.footer {
+	flex: none;
+	border-block-start: 1px solid var(--edge);
+	gap: var(--gap);
+	padding: var(--pad);
+}
+.approval {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--pad);
+}
+.body {
+	min-block-size: 0;
+	gap: var(--pad);
+	padding: var(--pad);
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.dialog [data-selectable] {
+	-webkit-user-select: text;
+	user-select: text;
+}
+.dialog bdi {
+	white-space: break-spaces;
+}
+.dialog bdi[dir="ltr"] {
+	font: var(--mono);
+}
+.dialog strong {
+	font-weight: var(--emphasis);
+}
+.label,
+.compare {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--xs) var(--gap);
+}
+.label {
+	justify-content: space-between;
+}
+.compare select {
+	flex: 1 1 220px;
+}
+.note,
+.error {
+	font: var(--small);
+	padding: var(--gap) var(--pad);
+	border-radius: var(--radius);
+	background: var(--well);
+}
+.error {
+	color: var(--semantic-color-text-negative);
+}
+.body output {
+	color: var(--accent);
+}
+.approval input[aria-invalid="true"] {
+	border-color: var(--semantic-color-text-negative);
+}
+.history,
+.files {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--edge);
+	border-radius: var(--radius);
+}
+.history {
+	overflow: hidden;
+}
+.history li + li,
+.files li + li {
+	border-block-start: 1px solid var(--edge);
+}
+.history button {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--gap);
+	width: 100%;
+	padding: var(--pad);
+	background: none;
+	color: var(--text);
+	font: inherit;
+	text-align: start;
+	overflow-wrap: anywhere;
+	border: none;
+}
+.history button:enabled:hover {
+	cursor: pointer;
+	background: var(--tint);
+}
+.history button:disabled {
+	opacity: var(--semantic-number-opacity-disabled);
+}
+.history button:focus-visible,
+.dialog summary:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--focus);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+.files {
+	max-height: min(26dvh, 228px);
+	overflow: auto;
+	scrollbar-width: thin;
+}
+.dialog summary {
+	display: list-item;
+	padding: var(--gap) var(--pad);
+	list-style: disclosure-closed inside;
+}
+.dialog details[open] > summary {
+	list-style-type: disclosure-open;
+}
+.dialog summary:hover {
+	background: var(--tint);
+}
+.files .info {
+	padding: 0 var(--pad) var(--gap);
+}
+.line {
+	display: inline-flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	width: calc(100% - 1.5em);
+	vertical-align: top;
+	gap: var(--xs) var(--gap);
+}
+.line small {
+	font-variant-numeric: tabular-nums;
+}
+.files strong,
+.dialog summary::marker,
+.manifest > summary {
+	color: var(--accent);
+}
+.manifest > summary {
+	padding-inline: 0;
+}
+.files li[data-change="removed"] strong {
+	color: var(--semantic-color-text-negative);
+}
+.save {
+	justify-self: end;
+}
+@media (max-width: 425px), (max-height: 660px) {
+	.body,
+	.approval {
+		gap: var(--gap);
+	}
+	.history button,
+	.files summary,
+	.note,
+	.error {
+		padding: var(--gap);
+	}
+}
+@media (max-width: 425px) {
+	.approval {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+@media (max-height: 550px) {
+	.page {
+		overflow: auto;
+	}
+	.body {
+		overflow: visible;
+		flex: none;
+	}
+}
