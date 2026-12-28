@@ -26,6 +26,8 @@
     "lab:gl": "node lab/probe.mjs gl",
     "test:projects": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs",
     "test:tree": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/tree-test.mjs",
+    "test:png": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --png",
+    "test:png-files": "node --test test/png*.test.mjs",
     "test:changes": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --changes",
     "test:properties": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --properties",
     "test:move": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --move",

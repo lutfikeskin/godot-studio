@@ -34,7 +34,8 @@ const language=process.argv[2]==="--language";
 const moveTest=process.argv[2]==="--move";
 const propertyTest=process.argv[2]==="--properties";
 const changesTest=process.argv[2]==="--changes";
-const plugin=language||moveTest||propertyTest||changesTest ? process.argv[3] : process.argv[2];
+const pngTest=process.argv[2]==="--png";
+const plugin=language||moveTest||propertyTest||changesTest||pngTest ? process.argv[3] : process.argv[2];
 const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const page = await browser.newPage({ locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } });
@@ -439,6 +440,7 @@ try {
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
     if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(pngTest){const {checkPng}=await import("../test/png-probe.mjs");await checkPng({page,dir,find,click,open,waitNode,mouse,errors,pi,ctx});assert.deepEqual(errors,[]);}
     else if(changesTest){const { checkChanges }=await import("../test/changes-probe.mjs");await checkChanges({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(propertyTest){const { checkProperties }=await import("../test/properties-probe.mjs");await checkProperties({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
     else if(moveTest){await checkMove({page,dir,find,click,open,waitNode,mouse,errors});assert.deepEqual(errors,[]);}
@@ -878,7 +880,7 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest&&!changesTest)await buildGame();
+    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest&&!changesTest&&!pngTest)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",

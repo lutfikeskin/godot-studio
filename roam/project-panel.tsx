@@ -65,6 +65,8 @@ export function ProjectPanel({
 	const [message, say] = useState<keyof typeof t.notices | { issue: string }>();
 	const [file, select] = useState<{ key: string; text: string; uses: string[]; usedBy: string[] }>();
 	const [consent, agree] = useState(false);
+	const [pngConsent, agreePng] = useState(false);
+	const hasPng = !!manifest?.pngs?.length;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const sharing = active && status?.project === active.grant;
 	// Pi caches idle held references. Close this specific ticket explicitly
@@ -107,6 +109,7 @@ export function ProjectPanel({
 	function open() {
 		dialog.current?.showModal();
 		say(undefined);
+		agreePng(false);
 		if (!held || sharing) return;
 		agree(false);
 		set(undefined);
@@ -149,9 +152,11 @@ export function ProjectPanel({
 	}
 	function testPermission(enable: boolean) {
 		if (!enable) transfer.current?.abort();
-		if (!held || !manifest) return;
+		if (!held || !manifest || (enable && hasPng && !pngConsent)) return;
+		const input = { ticket: manifest.ticket, enable, ...(enable && hasPng ? { allowPng: pngConsent } : {}) };
+		agreePng(false);
 		void runTask("testing", async () => {
-			const reply = await action.overlap((c) => held.plain.testing({ ticket: manifest.ticket, enable }, c));
+			const reply = await action.overlap((c) => held.plain.testing(input, c));
 			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
@@ -322,6 +327,16 @@ export function ProjectPanel({
 								manifest.main,
 							)}
 						</strong>
+						{manifest.pngs && (
+							<details data-testid="project-pngs">
+								<summary>{t.pngs(manifest.pngs.length)}</summary>
+								<ul data-selectable="">
+									{manifest.pngs.map((key) => (
+										<li key={key}>{key}</li>
+									))}
+								</ul>
+							</details>
+						)}
 						<div className={s.sourceGrid}>
 							<div className={s.inventory}>
 								{manifest.rows.map((row) => (
@@ -364,6 +379,26 @@ export function ProjectPanel({
 								<details className={s.testConsent}>
 									<summary>{t.testing(tests.enabled)}</summary>
 									<p data-selectable="">{t.testTerms}</p>
+									{hasPng && (
+										<div data-testid="png-test-consent">
+											<p data-selectable="">{t.pngTests}</p>
+											{!tests.enabled && (
+												<SelectionControlAndLabel
+													control={
+														<Checkbox.Root
+															checked={pngConsent}
+															disabled={busy || !!status?.pending}
+															onCheckedChange={agreePng}
+														>
+															<Checkbox.Indicator />
+														</Checkbox.Root>
+													}
+												>
+													{t.pngTestConsent}
+												</SelectionControlAndLabel>
+											)}
+										</div>
+									)}
 									{tests.enabled ? (
 										<Button
 											density="compact"
@@ -379,7 +414,7 @@ export function ProjectPanel({
 											density="compact"
 											hierarchy="secondary"
 											pending={pending === "testing"}
-											disabled={busy || !!status?.pending}
+											disabled={busy || !!status?.pending || (hasPng && !pngConsent)}
 											onClick={() => testPermission(true)}
 										>
 											{t.allowTests}
@@ -433,6 +468,7 @@ export function ProjectPanel({
 								<details>
 									<summary>{t.export}</summary>
 									<p data-selectable="">{t.zipContents}</p>
+									{hasPng && <p data-selectable="">{t.pngZip}</p>}
 									<Button hierarchy="secondary" onClick={zip} disabled={busy} pending={pending === "zip"}>
 										{t.download}
 									</Button>
@@ -442,7 +478,7 @@ export function ProjectPanel({
 								) : (
 									<>
 										<p data-selectable="">
-											{t.shareIntro} <b>{t.allFiles}</b> {t.shareTerms}
+											{t.shareIntro} <b>{hasPng ? t.textFiles : t.allFiles}</b> {t.shareTerms}
 										</p>
 										<small data-selectable="">{t.reviewTerms}</small>
 										<SelectionControlAndLabel
@@ -452,7 +488,7 @@ export function ProjectPanel({
 												</Checkbox.Root>
 											}
 										>
-											{t.consent}
+											{hasPng ? t.textConsent : t.consent}
 										</SelectionControlAndLabel>
 										<Button
 											hierarchy="primary"

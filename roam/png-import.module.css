@@ -1,0 +1,117 @@
+.trigger[data-density] {
+	flex: none;
+	font: var(--small);
+	white-space: nowrap;
+	padding-inline: var(--gap);
+	margin-inline-start: auto;
+	margin-inline-end: var(--xs);
+	margin-block-end: var(--xs);
+}
+@container (max-width: 360px) {
+	.trigger[data-density] {
+		padding-inline: var(--xs);
+		margin-inline-end: 0;
+	}
+}
+.dialog[open] {
+	width: min(92vw, 580px);
+}
+.dialog > * {
+	flex-shrink: 0;
+	min-inline-size: 0;
+}
+.dialog [data-selectable] {
+	-webkit-user-select: text;
+	user-select: text;
+}
+.dialog bdi {
+	font: var(--mono);
+}
+.fields:not([hidden]),
+.file,
+.facts {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--xs);
+}
+.fields:not([hidden]) {
+	gap: var(--gap);
+}
+.file {
+	font: var(--small);
+	font-weight: var(--emphasis);
+}
+.file input {
+	width: 100%;
+	color: var(--text);
+	font: var(--small);
+	text-overflow: ellipsis;
+}
+.file input::file-selector-button {
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--semantic-dimension-space-control-padding-inline-small);
+	margin-inline-end: var(--gap);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--text);
+	font: var(--small);
+	cursor: pointer;
+}
+.file input:enabled:hover::file-selector-button {
+	background: var(--semantic-color-background-fill-secondary-hover);
+}
+.file input:focus-visible,
+.dialog summary:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--focus);
+	outline-offset: var(--semantic-dimension-space-gap-xx-small);
+}
+.fields input[aria-invalid="true"] {
+	border-color: var(--semantic-color-text-negative);
+}
+.prepare {
+	justify-self: end;
+}
+.preview {
+	display: flex;
+	align-items: center;
+	gap: var(--pad);
+}
+.preview canvas {
+	width: min(32%, 150px);
+	height: 130px;
+	object-fit: contain;
+	background: repeating-conic-gradient(var(--well) 0 25%, var(--edge) 0 50%) 0 0 / 16px 16px;
+	border: 1px solid var(--edge);
+	border-radius: var(--radius);
+}
+.facts {
+	min-width: 0;
+}
+.dialog summary {
+	color: var(--accent);
+	padding-block: var(--xs);
+}
+.dialog .error {
+	color: var(--semantic-color-text-negative);
+}
+.warning {
+	color: var(--semantic-color-text-warning);
+}
+@media (max-width: 425px), (max-height: 660px) {
+	.dialog[open] {
+		gap: var(--gap);
+		padding: var(--pad);
+		max-height: 90dvh;
+	}
+}
+@media (max-width: 425px) {
+	.preview {
+		flex-wrap: wrap;
+		gap: var(--gap);
+	}
+	.preview canvas {
+		width: 100%;
+		height: 96px;
+	}
+}

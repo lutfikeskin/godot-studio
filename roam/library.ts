@@ -2,11 +2,14 @@ import { lstat, mkdir, open, opendir, realpath, writeFile } from "node:fs/promis
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, parse, posix, relative, sep } from "node:path";
 import { pack } from "./archive.ts";
+import { validatePng } from "./png.ts";
+import { mountTexture } from "./png-texture.ts";
 import { checkResources, headerUid, references, resourceKey } from "./resource-ids.ts";
 import { starter } from "./starters.ts";
 
 const MAX_FILES = 512,
 	MAX_BYTES = 3 * 1024 * 1024;
+export const isPng = (key: string) => /\.png$/i.test(key);
 const extension = /\.(tscn|gd|tres|gdshader|gdshaderinc)$/i;
 const bad = /[\p{Cc}<>:"|?*\\/\u202a-\u202e\u2066-\u2069]/u;
 const systemName = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
@@ -56,6 +59,11 @@ async function exists(path: string) {
 	}
 }
 export async function textFile(folder: string, name: string, budget: number) {
+	const bytes = await binaryFile(folder, name, budget);
+	if (bytes.includes(0)) fail("Geçersiz veya değişmiş metin dosyası.");
+	return bytes;
+}
+export async function binaryFile(folder: string, name: string, budget: number) {
 	const path = join(folder, name);
 	const before = await lstat(path);
 	if (!before.isFile() || before.nlink !== 1 || relative(path, await realpath(path)) !== "")
@@ -73,7 +81,15 @@ export async function textFile(folder: string, name: string, budget: number) {
 			if (!bytesRead) break;
 			total += bytesRead;
 		}
-		if (total !== st.size || buffer.subarray(0, total).includes(0)) fail("Geçersiz veya değişmiş metin dosyası.");
+		const end = await file.stat();
+		if (
+			total !== st.size ||
+			end.nlink !== 1 ||
+			end.size !== st.size ||
+			end.mtimeMs !== st.mtimeMs ||
+			relative(path, await realpath(path)) !== ""
+		)
+			fail("Dosyalar değişti. Projeyi yeniden açın.");
 		return buffer.subarray(0, total);
 	} finally {
 		await file.close();
@@ -111,7 +127,7 @@ function field(config: string, name: string) {
 		return "";
 	}
 }
-export async function readProject(input: string) {
+export async function readProject(input: string, staging?: ReadonlySet<string>) {
 	const folder = await folderAt(input);
 	if (!(await exists(join(folder, "project.godot")))) fail("Bu klasörde project.godot bulunamadı.");
 	const settings = await textFile(folder, "project.godot", 131072);
@@ -122,6 +138,7 @@ export async function readProject(input: string) {
 	if (config.has("autoload") || config.has("dotnet")) fail("Autoload veya .NET içeren projeler henüz desteklenmiyor.");
 	const name = field(app, "config/name");
 	const files: string[] = [];
+	const images: string[] = [];
 	let count = 0;
 	async function walk(prefix: string, depth: number) {
 		if (depth > 12) fail("Klasör ağacı çok derin.");
@@ -130,6 +147,9 @@ export async function readProject(input: string) {
 			fail("Bağlantılı klasör açılamaz.");
 		if (prefix && ((await exists(join(path, "project.godot"))) || (await exists(join(path, ".gdignore"))))) return;
 		for await (const entry of await opendir(path)) {
+			// Ignore only this transaction's own hidden staging directories.
+			if (entry.name.startsWith(".studio-review-") && entry.isDirectory() && staging?.has(join(path, entry.name)))
+				continue;
 			if (++count > 2048) fail("Bu sürüm küçük projeleri destekliyor (en çok 2048 giriş).");
 			const key = entry.name;
 			if (key.startsWith(".") || ["addons", "node_modules", "build", "dist"].includes(key)) continue;
@@ -142,6 +162,7 @@ export async function readProject(input: string) {
 			else if (/\.(cs|gdextension|scn|res)$/i.test(key))
 				fail("Bu önizleme yalnız metin tabanlı Godot 4 / GDScript projelerini destekliyor.");
 			else if (extension.test(name) && entry.isFile()) files.push(name);
+			else if (isPng(name) && entry.isFile()) images.push(name);
 			if (files.length > MAX_FILES) fail("Önizleme en çok 512 kaynak dosyasını destekler.");
 		}
 	}
@@ -174,6 +195,8 @@ export async function readProject(input: string) {
 		config,
 		settings,
 		mainUid,
+		entries: count,
+		images,
 		files,
 	};
 }
@@ -228,6 +251,44 @@ export async function createProject(parent: string, name: string, kind: string) 
 	}
 	return (await readProject(folder)).info;
 }
+// Scan whole GDScript strings; a commented example, a path embedded in
+// prose or documentation in triple quotes must not add a PNG to the ZIP.
+// This subset deliberately doesn't decode escaped or computed paths.
+function* scriptPaths(source: string) {
+	let start = 0,
+		code = "";
+	for (let i = 0; i < source.length; ) {
+		const c = source[i++];
+		if (c === "#") {
+			code += `${source.slice(start, i - 1)} `;
+			while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i++;
+			start = i;
+			continue;
+		}
+		if (c !== '"' && c !== "'") continue;
+		const begin = i - 1;
+		const mark = source.startsWith(c.repeat(3), begin) ? c.repeat(3) : c;
+		i = begin + mark.length;
+		const content = i;
+		while (i < source.length && !source.startsWith(mark, i)) {
+			if (source[i] === "\\") i++;
+			i++;
+		}
+		if (i >= source.length) return;
+		const raw = source.slice(content, i);
+		i += mark.length;
+		const prefix = code + source.slice(start, begin);
+		code = "";
+		start = i;
+		if (!raw || /[\r\n%\\]/.test(raw) || raw.startsWith("user://")) continue;
+		const direct = /(?:\b(?:preload|load|change_scene_to_file)\s*\(\s*|(?:^|[\r\n])[ \t]*extends\s+)$/.test(prefix);
+		if (
+			(direct && posix.extname(raw)) ||
+			(mark.length === 1 && /^res:\/\/.+\.(?:tscn|gd|tres|gdshader|gdshaderinc|[pP][nN][gG])$/.test(raw))
+		)
+			yield raw;
+	}
+}
 // Only literal resource paths are resolvable without running the editor.
 // A match only requests a key in the previously scanned allowlist; never
 // pass a project-provided dependency string directly to the file system.
@@ -236,20 +297,17 @@ export function* dependencies(path: string, source: string) {
 	if (/\.(tscn|tres)$/i.test(path)) {
 		for (const { key } of references(path, source)) if (key) yield key;
 	} else if (path.endsWith(".gd")) {
-		for (const line of source.split(/\r?\n/)) {
-			if (line.trimStart().startsWith("#")) continue;
-			for (const match of line.matchAll(
-				/(?:\b(?:preload|load|change_scene_to_file)\s*\(\s*|^\s*extends\s+)["']([^"'\r\n]+)["']/g,
-			)) {
-				if (!match[1].includes("%") && !match[1].startsWith("user://") && posix.extname(match[1]))
-					yield resolveKey(match[1]);
-			}
-			// A path stored as a constant and loaded elsewhere.
-			for (const match of line.matchAll(/["'](res:\/\/[^"'\r\n%]+\.(?:tscn|gd|tres|gdshader|gdshaderinc))["']/g))
-				yield resolveKey(match[1]);
-		}
+		for (const raw of scriptPaths(source)) yield resolveKey(raw);
 	} else if (/\.gdshader(inc)?$/i.test(path)) {
-		for (const match of source.matchAll(/^\s*#include\s+"([^"\r\n]+)"/gm)) yield resolveKey(match[1]);
+		// Do not scan commented-out shader dependencies or treat an image
+		// as an include. Preserve quoted paths (including the res:// prefix).
+		const code = source.replace(/"[^"\r\n]*"|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (token) =>
+			token.startsWith('"') ? token : token.replace(/[^\r\n]/g, " "),
+		);
+		for (const match of code.matchAll(/^[ \t]*#include\s+"([^"\r\n]+)"/gm)) {
+			const dep = resolveKey(match[1]);
+			if (!isPng(dep)) yield dep;
+		}
 	}
 }
 // Callers must also match an exact, previously packaged script. Do not
@@ -268,12 +326,34 @@ export function previewSize(config: Map<string, string[]>) {
 	};
 	return { width: size("width", 1152), height: size("height", 648) };
 }
+// Decode only referenced assets, never a .godot cache or a project's
+// importer settings. Raw bytes remain separate from all UTF-8 sources.
+function textures(images: ReadonlyMap<string, Buffer>, web?: Map<string, Buffer>) {
+	if (images.size > 16) fail("PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.");
+	let pixels = 0;
+	for (const [key, data] of images) {
+		try {
+			if (!isPng(key)) throw Error();
+			const texture = validatePng(data);
+			pixels += texture.width * texture.height;
+			if (pixels > 1048576) fail("PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.");
+			if (web) mountTexture(web, key, texture);
+		} catch (error) {
+			if (error instanceof ProjectError) throw error;
+			fail("Desteklenmeyen PNG. En çok 512 × 512 piksel ve 128 KiB boyutunda, geçişsiz 8 bit PNG kullan.");
+		}
+	}
+}
+export function validateTextures(images: ReadonlyMap<string, Buffer>) {
+	textures(images);
+}
 export function mountWeb(
 	files: Map<string, Buffer>,
 	scene: string,
 	config: Map<string, string[]>,
 	bridge: ReadonlyMap<string, Buffer>,
 	entry: "lens" | "playtest",
+	images: ReadonlyMap<string, Buffer> = new Map(),
 ) {
 	// No editor plugins, native imports, credentials, URL settings or other project
 	// configuration in the preview. Only the display size, stretch and input map.
@@ -299,7 +379,9 @@ export function mountWeb(
 	files.set("project.godot", Buffer.from(preview));
 	files.set(".godot/global_script_class_cache.cfg", Buffer.from("list=Array[Dictionary]([])\n"));
 	for (const [key, data] of bridge) files.set(`__studio/${key}`, data);
-	const body = pack(files);
+	const web = images.size ? new Map(files) : files;
+	textures(images, web);
+	const body = pack(web);
 	if (body.length > 1_500_000) fail("Sıkıştırılmış önizleme 1,5 MB sınırını aşıyor.");
 	return body;
 }
@@ -308,29 +390,54 @@ export async function projectPack(
 	scene: string,
 	bridge: ReadonlyMap<string, Buffer>,
 	onPacked?: (canonical: string, files: ReadonlyMap<string, Buffer>) => void,
+	// Owner-only validation of two in-memory changes, never an extra disk read.
+	draft?: { source: Buffer; key: string; png: Buffer },
 ) {
 	const p = await readProject(folder);
 	if (!p.info.scenes.includes(scene)) fail("Sahne bu projeye ait değil. Listeyi yenileyin.");
 	// Keep the project's hard file/size/link limits. Don't give the preview
 	// unrelated scripts, or make an unrelated missing import block this scene.
 	let sizeLeft = MAX_BYTES;
+	const sizes = new Map<string, number>();
 	for (const key of p.files) {
 		const stat = await lstat(join(p.info.folder, key));
 		if (!stat.isFile() || stat.nlink !== 1) fail("Bağlantılı dosyalar önizlenemez.");
-		sizeLeft -= stat.size;
+		const expected = draft && key === scene ? draft.source.length : stat.size;
+		sizes.set(key, expected);
+		sizeLeft -= expected;
 		if (sizeLeft < 0) fail("Önizleme boyutu aşıldı (3 MB).");
 	}
 	const allowed = new Set(p.files);
+	const imageKeys = new Set(p.images);
+	if (draft) {
+		if (p.entries >= 2048) fail("Bu sürüm küçük projeleri destekliyor (en çok 2048 giriş).");
+		if (!isPng(draft.key) || imageKeys.has(draft.key)) fail("Dosyalar değişti. Projeyi yeniden açın.");
+		imageKeys.add(draft.key);
+	}
+	const images = new Map<string, Buffer>();
 	const files = new Map<string, Buffer>();
 	const requested = new Set([scene]);
 	let budget = MAX_BYTES;
 	// Set iteration includes new entries, but never follows cycles twice.
 	for (const path of requested) {
-		const data = await textFile(p.info.folder, path, budget);
+		if (imageKeys.has(path)) {
+			if (images.size >= 16) fail("PNG sınırı aşıldı: 16 dosya, toplam 1.048.576 piksel.");
+			if (p.files.length + images.size >= MAX_FILES) fail("Önizleme en çok 512 kaynak dosyasını destekler.");
+			const image = draft && path === draft.key ? draft.png : await binaryFile(p.info.folder, path, 131072);
+			sizeLeft -= image.length;
+			budget -= image.length;
+			if (sizeLeft < 0 || budget < 0) fail("Önizleme boyutu aşıldı (3 MB).");
+			images.set(path, image);
+			continue;
+		}
+		const data = draft && path === scene ? draft.source : await textFile(p.info.folder, path, budget);
+		if (data.length !== sizes.get(path)) fail("Dosyalar değişti. Projeyi yeniden açın.");
 		budget -= data.length;
+		if (budget < 0) fail("Önizleme boyutu aşıldı (3 MB).");
 		files.set(path, data);
 		for (const dep of dependencies(path, data.toString("utf8"))) {
-			if (!allowed.has(dep)) fail(`${path}: desteklenmeyen veya eksik kaynak: ${dep.slice(0, 110)}`);
+			if (!allowed.has(dep) && !imageKeys.has(dep))
+				fail(`${path}: desteklenmeyen veya eksik kaynak: ${dep.slice(0, 110)}`);
 			requested.add(dep);
 		}
 	}
@@ -357,7 +464,11 @@ export async function projectPack(
 		otherHeaders,
 	);
 	if (issue) fail(issue);
-	const body = mountWeb(files, scene, p.config, bridge, "lens");
+	if (draft && !images.has(draft.key)) fail("Dosyalar değişti. Projeyi yeniden açın.");
+	const body = mountWeb(files, scene, p.config, bridge, "lens", images);
+	// Include originals only in the local identity map for optimistic
+	// concurrency and inert resource metadata, not in the Web archive.
+	for (const [key, data] of images) files.set(key, data);
 	onPacked?.(p.info.folder, files);
 	return body;
 }

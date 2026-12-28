@@ -46,4 +46,6 @@ jobs:
           npm run test:workbench
           npm run test:playtest
       - name: Scene, Inspector and change history regressions
-        run: npm run test:scenes
+        run: |
+          npm run test:scenes
+          npm run test:png-files

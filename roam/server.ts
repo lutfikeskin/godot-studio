@@ -19,6 +19,7 @@ import { isolatedFrame } from "./isolated.ts";
 import { StageLaunch } from "./launch.ts";
 import { createProject, libraryError, projectPack, readProject } from "./library.ts";
 import { framePath, studioPlugin } from "./plugin.ts";
+import { pngReview, pngTarget } from "./png-review.ts";
 import { Library } from "./projects.ts";
 import { type ResourceShelf, resourceShelf } from "./resource-cards.ts";
 import { sourceCatalog } from "./source-server.ts";
@@ -75,9 +76,29 @@ async function serve(request: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
 	};
 }
 
+async function lensFiles() {
+	const bridge = new Map<string, Buffer>();
+	for (const key of [
+		"lens.gd",
+		"scene_probe.gd",
+		"outline.gd",
+		"position_tool.gd",
+		"move_gizmo.gd",
+		"property_values.gd",
+		"change_book.gd",
+		"tint_value.gd",
+	])
+		bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));
+	return bridge;
+}
+function owner(principal: PiRoamPrincipal | undefined) {
+	if (principal?.kind !== "person" || !principal.signIn) throw forbidden("Sign in required");
+	return principal.signIn;
+}
 export default defineFacet((host) => {
 	const sources = sourceCatalog();
-	serveFrames(host, sources);
+	const imports = pngReview(sources, lensFiles);
+	serveFrames(host, sources, lensFiles);
 	host.serve(
 		StageLaunch,
 		(_params, _principal, _admitted, self) => {
@@ -106,6 +127,16 @@ export default defineFacet((host) => {
 		(_params, _principal, _admitted, self) => {
 			const signIns = self.get(SignIns, {});
 			return {
+				preparePng: async ({ x, y, z, ...input }, ctx) =>
+					imports.prepare(owner(ctx.principal), {
+						...input,
+						x: x / 1000,
+						y: y / 1000,
+						z: z === undefined ? undefined : z / 1000,
+					}),
+				applyPng: async ({ ticket }, ctx) => imports.apply(owner(ctx.principal), ticket),
+				undoPng: async ({ ticket }, ctx) => imports.undo(owner(ctx.principal), ticket),
+				discardPng: async ({ ticket }, ctx) => imports.discard(owner(ctx.principal), ticket),
 				scan: async ({ folder }, ctx) => {
 					if (ctx.principal?.kind !== "person" || !ctx.principal.signIn) throw forbidden("Sign in required");
 					try {
@@ -126,18 +157,8 @@ export default defineFacet((host) => {
 					const caller = ctx.principal;
 					if (caller?.kind !== "person" || !caller.signIn) throw forbidden("Sign in required");
 					try {
-						const bridge = new Map<string, Buffer>();
-						for (const key of [
-							"lens.gd",
-							"scene_probe.gd",
-							"outline.gd",
-							"position_tool.gd",
-							"move_gizmo.gd",
-							"property_values.gd",
-							"change_book.gd",
-							"tint_value.gd",
-						])
-							bridge.set(key, await readFile(pluginFile(`dist/bridge/${key}`)));
+						const bridge = await lensFiles();
+						let target: ReturnType<typeof pngTarget>;
 						const token = randomUUID();
 						const signIn = caller.signIn;
 						let shelf: ResourceShelf | undefined;
@@ -146,11 +167,12 @@ export default defineFacet((host) => {
 								sources.record(token, signIn, root, files);
 								// No second disk read, extra files or additional game execution.
 								shelf = resourceShelf(files, scene);
+								target = pngTarget(files, scene);
 							})
 						).toString("base64");
 						const { url } = await signIns.urlToken({ signIn: caller.signIn, path: assetPath(opaque) }, ctx);
 						const wasm = await signIns.urlToken({ signIn: caller.signIn, path: assetPath("stage.wasm") }, ctx);
-						return { frame: { url, wasm: wasm.url, zip, token, shelf } };
+						return { frame: { url, wasm: wasm.url, zip, token, shelf, target } };
 					} catch (e) {
 						return { error: libraryError(e) };
 					}

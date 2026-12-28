@@ -29,6 +29,7 @@ export function serveProjects(
 	host: FacetHost<PiRoamPrincipal>,
 	sources: ReturnType<typeof sourceCatalog>,
 	reviews: ReturnType<typeof serveReviews>,
+	lensFiles: () => Promise<ReadonlyMap<string, Buffer>> = async () => new Map(),
 ) {
 	const active = new Map<SessionId, Scope>();
 	const holds = new Set<string>();
@@ -45,6 +46,7 @@ export function serveProjects(
 						signIn: string;
 						until: number;
 						s: Awaited<ReturnType<typeof capture>>;
+						launchBridge: ReadonlyMap<string, Buffer> | undefined;
 						scope?: Scope;
 				  }
 				| undefined;
@@ -76,10 +78,18 @@ export function serveProjects(
 			}
 			return {
 				trial: self.derive([events], ([value]) => value),
-				testing: async ({ ticket, enable }, ctx) => {
-					const s = lookup(ticket, ctx.principal)?.scope;
-					if (!s || (enable && !reviews.available(session, s.grant))) return false;
-					return s.tests.permit(enable);
+				testing: async ({ ticket, enable, allowPng }, ctx) => {
+					const v = lookup(ticket, ctx.principal);
+					if (!v?.scope) return false;
+					const { tests, grant } = v.scope;
+					// Every trial grant covers one fixed snapshot. A stale client cannot
+					// start or keep a trial that could read its texture pixels.
+					if (enable && v.s.images.size && allowPng !== true) {
+						tests.cancel();
+						return false;
+					}
+					if (enable && !reviews.available(session, grant)) return false;
+					return tests.permit(enable);
 				},
 				visuals: async ({ ticket, enable }, ctx) => {
 					const s = lookup(ticket, ctx.principal)?.scope;
@@ -142,13 +152,15 @@ export function serveProjects(
 						// server's packaged, canonical path may reach disk or a bundle.
 						const s = await capture(root.folder, root.scene);
 						if (reservation !== ticket || s.rootId !== root.rootId) throw Error();
-						stored = { s, signIn: p.signIn, ticket, at, until: Date.now() + 300000 };
+						const launchBridge = s.images.size ? await lensFiles() : undefined;
+						if (reservation !== ticket) throw Error();
+						stored = { s, launchBridge, signIn: p.signIn, ticket, at, until: Date.now() + 300000 };
 						timer = setTimeout(cancel, 300000);
 						return { manifest: inventory(s, ticket) };
 					} catch {
 						if (reservation === ticket) clear();
 						return {
-							error: "Proje okunamadı. Dosya başına 128 KiB, toplam 3 MiB, sade UTF-8 metin ve bağlantısız dosyalar gerekli.",
+							error: "Proje okunamadı. Geçerli UTF-8 metin veya desteklenen PNG, bağlantısız dosyalar, dosya başına 128 KiB ve toplam 3 MiB sınırları gerekli.",
 						};
 					}
 				},
@@ -186,7 +198,7 @@ export function serveProjects(
 							reset: () => {
 								if (v.scope) {
 									v.scope.tests.cancel();
-									v.scope.draft = workbench(v.s);
+									v.scope.draft = workbench(v.s, v.launchBridge);
 								}
 							},
 						})
@@ -197,7 +209,7 @@ export function serveProjects(
 						at: v.at,
 						grant,
 						expires,
-						draft: workbench(v.s),
+						draft: workbench(v.s, v.launchBridge),
 						tests: trials(expires, (data) => events.set(JSON.stringify(data))),
 					};
 					v.until = expires;

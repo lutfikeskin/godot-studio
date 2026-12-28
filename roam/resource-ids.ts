@@ -55,6 +55,24 @@ export function* references(owner: string, source: string) {
 	}
 }
 
+// PNG import sidecars aren't in the snapshot. Preserve existing pairs, but
+// don't let a draft invent a PNG UID or reuse one for a different target.
+export function changedPngUid(owner: string, before: string, after: string): boolean {
+	if (!resource.test(owner)) return false;
+	const png = /\.png$/i;
+	const pairs = new Set<string>();
+	const pngUids = new Set<string>();
+	for (const { key, uid } of references(owner, before)) {
+		if (!uid) continue;
+		pairs.add(`${uid}\0${key}`);
+		if (png.test(key)) pngUids.add(uid);
+	}
+	for (const { key, uid } of references(owner, after)) {
+		if (uid && (png.test(key) || pngUids.has(uid)) && !pairs.has(`${uid}\0${key}`)) return true;
+	}
+	return false;
+}
+
 // Text scenes/resources have embedded identities. Script/shader sidecar
 // files are outside the shared snapshot; those dependencies stay path-based.
 export function checkResources(

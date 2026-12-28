@@ -1,0 +1,40 @@
+// A game can replace its current scene without replacing its mounted ZIP.
+// Keep the full run for draft scope but compare the launch for stale writes.
+export function stalePackage(run: string | undefined, written: readonly (string | undefined)[]) {
+	if (!run) return false;
+	const token = run.split(":", 1)[0];
+	return written.some((old) => old?.split(":", 1)[0] === token);
+}
+
+export type PngTarget = {
+	kind: "Sprite2D" | "Sprite3D";
+	x: number;
+	y: number;
+	z?: number;
+};
+export type PngProposal = {
+	ticket: string;
+	key: string;
+	scene: string;
+	kind: "Sprite2D" | "Sprite3D";
+	width: number;
+	height: number;
+	node: string;
+	sha256: string;
+	bytes: number;
+	before: string;
+	after: string;
+};
+export type PngResponse = {
+	issue?: string;
+	warning?: string;
+	proposal?: PngProposal;
+	receipt?: string;
+	done?: boolean;
+};
+export type PngActions = {
+	prepare: (run: string, key: string, data: string, x: number, y: number, z?: number) => Promise<PngResponse>;
+	apply: (ticket: string) => Promise<PngResponse>;
+	discard: (ticket: string) => Promise<void>;
+	undo: (receipt: string) => Promise<PngResponse>;
+};

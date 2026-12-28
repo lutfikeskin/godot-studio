@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, mkdtemp, open, readFile, realpath, rename, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import type { ReviewPreview, Suggestion } from "./frame-access.ts";
-import { packedScript, projectPack, textFile } from "./library.ts";
+import { dependencies, packedScript, projectPack, textFile } from "./library.ts";
 
 export type Proof = { folder: string; key: string; hash: string; scene: string; stamp: string; version: string };
 export type Patch = { file: Proof; view: ReviewPreview; oldText: string; newText: string };
@@ -18,6 +18,14 @@ export function projectStamp(files: ReadonlyMap<string, Buffer>) {
 const unsafe = (s: string) =>
 	/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(s.replace(/[\n\t]/g, "")) || Buffer.from(s).toString() !== s;
 
+// A single-script grant can't check a new dependency's transitive PNG
+// closure. Keep the edges within the approved source instead of looking up
+// guessed paths; adding dependencies belongs to explicit Project Review.
+function retainsDependencies(key: string, before: string, after: string) {
+	const approved = new Set(dependencies(key, before));
+	for (const dep of dependencies(key, after)) if (!approved.has(dep)) return false;
+	return true;
+}
 // Literal whole lines only. No regular expressions, diff headers, file
 // names or fuzzy matching. CRLF and the original final newline survive.
 export function prepare(file: Proof, node: string, text: string, edit: Suggestion): Patch | undefined {
@@ -54,7 +62,13 @@ export function prepare(file: Proof, node: string, text: string, edit: Suggestio
 	const rows = original.split("\n");
 	rows.splice(line - 1, before.split("\n").length, ...(after ? after.split("\n") : []));
 	const newText = bom + rows.join(eol) + (trailing ? eol : "");
-	if (!rows.join("").trim() || newText === text || Buffer.byteLength(newText) > 24576) return;
+	if (
+		!rows.join("").trim() ||
+		newText === text ||
+		Buffer.byteLength(newText) > 24576 ||
+		!retainsDependencies(file.key, text, newText)
+	)
+		return;
 	return {
 		file,
 		oldText: text,
@@ -117,6 +131,7 @@ export async function commit(patch: Patch, valid: () => boolean, undoVersion?: s
 	let result: Outcome = { error: denied };
 	try {
 		if (!valid()) return { error: expired };
+		if (!undoVersion && !retainsDependencies(key, patch.oldText, patch.newText)) return { error: denied };
 		if (hash(await packedScript(folder, key, 24576)) !== expected) return { error: conflict };
 		const initial = await identity(path);
 		if (initial.version !== (undoVersion ?? patch.file.version)) return { error: conflict };

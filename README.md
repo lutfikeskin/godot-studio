@@ -44,6 +44,12 @@ Changing language does not restart the game or rewrite project names, scripts, g
 
 Open **Assets** (Varlıklar) in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
 
+### Place a PNG in a 2D or 3D scene
+
+Choose **Import PNG** in Inspect. Set the sprite’s local position, then review the image, filename and scene text. **Apply to both files** creates one PNG and edits the scene. Reload the preview separately to run the result. [Supported images, Undo and permissions](roam/README.md#import-png--png-ekle).
+
+![Reviewing a new local sprite and the two files to be written; the example folder is masked](docs/gallery/png-review.png)
+
 ### Combine references in one task
 
 Drag a card onto the agent panel or use **Quote** (Alıntıla). Add a second asset and quote a node in the Inspector. **Edit** (Düzenle) lets you check the destination and the exact text, reorder references or remove them. **Add to draft** (Taslağa ekle) inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
@@ -80,7 +86,7 @@ The build exports a temporary copy of the demo. It downloads only the matching s
 
 Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts, sharing game images and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
 
-The current scope is small, text-based Godot 4 projects. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, external asset imports, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
+The current scope is small Godot 4 text projects with a bounded static PNG subset. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, general asset import, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
 
 ## Engineering notes
 
