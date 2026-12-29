@@ -51,6 +51,8 @@ export const studioCopy = {
 		focus: "Focus selection",
 		home: "Reset camera",
 		loading: "Loading Godot…",
+		relayLoading: (mib: number, buffer: boolean) =>
+			`${buffer ? "Loading Relay Point (compatibility mode)" : "Loading Relay Point"} · ${mib} MiB received`,
 		retry: "Try again",
 		playHelp: "Click the scene for keyboard input · Inspect to pause",
 		orbitHelp: "Click   Select    ·    Middle   Orbit    ·    Right + WASD   Fly    ·    Wheel   Zoom",
@@ -134,6 +136,8 @@ export const studioCopy = {
 		focus: "Seçime odaklan",
 		home: "Kamera başlangıcı",
 		loading: "Godot hazırlanıyor…",
+		relayLoading: (mib: number, buffer: boolean) =>
+			`${buffer ? "Relay Point yükleniyor (uyumluluk modu)" : "Relay Point yükleniyor"} · ${mib} MiB alındı`,
 		retry: "Tekrar dene",
 		playHelp: "Klavye için sahneye tıkla · Inspect ile duraklat",
 		orbitHelp: "Tıkla   Seç    ·    Orta tuş   Döndür    ·    Sağ + WASD   Gezin    ·    Tekerlek   Yaklaş",

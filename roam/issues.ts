@@ -141,6 +141,28 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 		["Oturum bulunamadı.", "Session not found."],
 		["Sahneye erişilemedi.", "Could not access the scene."],
 		["Godot motoru yüklenemedi.", "Could not load the Godot engine."],
+		[
+			"Relay Point dosyaları indirilemedi. Bağlantını kontrol edip tekrar dene.",
+			"Could not download Relay Point. Check your connection and try again.",
+		],
+		[
+			"WebAssembly başlatılamadı. Relay Point’i güncel bir tarayıcıda açmayı dene.",
+			"WebAssembly could not start. Try opening Relay Point in an up-to-date browser.",
+		],
+		["Relay Point başlatılamadı. Tekrar dene.", "Could not start Relay Point. Try again."],
+		["Godot yükleyicisi açılamadı. Sayfayı yenile.", "The Godot loader could not start. Refresh the page."],
+		[
+			"WebGL 2 kullanılamıyor. Donanım hızlandırmalı bir tarayıcıda açmayı dene.",
+			"WebGL 2 is unavailable. Try a browser with hardware acceleration enabled.",
+		],
+		[
+			"Relay Point zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene.",
+			"Relay Point timed out. Check your connection and try again.",
+		],
+		[
+			"Relay Point yükleyicisi yanıt vermedi. Sayfayı yenile.",
+			"The Relay Point loader did not respond. Refresh the page.",
+		],
 		["Godot sahnesine erişilemedi.", "Could not access the Godot scene."],
 		[
 			"Motor yanıt vermedi. WebGL 2 ve sahne dosyalarını kontrol edin.",

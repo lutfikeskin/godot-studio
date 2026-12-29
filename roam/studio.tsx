@@ -44,6 +44,7 @@ import {
 	type Reference,
 	referenceWarning,
 } from "./references.ts";
+import { type RelayBoot, relayDelay, relayProgress } from "./relay-boot.ts";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
 import ds from "./scene-drop.module.css";
@@ -477,6 +478,7 @@ export function Studio({
 	const [left, toggleLeft] = useState(() => window.innerWidth > 705);
 	const [right, toggleRight] = useState(() => window.innerWidth > 1110);
 	const [error, setError] = useState("");
+	const [boot, setBoot] = useState<RelayBoot>();
 	const [cycle, reload] = useState(0);
 	const [moving, showMove] = useState(false);
 	const [pick, setPick] = useState(0);
@@ -550,6 +552,7 @@ export function Studio({
 			token: string | undefined,
 			wasm: ArrayBuffer | undefined,
 			zip: Uint8Array | undefined;
+		setBoot(undefined);
 		setSource(undefined);
 		setScene(undefined);
 		showOutline(undefined);
@@ -563,6 +566,18 @@ export function Studio({
 		setPick(0);
 		let structure: SceneItem[] | undefined;
 		const abort = new AbortController();
+		const started = performance.now();
+		let progress: RelayBoot | undefined;
+		function expired() {
+			if (loaded) return;
+			if (resource) return fail("Motor yanıt vermedi. WebGL 2 ve sahne dosyalarını kontrol edin.");
+			fail(
+				progress
+					? "Relay Point zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene."
+					: "Relay Point yükleyicisi yanıt vermedi. Sayfayı yenile.",
+			);
+		}
+		let timeout = setTimeout(expired, 30000);
 		function fail(detail: string) {
 			if (current) {
 				loaded = true;
@@ -666,7 +681,19 @@ export function Studio({
 				channel.postMessage({ op: "load", token, mix, wasm, zip: zip.buffer }, [wasm, zip.buffer]);
 				zip = undefined;
 				wasm = undefined;
-			} else if (e.origin === window.location.origin) update(e.data);
+			} else if (e.origin === window.location.origin) {
+				const next = !loaded && current && relayProgress(e.data, progress);
+				if (next) {
+					const delay = relayDelay(started, performance.now());
+					if (!delay) return expired();
+					if (!progress || next.mib > progress.mib) {
+						clearTimeout(timeout);
+						timeout = setTimeout(expired, delay);
+					}
+					progress = next;
+					setBoot(next);
+				} else update(e.data);
+			}
 		}
 		window.addEventListener("message", listen);
 		async function start() {
@@ -691,9 +718,7 @@ export function Studio({
 			setSource({ cycle, scene: resource, url: result.url, shelf: result.shelf, target: result.target });
 		}
 		void start().catch((e: unknown) => fail(e instanceof Error ? e.message : "Godot sahnesine erişilemedi."));
-		const timeout = setTimeout(() => {
-			if (!loaded) fail("Motor yanıt vermedi. WebGL 2 ve sahne dosyalarını kontrol edin.");
-		}, 30000);
+
 		return () => {
 			current = false;
 			pauseFrom.current = undefined;
@@ -1130,7 +1155,7 @@ export function Studio({
 						{!error && !scene && (
 							<output className={s.loading}>
 								<WorkingMark working />
-								{t.loading}
+								{!resource && boot ? t.relayLoading(boot.mib, boot.phase === "buffer") : t.loading}
 							</output>
 						)}
 						{error && (
