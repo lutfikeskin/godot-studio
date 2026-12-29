@@ -9,6 +9,44 @@ export function adaptLoader(file) {
 		js = js.replace(a, b);
 	};
 	replace("return fetch(file).then(", "return fetch(globalThis.studioAsset(file)).then(");
+	// A fresh demo launch issues new URLs. Replaying the one-use URL on
+	// transport failure cannot help, even if the first body was interrupted.
+	replace(
+		"return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX);",
+		`const boot = globalThis.studioRelayBoot;
+		const load = retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), boot?.signed ? 1 : DOWNLOAD_ATTEMPTS_MAX);
+		if (!boot) return load;
+		return load.catch((err) => { boot.downloadFailure(); throw err; });`,
+	);
+	// A rejected reader or init promise must reach startGame(). The upstream
+	// glue otherwise leaves its consumer pending with no error to display.
+	replace(
+		"controller.close();\n\t\t\t\t});",
+		"controller.close();\n\t\t\t\t}, (err) => {globalThis.studioRelayBoot?.downloadFailure(); controller.error(err);});",
+	);
+	replace(
+		"Godot(me.config.getModuleConfig(loadPath, cloned)).then",
+		"return Godot(me.config.getModuleConfig(loadPath, cloned)).then",
+	);
+	replace("module['initFS'](paths).then", "return module['initFS'](paths).then");
+	replace(
+		"\t\t\t\t\t\t});\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t\tpreloader.setProgressFunc",
+		"\t\t\t\t\t\t}).catch(reject);\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t\tpreloader.setProgressFunc",
+	);
+	// Only the trusted demo opts into the buffered retry. Hand it the
+	// original response body; the demo creates its own one-use fallback.
+	replace(
+		"new Response(response.clone().body,",
+		"new Response(globalThis.studioRelayBoot ? response.body : response.clone().body,",
+	);
+	const streaming = "if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {";
+	replace(
+		streaming,
+		`if (globalThis.studioRelayBoot) {
+					const boot = globalThis.studioRelayBoot;
+					boot.instantiate(r, imports).then(done).catch(boot.failed);
+				} else ${streaming}`,
+	);
 	for (const suffix of [".audio.worklet.js", ".audio.position.worklet.js"]) {
 		const name = "`${loadPath}" + suffix + "`";
 		replace("return " + name + ";", "return globalThis.studioAsset(" + name + ");");

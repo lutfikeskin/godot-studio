@@ -2,6 +2,8 @@
 
 Open **Home → Godot Studio** in Pi Roam to choose and inspect small Godot 4 projects. Studio runs the Godot 4.7.2 engine using WebAssembly and WebGL 2. Local project features are available only to signed-in Pi owners. You don’t need MCP, an external Godot plugin or a local Godot installation.
 
+**If Relay Point does not start:** The first load transfers about 38 MiB of engine data. Keep Studio open while the counter advances. Compatibility mode uses the same download when streaming compilation is unavailable. **Try again** requests fresh links. For persistent errors, report the exact message, last visible counter and whether you are using a browser or the desktop app. Do not share signed asset URLs.
+
 Studio follows Pi Roam’s appearance, including changes while you work. The scene, resource swatches and captured game frames keep their own colors. Changing the theme does not reload Godot.
 
 **Language:** Studio follows Pi’s active language. Leave **Preferences → Language** set to **Browser language** for automatic selection, or choose **English** or **Türkçe** there. Studio never changes your Pi settings. A Turkish locale (including `tr-TR`) gives you Turkish; other Pi locales use English for Studio controls. Pi’s own chat and menus use Pi’s catalogs and may fall back to English separately. The standalone demo uses the first supported language in your browser’s preference list, defaulting to English.

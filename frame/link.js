@@ -2,17 +2,24 @@
 	// The stock Web loader otherwise imports dropped OS files into the
 	// game's virtual filesystem. Only Studio's owner UI may receive files.
 	for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
-		window.addEventListener(type, (event) => {
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
-		}, true);
+		window.addEventListener(
+			type,
+			(event) => {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+			},
+			true,
+		);
 	}
 	const canvas = document.querySelector("#scene");
 	const status = document.querySelector("#boot");
 	const post = (data) => window.parent.postMessage({ channel: "studio.1", ...data }, location.origin);
 	let command;
+	let failed = false;
 	const fail = (err) => {
+		if (failed) return;
+		failed = true;
 		// Studio presents the localized error. Keep a diagnostic for direct loads.
 		status.hidden = window.parent !== window;
 		status.textContent = String(err);
@@ -62,8 +69,7 @@
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 	canvas.addEventListener("pointerdown", (e) => {
 		canvas.focus({ preventScroll: true });
-		if (e.button <= 2 && canvas.hasAttribute("data-inspecting") && e.isTrusted)
-			canvas.setPointerCapture(e.pointerId);
+		if (e.button <= 2 && canvas.hasAttribute("data-inspecting") && e.isTrusted) canvas.setPointerCapture(e.pointerId);
 	});
 	canvas.addEventListener("pointercancel", cancelDrag);
 	canvas.addEventListener("pointerup", (e) => {
@@ -81,17 +87,65 @@
 		if (!Object.hasOwn(signed, name)) throw new Error("Bilinmeyen Godot kaynağı.");
 		return signed[name];
 	};
+	// Relay Point needs neither a persistent filesystem nor extra permissions.
+	// Don't forward browser exceptions: they can contain a signed resource URL.
+	const downloadFailure = () => fail("Relay Point dosyaları indirilemedi. Bağlantını kontrol edip tekrar dene.");
+	const wasmFailure = () => fail("WebAssembly başlatılamadı. Relay Point’i güncel bir tarayıcıda açmayı dene.");
+	if (typeof Engine !== "function") return fail("Godot yükleyicisi açılamadı. Sayfayı yenile.");
+	if (typeof WebAssembly !== "object") return wasmFailure();
+	if (!Engine.isWebGLAvailable(2))
+		return fail("WebGL 2 kullanılamıyor. Donanım hızlandırmalı bir tarayıcıda açmayı dene.");
+	let phase = "download";
+	let mib = 0;
+	const progress = () => post({ type: "relayBoot", phase, mib });
+	progress();
+	globalThis.studioRelayBoot = {
+		signed: !!signed,
+		downloadFailure,
+		async instantiate(response, imports) {
+			// A WebView can expose streaming but reject this response. Keep
+			// the other branch of the same request, never reuse the signed URL.
+			if (typeof WebAssembly.instantiateStreaming === "function") {
+				let stream;
+				try {
+					stream = response.clone();
+					const result = await WebAssembly.instantiateStreaming(stream, imports);
+					void response.body?.cancel().catch(() => {});
+					return result;
+				} catch (err) {
+					if (stream?.body && !stream.body.locked) void stream.body.cancel().catch(() => {});
+					// Don't replay a module's failed link or start function.
+					if (!(err instanceof TypeError)) throw err;
+				}
+			}
+			phase = "buffer";
+			progress();
+			let bytes;
+			try {
+				bytes = await response.arrayBuffer();
+			} catch {
+				downloadFailure();
+				throw Error("Interrupted download");
+			}
+			return WebAssembly.instantiate(bytes, imports);
+		},
+		failed: wasmFailure,
+	};
 	const engine = new Engine({
 		canvas,
 		executable: "stage",
 		mainPack: "stage.pck",
 		canvasResizePolicy: 2,
 		focusCanvas: false,
-		onProgress: (got, total) => {
-			if (total > 0) status.textContent = "Godot · " + Math.floor((100 * got) / total) + "%";
+		persistentPaths: [],
+		onProgress: (got) => {
+			const received = Math.floor(got / 1048576);
+			if (received <= mib) return;
+			mib = received;
+			progress();
 		},
 		onExit: (code) => fail("Godot kapandı: " + code),
 		onPrintError: (line) => console.error(line),
 	});
-	engine.startGame().catch(fail);
+	engine.startGame().catch(() => fail("Relay Point başlatılamadı. Tekrar dene."));
 })();

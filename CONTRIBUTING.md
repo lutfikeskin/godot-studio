@@ -26,6 +26,7 @@ After [building](README.md#get-started), run the applicable commands from the ro
 | `npm run test:visual` | WebGL: precise post-draw observation and idle/physics input edges after readback |
 | `npm run test:agent` | Native Pi worker, scripted model, real permission and session checks |
 | `npm run test:page` · `npm run test:projects` | Pi Home, project lifecycle, composer, review, export and undo |
+| `npm run test:relay-boot` | Real Relay Point startup after a 31-second response delay and streaming rejection, plus simulated WebGL, download and WebAssembly failures. Requires a fresh Web build. |
 | `npm run test:language` | Bilingual Pi and standalone browser journeys, preference changes, preserved grants, quotes and drafts |
 | `npm run test:png-files` · `npm run test:png` | PNG format, native texture and placement, two-file transactions, quota and permission checks; WebGL pixels, explicit reload, ZIP, Undo and a real draft trial |
 | `npm run test:wav-files` | PCM validation, stream remaps, static dependency discovery, native players, import, Undo and mixed-media scope checks |
