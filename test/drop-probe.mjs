@@ -1,3 +1,4 @@
+import { english } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ const media = { "Flag.png": Buffer.from(flag.image.data, "base64"), "Chime.wav":
 function fill(folder, flat) {
 	const scene = join(folder, "main.tscn");
 	let source = readFileSync(scene, "utf8");
+	if (!flat && process.env.STUDIO_DROP_GALLERY === "1") source = source.replace("01   /   Plato", "01   /   Plateau");
 	if (flat)
 		source = source.replace(
 			'[node name="Bay" type="Node2D"]',
@@ -210,7 +212,9 @@ export async function checkDrop({ page, dir, find, click, open, waitNode, errors
 			assert.deepEqual(disk(folder), before);
 			console.log("PASS private nonce, cancellation, keyboard fallback, WAV drag, transformed root, discard");
 		}
-		const point = await move(key, flat ? 0.56 : 0.62, flat ? 0.55 : 0.5);
+		// Switching the UI language cancels an active drag. Switch before lifting the card.
+		const place = () => move(key, flat ? 0.56 : 0.62, flat ? 0.55 : 0.5);
+		const point = !flat && process.env.STUDIO_DROP_GALLERY === "1" ? await english(page, place) : await place();
 		if (flat) {
 			const b = await viewport.boundingBox();
 			const ratio = Math.min(b.width / 640, b.height / 360);

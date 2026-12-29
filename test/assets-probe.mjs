@@ -1,3 +1,4 @@
+import { capture, english } from "./gallery-english.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ async function mixedPreview({ page, click, fields, gallery, original }) {
 			.first()
 			.getByText("/root/Game/" + name, { exact: true })
 			.waitFor();
-		await inspector.getByRole("button", { name: "Alıntıla" }).click();
+		await inspector.getByRole("button", { name: gallery ? "Quote" : "Alıntıla" }).click();
 		await preview.filter({ hasText: "/root/Game/" + name }).waitFor();
 	};
 	const text = () => preview.textContent();
@@ -76,47 +77,51 @@ async function mixedPreview({ page, click, fields, gallery, original }) {
 			{ once: true },
 		);
 	});
-	await card("pilot.gd").dragTo(editor);
-	await preview.waitFor();
-	const first = await text();
-	assert(first.includes("res://pilot.gd") && !first.includes("extends"));
-	assert.deepEqual(JSON.parse(await card("pilot.gd").getAttribute("data-exported")), {
-		types: ["application/x-studio-local-reference"],
-		plain: "",
-		files: 0,
-	});
-	assert.equal(await fields(), original);
-	assert.equal(await page.locator("[data-agent-access]").count(), 0);
-	await card("pilot.gd").dragTo(panel);
-	assert.equal(await text(), first);
-	await panel.getByText(/zaten önizlemede/).waitFor();
-	// A selected card has no effect until the explicit keyboard action.
-	await card("hud.tscn").focus();
-	await page.keyboard.press("Enter");
-	assert.equal(await text(), first);
-	await get("asset-quote").press("Enter");
-	const pair = await text();
-	assert(pair.startsWith(first + "\n\n") && pair.includes("res://hud.tscn"));
-	await select("Pilot");
-	const triple = await text();
-	assert(triple.startsWith(pair + "\n\n"));
 	const frame = page.locator("[data-agent-access]");
-	await frame.locator("summary").click();
-	const json = JSON.parse(await get("frame-preview").innerText());
-	assert.equal(json.nodes[0].path, "/root/Game/Pilot");
-	assert(!JSON.stringify(json).includes("sha256"));
-	await frame.locator("summary").click();
-	await select("HUD");
-	await frame.waitFor({ state: "detached" });
-	assert.equal(await fields(), original);
-	await active(add);
-	const four = await text();
-	assert(four.startsWith(triple + "\n\n"));
-	assert(!four.includes("extends Node2D"));
-	await get("edit-quotes").click();
+	const collect = async () => {
+		await card("pilot.gd").dragTo(editor);
+		await preview.waitFor();
+		const first = await text();
+		assert(first.includes("res://pilot.gd") && !first.includes("extends"));
+		assert.deepEqual(JSON.parse(await card("pilot.gd").getAttribute("data-exported")), {
+			types: ["application/x-studio-local-reference"],
+			plain: "",
+			files: 0,
+		});
+		assert.equal(await fields(), original);
+		assert.equal(await page.locator("[data-agent-access]").count(), 0);
+		await card("pilot.gd").dragTo(panel);
+		assert.equal(await text(), first);
+		await panel.getByText(gallery ? /already in the preview/ : /zaten önizlemede/).waitFor();
+		// A selected card has no effect until the explicit keyboard action.
+		await card("hud.tscn").focus();
+		await page.keyboard.press("Enter");
+		assert.equal(await text(), first);
+		await get("asset-quote").press("Enter");
+		const pair = await text();
+		assert(pair.startsWith(first + "\n\n") && pair.includes("res://hud.tscn"));
+		await select("Pilot");
+		const triple = await text();
+		assert(triple.startsWith(pair + "\n\n"));
+		await frame.locator("summary").click();
+		const json = JSON.parse(await get("frame-preview").innerText());
+		assert.equal(json.nodes[0].path, "/root/Game/Pilot");
+		assert(!JSON.stringify(json).includes("sha256"));
+		await frame.locator("summary").click();
+		await select("HUD");
+		await frame.waitFor({ state: "detached" });
+		assert.equal(await fields(), original);
+		await active(add);
+		const four = await text();
+		assert(four.startsWith(triple + "\n\n"));
+		assert(!four.includes("extends Node2D"));
+		await get("edit-quotes").click();
+		assert.equal(await rows.count(), 4);
+		if (gallery) await page.getByRole("dialog", { name: "Edit quotes" }).screenshot({ path: ".cache/gallery/references.png", animations: "disabled" });
+		return {first, pair, triple};
+	};
+	const {first, pair, triple} = gallery ? await english(page, collect) : await collect();
 	const dialog = page.getByRole("dialog", { name: "Alıntıları düzenle" });
-	assert.equal(await rows.count(), 4);
-	if (gallery) await dialog.screenshot({ path: ".cache/gallery/references.png", animations: "disabled" });
 	await rows.nth(2).getByLabel("Yukarı taşı").click();
 	await rows.nth(1).getByLabel("Yukarı taşı").press("Enter");
 	assert((await text()).startsWith(triple.slice(pair.length + 2)));
@@ -220,7 +225,7 @@ export async function checkShelf({ page, fields, click, installed, gallery, stud
 	await pick("game.gd");
 	if (gallery) {
 		// Capture the asset browser only. Never publish the account or project path.
-		await drawer.screenshot({ path: ".cache/gallery/assets.png", animations: "disabled" });
+		await capture(page, drawer, ".cache/gallery/assets.png");
 	}
 	await byId("asset-quote").click();
 	const text = await quote.innerText();

@@ -118,6 +118,11 @@ export async function checkRoute({ page, dir, find, click, open, waitNode, error
 	await find("[data-scan]").click();
 	await open();
 	await waitNode("/root/Harbor/Ferry");
+	if (process.env.STUDIO_ROUTE_GALLERY) {
+		mkdirSync(".cache/gallery", { recursive: true });
+		const { inspectFerry } = await import("./gallery-english.mjs");
+		await inspectFerry(page);
+	}
 	await click("Boş oturum aç");
 	await find("[data-project-access]").waitFor();
 	const session = await find('[aria-label="Proje oturumu"]').inputValue();
@@ -219,7 +224,6 @@ export async function checkRoute({ page, dir, find, click, open, waitNode, error
 				counts.push(await pixels(page, bytes));
 				writeFileSync(".cache/route-" + meta.index + ".png", bytes);
 				if (meta.index === 14 && process.env.STUDIO_ROUTE_GALLERY) {
-					mkdirSync(".cache/gallery", { recursive: true });
 					writeFileSync(".cache/gallery/route.png", bytes);
 				}
 			}

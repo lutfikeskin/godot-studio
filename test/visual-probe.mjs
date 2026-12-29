@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { holdEnter } from "./approval-probe.mjs";
 import { createHash } from "node:crypto";
@@ -84,7 +85,7 @@ export async function inspectThumbnails(page){
    }
    console.log("PASS rendered red hull: left → station → left",JSON.stringify(positions));
  }
- if(process.env.STUDIO_GALLERY==="1")await dialog.screenshot({path:".cache/gallery/compare.png"});
+ if(process.env.STUDIO_GALLERY==="1")await capture(page,page.getByRole("dialog",{name:"Test frames",exact:true}),".cache/gallery/compare.png");
  await page.keyboard.press("Escape");
  await large.first().waitFor({state:"hidden"});
 }

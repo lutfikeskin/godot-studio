@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -151,7 +152,9 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 	await click("İzni yönet");
 	await arm();
 	const firstFrame = await find("iframe").first().getAttribute("src");
-	const summary = "Kaptanın başlangıç konumunu onaylanan alıntıya göre kaydet.";
+	const summary = process.env.STUDIO_AUTO_GALLERY
+		? "Move the captain to the start position in the quote."
+		: "Kaptanın başlangıç konumunu onaylanan alıntıya göre kaydet.";
 	let after;
 	await pi.host.root(
 		async (c) => {
@@ -250,14 +253,8 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 	assert.equal(await page.getByRole("button", { name: "Paketi uygula" }).count(), 0);
 	if (process.env.STUDIO_AUTO_GALLERY) {
 		const dialog = page.getByRole("dialog", { name: "Godot Studio Review" });
-		const location = dialog.locator("small").filter({ hasText: "Proje: " });
-		assert.equal(await location.count(), 1);
-		await dialog.screenshot({
-			path: ".cache/gallery/auto.png",
-			animations: "disabled",
-			mask: [location],
-			maskColor: "#eceeed",
-		});
+		const location = dialog.locator("small").filter({ hasText: "Project: " });
+		await capture(page, dialog, ".cache/gallery/auto.png", { mask: [location], maskColor: "#eceeed" });
 	}
 	await receipt.locator("details summary").filter({ hasText: "Dosyanın tamamını karşılaştır" }).click();
 	assert.equal(await receipt.locator('[data-testid="bundle-diff"] [data-part="after"]').textContent(), after);
