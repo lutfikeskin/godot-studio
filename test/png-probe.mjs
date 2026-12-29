@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -142,12 +143,7 @@ export async function checkPng({ page, dir, find, click, open, waitNode, mouse, 
 		if (bay) {
 			const folder = dialog.locator("small > bdi").filter({ hasText: "PNG Bay" });
 			await folder.waitFor();
-			await dialog.screenshot({
-				path: process.env.STUDIO_PNG_GALLERY==="1"?".cache/gallery/png-review.png":".cache/png-review.png",
-				animations: "disabled",
-				mask: [folder],
-				maskColor: "#eceeed",
-			});
+			await capture(page, dialog, process.env.STUDIO_PNG_GALLERY==="1"?".cache/gallery/png-review.png":".cache/png-review.png", { mask: [folder], maskColor: "#eceeed" });
 		}
         if(!bay){
             const scheme=await page.evaluate(()=>document.documentElement.getAttribute("data-color-scheme"));

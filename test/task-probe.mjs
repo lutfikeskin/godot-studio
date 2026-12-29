@@ -1,3 +1,4 @@
+import { english } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 
 // Insert a permission boundary into the real Delta Bay run, after the
@@ -58,7 +59,16 @@ export async function continueTask({
 		});
 	}
 	if (process.env.STUDIO_TASK_GALLERY) {
-		await id("details").screenshot({ path: ".cache/gallery/task.png", animations: "disabled" });
+		// Switching languages collapses the panel and clears consent.
+		await english(page, async () => {
+			await find('dialog[open][aria-label="Project resources"]').waitFor();
+			await open();
+			await id("timeline").waitFor();
+			await id("details").screenshot({ path: ".cache/gallery/task.png", animations: "disabled" });
+		});
+		await chooser.waitFor();
+		await open();
+		await id("timeline").waitFor();
 	}
 	// Revoke an actual execution grant. Neither that nor Auto can
 	// cross the renewal. Historical test details are discarded.

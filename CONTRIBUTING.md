@@ -15,7 +15,7 @@ This repository is public. Use disposable examples in issues, screenshots and te
 
 ## Test matrix
 
-After [building](README.md#run-the-standalone-demo), run the applicable commands from the root:
+After [building](README.md#get-started), run the applicable commands from the root:
 
 | Command | Coverage |
 | --- | --- |
@@ -79,4 +79,9 @@ git status --short --untracked-files=all -- docs/gallery
 git diff --stat -- docs/gallery
 ```
 
-The harness runs its own temporary Pi, demo, disposable Orbit Post project and separate PNG, WAV, OBJ and scene placement fixtures. The version comparison and all three import captures mask the local folder. Audio tests use generated nonmusical PCM noise bursts. Don't add recordings, music or equipment-dependent output assertions. It captures the project form, Inspect in both Pi color schemes, Review, Play, the three-frame comparison, the local asset drawer, a mixed-reference preview and a live 3D placement gesture. It never captures the desktop. The review screenshot masks the local path. The publish command validates the manifest from the successful run and copies the exact PNGs you inspected. Inspect the final images for unintended content before committing. Refresh when the layout, scene tree, review UI, playtest evidence or featured experience changes. Avoid updating the images just because FPS counters or timings drift.
+The public README and all 18 current gallery captures use English. Check the entire image, including the game HUD, user-entered names, quotes, proposal summaries and file paths. Keep historical evidence outside this gallery.
+
+- Run against a temporary Pi and disposable games only. The harness uses the real browser language listener, not a change to a user's Pi preferences. It creates quotes in English before they freeze and restores the test locale after capture. The application still supports both languages.
+- Night Ferry supplies the light and dark Inspector views and the in-game arrival frame. Orbit Post uses an English HUD in the temporary draft. The drag fixture sets its own level caption. Leave the original example projects, regression data and production UI unchanged.
+- Review the masks on the project folder, import previews, versions, editor dialog and Auto receipt. Never capture the desktop. Use only generated, nonmusical PCM signals for the sound-effect preview.
+- The publish command checks the successful run's manifest and copies the exact PNGs you inspected. Check the diff again. Refresh for changes to the featured workflow or layout, not differences in timing or FPS.

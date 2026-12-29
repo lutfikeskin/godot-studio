@@ -17,6 +17,7 @@ import { checkShelf, checkPilotShelf, checkTransition } from "../test/assets-pro
 import { replayRoute } from "../test/lamp-route.mjs";
 import {enablePictures,inspectPictures,inspectThumbnails,verifyRevoke} from "../test/visual-probe.mjs";
 import { checkMove } from "../test/move-probe.mjs";
+import { capture, english, galleryHud } from "../test/gallery-english.mjs";
 import { checkLanguage } from "../test/language-probe.mjs";
 import { launch } from "./browser.mjs";
 import { withReviewFixtures, verifyMismatch, verifyExport } from "../test/review-play.mjs";
@@ -75,40 +76,22 @@ async function galleryDemo() {
     // A blank, disposable library: never publish a real recent-project path.
     await click("Yeni oyun");
     const library = page.getByTestId("project-library");
-    await library.locator("#game-name").fill("Kuzey Adası");
+    await library.locator("#game-name").fill("North Island");
     assert.equal(await library.locator("#game-folder").inputValue(), "");
     assert.equal(await library.locator("[data-project]").count(), 0);
     await library.getByText("Relay Point", {exact:true}).waitFor();
-    for(const [tag,button,name] of [["en-GB","New game","projects-en"],["tr-TR","Yeni oyun","projects"]]){
-        await page.evaluate(tag=>{
-            Object.defineProperty(navigator,"languages",{value:[tag],configurable:true});
-            window.dispatchEvent(new Event("languagechange"));
-        },tag);
-        await library.getByText(button,{exact:true}).waitFor();
-        assert.equal(await library.locator("#game-name").inputValue(),"Kuzey Adası");
-        const { x,y,width,height }=await library.boundingBox();
-        const clip={x:x-24,y:y-24,width:width+48,height:height+48};
-        await page.screenshot({path:".cache/gallery/"+name+".png",clip,animations:"disabled"});
-    }
+    await english(page,async()=>{
+        await library.getByText("New game",{exact:true}).waitFor();
+        assert.equal(await library.locator("#game-name").inputValue(),"North Island");
+        const {x,y,width,height}=await library.boundingBox();
+        await page.screenshot({path:".cache/gallery/projects-en.png",clip:{x:x-24,y:y-24,width:width+48,height:height+48},animations:"disabled"});
+    });
     await click("Proje aç");
     await find("[data-demo]").click();
     await find('[data-node="Beacon"]').click({timeout:45000});
     await find('[data-testid=inspector]').getByText("/root/Relay/Beacon",{exact:true}).waitFor();
     await click("Alıntıla");
     await find("[data-add-quote]").waitFor();
-    // Leave the transform fields in view after scrolling down to Quote.
-    await find("[data-testid=inspector]").evaluate(panel=>panel.scrollTo({top:0,behavior:"instant"}));
-    await page.waitForFunction(()=>document.querySelector("footer")?.textContent?.includes("FPS"));
-    const scheme = await page.evaluate(()=>document.documentElement.getAttribute("data-color-scheme"));
-    try {
-        for(const mode of ["light","dark"]){
-            await page.evaluate(s=>document.documentElement.dataset.colorScheme=s,mode);
-            const name = mode==="light" ? "inspect" : "inspect-dark";
-            await studio().screenshot({path:".cache/gallery/"+name+".png",animations:"disabled"});
-        }
-    } finally {
-        await page.evaluate(s=>s===null?document.documentElement.removeAttribute("data-color-scheme"):document.documentElement.setAttribute("data-color-scheme",s),scheme);
-    }
     // Capture a real Inspector diff without ever adding it to a composer.
     const position = page.getByLabel("X konumu",{exact:true});
     await position.fill("-2.75");
@@ -125,7 +108,7 @@ async function galleryDemo() {
     await page.waitForFunction(()=>document.querySelector('[data-testid="tint-picker"]')?.value==="#34bc97");
     await page.getByTestId("changes-open").click();
     await page.getByTestId("change-row").nth(2).waitFor();
-    await page.getByTestId("changes-dialog").screenshot({path:".cache/gallery/changes.png",animations:"disabled"});
+    await capture(page,page.getByTestId("changes-dialog"),".cache/gallery/changes.png");
     const {checkPendingPreview}=await import("../test/changes-probe.mjs");
     await checkPendingPreview(page);
     await click("Projeler");
@@ -191,7 +174,11 @@ async function buildGame(){
     const review=!!process.env.STUDIO_REVIEW_FIXES;
     if(review)assert(testDrive&&!orbit,"Review fixture needs STUDIO_TRIAL=1, no orbit");
     const mission=orbit?JSON.parse(readFileSync("test/orbit-post.json","utf8")):review?withReviewFixtures(beacon):beacon;
-    const summary=orbit?"Yörünge Postası · Paketi yakala, istasyona götür ve yeniden oyna.":beaconSummary;
+    if(gallery && orbit){
+        const hud=mission.find(edit=>edit.key==="hud.gd");
+        hud.body=galleryHud(hud.body);
+    }
+    const summary=gallery && orbit?"Orbit Post · Collect the parcel, deliver it to the station and restart.":orbit?"Yörünge Postası · Paketi yakala, istasyona götür ve yeniden oyna.":beaconSummary;
     await click("Yeni oyun");
     await click("Boş 2D");
     await find("#game-name").fill("Beacon");
@@ -323,16 +310,19 @@ async function buildGame(){
     await page.screenshot({path:orbit?".cache/orbit-diff.png":".cache/multi-diff.png"});
     if(gallery){
         // Show only the real dialog, without the absolute test project path.
-        const localPath=dialog.locator("small").filter({hasText:"Proje: "});
+        const localPath=dialog.locator("small").filter({hasText:game});
         assert.equal(await localPath.count(),1);
-        await dialog.screenshot({path:".cache/gallery/review.png",animations:"disabled",mask:[localPath],maskColor:"#eceeed"});
+        await capture(page,dialog,".cache/gallery/review.png",{mask:[localPath],maskColor:"#eceeed"});
     }
     assert.deepEqual(read(),initial);
     await click("Paketi uygula");
     await dialog.getByText("Dosyaya uygulandı",{exact:false}).waitFor();
     const installed=read();
     assert.equal(Object.keys(installed).length,mission.length+1);
-    if(orbit)for(const key of Object.keys(installed))if(key!=="project.godot")assert.equal(installed[key],readFileSync(join("examples/orbit-post",key),"utf8"));
+    if(orbit)for(const key of Object.keys(installed))if(key!=="project.godot"){
+        const source=readFileSync(join("examples/orbit-post",key),"utf8");
+        assert.equal(installed[key],gallery&&key==="hud.gd"?galleryHud(source):source);
+    }
     assert.equal(installed["project.godot"],initial["project.godot"]);
     await click("Sahneyi yeniden aç");
     const selectScene=find('[aria-label="Sahne seç"]');
@@ -400,7 +390,7 @@ async function buildGame(){
         await find('[aria-label="Agent paneli"][aria-pressed="false"]').waitFor();
         await studio().locator("aside").last().waitFor({state:"hidden"});
         await page.waitForTimeout(250);
-        await studio().screenshot({path:".cache/gallery/play.png",animations:"disabled"});
+        await capture(page,find("section[aria-labelledby][lang=en]"),".cache/gallery/play.png");
         await click("Agent paneli");
         await mouse(360,240);
     }

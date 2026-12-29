@@ -1,113 +1,122 @@
 # Godot Studio
 
-Build, inspect and play Godot games inside Pi Roam. The **real Godot engine** renders the game. The scene tree, Inspector and project conversation sit beside it.
+Build, inspect and playtest Godot games inside **Pi Roam**. Work in a live scene with the **real Godot engine** in the center, the scene tree and Inspector on the left, and a coding agent on the right. The result is a regular Godot project you can open in the desktop editor.
 
-**Alpha · Godot 4.7.2 · Pi Roam 1.12 · No MCP server required**
+**Alpha** · Godot 4.7.2 · Pi Roam 1.12 · WebAssembly + WebGL 2 · No MCP server required
+
+[Get started](#get-started) · [Player routes](#watch-a-player-route) · [Review and Auto](#choose-what-gets-written) · [Assets](#place-assets-in-a-scene) · [Examples](#playable-examples)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/inspect-dark.png">
-  <img alt="Relay Point in Inspect mode: scene tree, selected crystal, 3D viewport and quote preview" src="docs/gallery/inspect.png">
+  <img src="docs/gallery/inspect.png" alt="Night Ferry in Inspect mode. The selected ferry has a move gizmo in the harbor, transform controls on the left and an unsent quote on the right.">
 </picture>
 
-*Select a node to inspect it locally. Preview a quote before adding it to a Pi draft. Selecting an object never sends a message.*
+*Night Ferry, a 3D scene with a 2D HUD. Selecting the boat is local. The quote on the right is a preview, not a sent message.*
 
-## Try it
+## What's new
 
-If the plugin is installed and enabled, open **Godot Studio** from Pi Home. Building from source does not install it. Studio uses **English or Turkish** automatically. It follows Pi’s language setting, including the default **Browser language**. Other Pi languages use English in Studio. The standalone demo follows the browser’s preferred languages. See the [user guide](roam/README.md) for exact labels, controls and permission boundaries.
-
-| English | Türkçe |
+| Feature | What you can do |
 | --- | --- |
-| ![New game in English](docs/gallery/projects-en.png) | ![The same new game form in Turkish, with the name preserved](docs/gallery/projects.png) |
+| [Player routes](docs/player-routes.md) | Hold up to three keys together until the game reaches a target, then release them and verify the outcome. |
+| [Task progress](docs/task-runs.md) | See which files changed, which draft was tested and how much sharing time remains. Keep the draft across an explicit renewal. |
+| [Tested Auto](docs/tested-auto.md) | Optionally authorize one write after a fresh playtest of the exact draft. Inspect the receipt and undo the write. |
+| [Project versions](#save-a-version-or-switch-to-godot) | Compare saved files, recover a ZIP and inspect changes made in the desktop editor before reloading. |
+| [Asset placement](#place-assets-in-a-scene) | Preview and place PNG sprites, WAV effects and static OBJ meshes. Drag existing assets into a scene without copying them. |
+| [Visual changes](#turn-a-visual-edit-into-a-code-change) | Adjust a running scene, revert individual properties and quote only the changes you want to keep. |
 
-Changing language does not restart the game or rewrite project names, scripts, game text, captured quotes or unsent messages.
+## Watch a player route
 
-- **Explore a 3D scene.** Open the Relay Point demo. Orbit with the middle mouse button, pan with Shift + middle mouse, or fly with right mouse + WASD. In Play, collect the crystal and press E at the gate. Return to Inspect without resetting the game.
-- **Position an object.** In Inspect, drag the selected object’s center square or a colored axis. Hold Ctrl/⌘ to snap, Shift for fine movement, or press Escape to cancel. Double-click a tree entry to frame it. Undo and Redo work on temporary moves; they don’t write to disk.
-- **Open a project.** Choose a trusted local Godot 4 folder or `project.godot`. Inspect 2D and 3D scenes, including HUD elements above a 3D world. Open a scripted node or a reusable scene and follow its dependencies.
-- **Adjust appearance.** Select an object to edit its local rotation and scale or toggle its visibility. Select a supported drawing or mesh for a tint picker. Edits are temporary: inspecting a color neither updates the project nor shares it with the agent.
-- **Review visual changes.** Open **Changes** in Inspect. Revert one property without rewinding other edits, or select the rows you want and preview them as one text quote. Only you can insert and send that draft. To persist an edit, ask for a proposal and review the actual diff before applying.
-- **Build a game.** Start with a blank 2D or 3D project. Create a project conversation, enable Project Review and describe the game. The agent can stage multiple scripts and scenes in memory. Inspect the proposed files before applying them.
-- **Test before writing.** Separately authorize a bounded playtest. A fresh Godot Web instance runs the draft, receives player inputs and reports observed values. A passing test is not approval to write files.
-- **Play a route.** The agent can hold simultaneous movement keys until the game reaches an observable goal, release them and check what happened. Try the [Night Ferry example](docs/player-routes.md): collect a pass, open the barrier, sail home and restart.
-- **Follow a longer task.** Open **Manage permission → Task progress** to see actual edits, changed files and tests by draft revision. Before time runs out, [renew source sharing](docs/task-runs.md) without discarding the draft. Testing and Auto must be off.
-- **Let the agent apply one tested change.** Keep Review for manual approval, or separately enable [Tested Auto](docs/tested-auto.md) for the active scene. Auto can write unreviewed scripts. Read the receipt before reopening the saved scene. Undo restores the original files if they still match.
+Open [Night Ferry](examples/night-ferry) and try this brief with the agent:
 
-| Review a proposal | Play the result |
+> First show that the ferry can't cross without a pass. Collect the gold pass, open the barrier, reach the teal dock and verify that restart restores the level. Make the ferry a little faster and repeat the same checks.
+
+In the [browser test](test/route-probe.mjs), the first crossing **failed** at the locked barrier. A 21-step route then passed twice, first at the original speed and again after changing the speed from 4.2 to 5.3. The boat moved through normal Godot input events. A scripted worker drove the test; no model call or game-state shortcut was involved.
+
+![Night Ferry after a successful crossing. The gate and pass are gone, the ferry is at the teal dock and the HUD reads Ferry home.](docs/gallery/route.png)
+
+A route runs locally in a fresh Godot Web instance. The agent can check a node's position, visibility, existence or text. A failed check or timed-out movement stops the route. With separate image permission, you can also compare up to three game frames from explicit checks.
+
+![Three real Godot frames from Orbit Post: before pickup, after delivery and after restart.](docs/gallery/compare.png)
+
+*Orbit Post: the score goes from 0 to 100 and back to 0. A passing assertion alone would not tell you whether the ship was visible.*
+
+## Turn a visual edit into a code change
+
+1. In **Inspect**, select a node in the viewport or scene tree. Drag a handle to move it, or change position, rotation, scale, visibility or a supported tint in the Inspector.
+2. Open **Changes**. Revert one property or select the edits you want to keep. Preview the quote, add it to a draft and send it when ready.
+3. In a project conversation, share the relevant sources and ask the agent to stage a change. Inspect the proposed scene and script edits. Temporary adjustments do not write to disk.
+
+| Inspect temporary edits | Preview a multi-file proposal |
 | --- | --- |
-| ![Review dialog with a scene diff and controls to reject or apply a six-file proposal](docs/gallery/review.png) | ![Orbit Post after a successful delivery, with 100 points and the Victory node](docs/gallery/play.png) |
-| Compare the proposed source and the evidence for that revision. | Fly with the arrow keys, pick up the parcel, deliver it and press R to restart. |
+| ![Visual changes for a crystal, with the original and current position, rotation and tint.](docs/gallery/changes.png) | ![A six-file Orbit Post proposal with a passing playtest and the main scene diff.](docs/gallery/review.png) |
 
-**Sample:** [Orbit Post — Yörünge Postası](examples/orbit-post/project.godot) · [Download the Godot source ZIP](examples/orbit-post.zip). Three scenes, three scripts and a standard project file. No Studio bridge required to open it in Godot.
+<details>
+<summary>Combine scene nodes and assets in one request</summary>
 
-### Browse the current scene’s resources
+Drag a card to the agent panel or choose **Quote**. Add a node from the Inspector. Reorder or remove references before adding them to your draft. Quoting an asset path grants no access to the file contents.
 
-![Temporary changes to a crystal: world position, local rotation and surface tint](docs/gallery/changes.png)
+![Two asset paths and two scene nodes in an editable quote preview.](docs/gallery/references.png)
 
-![The scene's six local resources, with game.gd selected and a preview of its color palette](docs/gallery/assets.png)
+</details>
 
-Open **Assets** (Varlıklar) in Inspect to explore the scene’s packaged resources. Search, filter by type and preview declared colors and dependencies. Quoting a card creates a local reference, not source access.
+## Choose what gets written
 
-### Save and compare project versions
+**Review is the default.** The agent stages changes in memory. You can reject the proposal, inspect the diff or apply the bundle. Authorizing a playtest lets project code run in your browser. It does not authorize a disk write.
 
-Select a project or open it in Inspect. Choose **Versions → Review new version** to see which files on disk will be saved. Name it and confirm **Save version**. Compare versions by path and content hash. You can recover a saved ZIP from **Versions** on the project chooser even after moving the folder. Extract it into a **new, empty directory** before opening it in Godot.
+**Tested Auto is optional.** It can write **one unreviewed bundle**. The latest test must start after authorization, pass on the active scene and cover the exact changed files. It must include player input followed by a separate check. The saved game does not run again until you reopen it.
 
-[What a version contains](roam/README.md#versions--sürümler) · A version is a private copy on your Pi server, not an autosave. Temporary Inspector changes and unapproved drafts are not included.
+| Follow the work | Check the receipt |
+| --- | --- |
+| ![Task progress distinguishes an earlier failed test from the edited draft.](docs/gallery/task.png) | ![Auto receipt for a change from x=320 to x=208, with controls to undo or reopen.](docs/gallery/auto.png) |
+| Source sharing starts at 15 minutes. Renew explicitly for up to 45 minutes total. Testing and Auto do not carry over. | Undo checks that the written files still match. The Auto receipt is held in memory for the granting login. |
 
-![Two named versions compared by file, showing a changed main scene. The local folder is masked.](docs/gallery/versions.png)
+[Task limits and renewal](docs/task-runs.md) · [Auto eligibility and Undo](docs/tested-auto.md) · [Playtest permissions](docs/playtest.md)
 
-### Open in Godot and check saved changes
+## Place assets in a scene
 
-In Inspect, use **Open in Godot or reload from disk** next to Versions. Open the same project manually, or confirm a recovery-mode launch if the Pi host has a [trusted editor configured](roam/README.md#open-in-godot). The desktop editor runs on the **Pi host**, not necessarily on your browser’s computer.
+Browse the active scene's dependencies in **Assets**. Drag an existing card into the viewport or choose **Place in scene**. Adjust the suggested coordinates, review the node and apply the scene change. Reusing an asset does not duplicate the file.
 
-Save in Godot, then check the active scene in Studio. You can opt into a notification when you return to the window. **Reload from disk** requires confirmation: it runs the saved game again and clears temporary edits. Studio never merges unsaved work.
+![Dragging Crystal.obj from the asset shelf onto a 3D ground plane.](docs/gallery/scene-drop.png)
 
-![A native save changed the scene and settings. Studio offers a separate reload; both local paths are masked.](docs/gallery/native.png)
+<details>
+<summary>Browse dependencies and review a new PNG, WAV or OBJ</summary>
 
-### Place a PNG in a 2D or 3D scene
+![Resource browser with scenes, scripts and colors from the selected script.](docs/gallery/assets.png)
 
-Choose **Import asset** in Inspect and pick a PNG. Set the sprite’s local position, then review the image, filename and scene text. **Apply to both files** creates one PNG and edits the scene. Reload the preview separately to run the result. [Supported media, Undo and permissions](roam/README.md#import-asset--varlık-ekle).
+**Import asset** previews a new file and the scene edit together. Apply writes both files. Reload separately to run the result.
 
-![Reviewing a new local sprite and the two files to be written; the example folder is masked](docs/gallery/png-review.png)
+| PNG sprite | WAV sound effect | OBJ mesh |
+| --- | --- | --- |
+| ![Sprite preview, destination and local position.](docs/gallery/png-review.png) | ![PCM waveform, stream details and optional audition.](docs/gallery/wav-review.png) | ![Rotatable preview of a faceted crystal and its placement.](docs/gallery/obj-review.png) |
+| A static image on a 2D or 3D sprite. | A short PCM16 effect, with autoplay off. | A triangulated static mesh without external materials. |
 
-### Place a short sound effect
+</details>
 
-Choose a PCM16 WAV instead of an image. Review the waveform and stream details. **Listen** is optional and plays once at reduced volume. Apply creates a positioned `AudioStreamPlayer2D` or `AudioStreamPlayer3D` with autoplay off. Call its `play()` method from the game. Studio previews and trials mix silently; use the native editor to judge the sound.
+## Save a version or switch to Godot
 
-![A two-second synthetic test effect under review, with local folder masked](docs/gallery/wav-review.png)
+| Versions | Open in Godot |
+| --- | --- |
+| ![Comparison of two versions showing a changed main scene.](docs/gallery/versions.png) | ![Saved scene and settings changes detected before an explicit reload.](docs/gallery/native.png) |
+| Review the files on disk and save a private version on your Pi server. Compare versions or recover a ZIP into a **new, empty folder**. | Open the project manually or use an [administrator-configured editor](roam/README.md#open-in-godot) on the Pi host. Save there, check the changes in Studio and confirm a reload. |
 
-### Add a static 3D mesh
+Versions exclude temporary Inspector edits and in-memory drafts. Reloading discards temporary edits. Studio does not synchronize unsaved desktop work.
 
-In a supported 3D scene, choose **Import asset** and select a small, triangulated OBJ. Drag the preview or use the arrow keys to examine its shape. Apply adds a `MeshInstance3D` at the reviewed local coordinates. The [supported OBJ subset](roam/README.md#static-obj-files) excludes textures, materials, animation and external files.
+## Get started
 
-![Reviewing an original faceted crystal before placing it in a 3D scene, with the local path masked](docs/gallery/obj-review.png)
+**In Pi Roam:** With the plugin installed and enabled, open **Home → Godot Studio**. Try the Relay Point demo, choose a trusted local `project.godot` or create a blank 2D or 3D project. Open a project session to work with the agent.
 
-### Reuse an asset in the scene
+<details>
+<summary>New project and viewport controls</summary>
 
-Drag a PNG, WAV or OBJ card from **Assets** onto the Inspect viewport. The position comes from the game camera and canvas in 2D or the local ground plane in 3D. Prefer the keyboard? Select the card and choose **Place in scene**. Adjust the coordinates and review the new node. **Apply to scene** writes just the scene, without copying the asset. [Placement limits and Undo](roam/README.md#place-in-scene--sahneye-yerleştir).
+![New game form with 2D, 3D and blank templates.](docs/gallery/projects-en.png)
 
-![Dragging an existing crystal from the shelf to the 3D viewport, with the local ground plane indicated](docs/gallery/scene-drop.png)
+- Orbit with the middle mouse button. Hold Shift to pan or use right mouse + WASD to fly in 3D.
+- Double-click a scene-tree entry to frame it. Hold Ctrl or Command to snap a move, Shift for fine movement and Escape to cancel.
+- Switch to **Play** for game controls. Return to **Inspect** to pause and examine the running scene.
 
-### Combine references in one task
+</details>
 
-Drag a card onto the agent panel or use **Quote** (Alıntıla). Add a second asset and quote a node in the Inspector. **Edit** (Düzenle) lets you check the destination and the exact text, reorder references or remove them. **Add to draft** (Taslağa ekle) inserts one unsent draft, not a file attachment or permission. See the [developer walkthrough and regression checks](docs/developer-pass.md).
-
-![Two asset paths and two scene nodes in one local quote preview, with reorder and remove buttons](docs/gallery/references.png)
-
-### Compare real playtest frames
-
-![Orbit Post before delivery, at the station and after restart, from one isolated Godot playtest](docs/gallery/compare.png)
-
-Image sharing is a separate, optional permission. Pick up to three checks per run and inspect the actual game viewport beside the agent. No desktop capture. A passing check does not mean the layout looks right.
-
-### Lamp Route · a visual regression case
-
-![Keeper at the locked gate in Lamp Route](docs/lamp-route/after-gate.png)
-
-[Download Lamp Route](examples/lamp-route.zip) or open [its Godot project](examples/lamp-route/project.godot). Find the key, unlock the gate and light the lighthouse. [See how an invisible character passed every gameplay assertion](docs/lamp-route.md) and what the visual test caught.
-
-## Run the standalone demo
-
-Use Godot **4.7.2 stable**, Node.js **26.15.1** and npm. Set `GODOT_BIN` if the engine is not at the expected path. Set `CHROMIUM_BIN` for browser checks if necessary.
+**From source:** Use Node.js 26.15.1, npm and Godot 4.7.2 stable. Set `GODOT_BIN` if needed.
 
 ```sh
 npm ci --ignore-scripts
@@ -115,22 +124,32 @@ npm run build
 npm start
 ```
 
-Open [localhost:4378](http://127.0.0.1:4378/). The standalone demo supports selection, temporary transforms and copying quotes. For the project library and native agent sessions, install the built [`roam/` plugin](roam/README.md) as a local plugin in Pi Roam, enable it and apply the changes. Check that Godot Studio appears on Home.
+Open [localhost:4378](http://127.0.0.1:4378/) for the standalone demo. Building does not install the plugin. For the project library and native Pi sessions, install the built [`roam/` plugin](roam/README.md) in Pi Roam, enable it and apply the changes.
 
-The build exports a temporary copy of the demo. It downloads only the matching single-threaded Web template via an HTTP range request and checks its SHA-256 digest. If your network does not support ranges, place the official `templates/web_nothreads_release.zip` from the 4.7.2 export TPZ in `.cache/`. Generated engine files are not tracked.
+The build verifies the matching single-threaded Web template by SHA-256. If your network blocks HTTP range requests, place the official `templates/web_nothreads_release.zip` from the 4.7.2 export TPZ in `.cache/`.
+
+## Playable examples
+
+Open each folder directly in Godot. No Studio bridge is required.
+
+| Game | Try it |
+| --- | --- |
+| [Night Ferry](examples/night-ferry) | Steer with the arrow keys, collect the pass, press E at the barrier and sail home. R restarts. |
+| [Orbit Post](examples/orbit-post) · [ZIP](examples/orbit-post.zip) | Fly with the arrow keys, pick up the parcel and deliver it. The gallery uses an English HUD in a disposable copy. |
+| [Lamp Route](examples/lamp-route) · [ZIP](examples/lamp-route.zip) | Unlock the gate and light the lighthouse. See [why the gameplay checks missed an invisible player](docs/lamp-route.md). |
+
+![Orbit Post in Play mode with the delivery complete and the Victory node in the scene tree.](docs/gallery/play.png)
 
 ## Trust and limits
 
-Use trusted projects only. Opening a scene runs project code, including `_ready()`. An isolated browser frame reduces exposure but cannot make untrusted code safe. Sharing scene metadata, sharing a script, sharing the project, running drafts, sharing game images and approving disk edits are separate actions. Review constrains new tool calls in the protected session, not other sessions or external editors. Undo receipts are kept in server memory.
+Open only trusted projects. Loading a scene executes game code, including `_ready()`. Browser isolation reduces exposure but cannot make untrusted code safe. Project sharing, execution, media access, game images and disk writes have separate controls. Review applies to the protected session, not external editors or other sessions.
 
-The current scope is small Godot 4 text projects with static PNGs, short PCM16 WAV effects and small static OBJ meshes. The Web target uses WebGL 2, not the desktop Forward+ renderer. C#, native extensions, general asset import, full editor synchronization and general-purpose automation are not supported. Windows browser tests do not establish macOS compatibility. Player tests check specific outcomes, not overall game quality.
+Studio targets small Godot 4 text projects and WebGL 2. It does not replace the desktop renderer or support C#, native extensions, general-purpose asset import or live editor synchronization. A playtest verifies specific outcomes, not code safety or overall game quality. Windows browser tests do not establish macOS compatibility.
 
 ## Engineering notes
 
-- [Development workflow, test commands and gallery refresh](CONTRIBUTING.md) · [Decision log](docs/decisions.md)
-- [Projects](docs/projects.md) · [Scene tree and performance](docs/scene-engine.md) · [Rendering experiments](lab/README.md)
-- [Frame sharing](docs/agent-frame.md) · [Script access](docs/source-review.md) · [Single-file Review](docs/review-editing.md)
-- [Multi-file projects](docs/project-review.md) · [Agent playtests](docs/playtest.md) · [Visual evidence](docs/visual-tests.md)
-- [Initial code review](docs/review-0.2.md) · [Regression fixes R01–R12](docs/review-4.3.md)
+[Contributing and test commands](CONTRIBUTING.md) · [Decision log](docs/decisions.md) · [Project format](docs/projects.md) · [Scene performance](docs/scene-engine.md) · [Rendering experiments](lab/README.md)
 
-Built with [Godot Engine](https://godotengine.org/). See [Godot’s MIT license and third-party notices](https://godotengine.org/license/) for the engine included in generated builds.
+[Frame sharing](docs/agent-frame.md) · [Script access](docs/source-review.md) · [Single-file Review](docs/review-editing.md) · [Multi-file Review](docs/project-review.md) · [Visual evidence](docs/visual-tests.md)
+
+Built with [Godot Engine](https://godotengine.org/). See [Godot's MIT license and third-party notices](https://godotengine.org/license/) for generated builds.

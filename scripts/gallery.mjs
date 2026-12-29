@@ -8,7 +8,6 @@ import { join } from "node:path";
 
 const shots = [
 	"projects-en",
-	"projects",
 	"inspect",
 	"inspect-dark",
 	"changes",

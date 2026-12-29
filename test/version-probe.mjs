@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -94,8 +95,9 @@ export async function checkVersions({ page, dir, find, click, open, waitNode, er
 	};
 	const name = "Signal Bay";
 	const project = join(dir, name);
-	const one = "Liman  · gece";
-	const two = "İkinci işaret";
+	const gallery = process.env.STUDIO_VERSIONS_GALLERY === "1";
+	const one = gallery ? "Night harbor" : "Liman  · gece";
+	const two = gallery ? "New beacon" : "İkinci işaret";
 	const item = (title) => v("item").filter({ hasText: title });
 	await launch();
 	assert.equal(await v("prepare").count(), 0);
@@ -189,12 +191,7 @@ export async function checkVersions({ page, dir, find, click, open, waitNode, er
 	await v("diff").filter({ hasText: "main.tscn" }).waitFor();
 	const mask = dialog.locator("bdi").filter({ hasText: name });
 	await mask.waitFor();
-	await dialog.screenshot({
-		path: process.env.STUDIO_VERSIONS_GALLERY === "1" ? ".cache/gallery/versions.png" : ".cache/ver-compare.png",
-		mask: [mask],
-		maskColor: "#eceeed",
-		animations: "disabled",
-	});
+	await capture(page, dialog, gallery ? ".cache/gallery/versions.png" : ".cache/ver-compare.png", { mask: [mask], maskColor: "#eceeed" });
 	const delta = await v("diff").textContent();
 	assert(
 		(await v("diff").textContent()).includes(hash(current.get("main.tscn"))),

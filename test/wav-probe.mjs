@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -146,12 +147,7 @@ export async function checkWav({ page, dir, find, click, open, waitNode, errors,
 		if (bay) {
 			const mask = dialog.locator("small > bdi").filter({ hasText: name });
 			await mask.waitFor();
-			await dialog.screenshot({
-				path: process.env.STUDIO_WAV_GALLERY === "1" ? ".cache/gallery/wav-review.png" : ".cache/wav-review.png",
-				mask: [mask],
-				maskColor: "#eceeed",
-				animations: "disabled",
-			});
+			await capture(page, dialog, process.env.STUDIO_WAV_GALLERY === "1" ? ".cache/gallery/wav-review.png" : ".cache/wav-review.png", { mask: [mask], maskColor: "#eceeed" });
 			await listen.evaluate((el) => el.click());
 			assert.deepEqual(await readAudio(), initial, "untrusted audition");
 			await listen.dblclick({ delay: 100 });

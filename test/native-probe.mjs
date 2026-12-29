@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -118,7 +119,7 @@ export async function checkNative({ page, dir, find, click, open, waitNode, erro
 	if(process.env.STUDIO_NATIVE_GALLERY){
 		const mask=dialog.locator("bdi").filter({hasText:folder});
 		assert.equal(await mask.count(),2);
-		await dialog.screenshot({path:".cache/gallery/native.png",mask:[mask],maskColor:"#eaecee",animations:"disabled"});
+		await capture(page, dialog, ".cache/gallery/native.png", {mask:[mask], maskColor:"#eaecee"});
 	}
 	await page.setViewportSize({width:390,height:844});
 	await page.evaluate(()=>{

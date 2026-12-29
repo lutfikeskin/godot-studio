@@ -1,3 +1,4 @@
+import { capture } from "./gallery-english.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -161,7 +162,7 @@ export async function checkObj({ page, dir, find, click, open, waitNode, errors,
 	const mask = dialog.locator("small > bdi").filter({ hasText: name });
 	await mask.waitFor();
 	const shot = async (path, color) =>
-		dialog.screenshot({ path, mask: [mask], maskColor: color, animations: "disabled" });
+		capture(page, dialog, path, { mask: [mask], maskColor: color });
 	await shot(
 		process.env.STUDIO_OBJ_GALLERY === "1" ? ".cache/gallery/obj-review.png" : ".cache/obj-review.png",
 		"#eceeed",
