@@ -136,7 +136,12 @@ function field(config: string, name: string) {
 		return "";
 	}
 }
-export async function readProject(input: string, staging?: ReadonlySet<string>, expectedRoot?: string) {
+export async function readProject(
+	input: string,
+	staging?: ReadonlySet<string>,
+	expectedRoot?: string,
+	allowedSources?: ReadonlyMap<string, unknown>,
+) {
 	const folder = await folderAt(input);
 	const root = await lstat(folder, { bigint: true });
 	if (!root.isDirectory() || root.ino === 0n) fail("Bağlantılı klasör açılamaz.");
@@ -189,6 +194,8 @@ export async function readProject(input: string, staging?: ReadonlySet<string>, 
 	const main = field(app, "run/main_scene");
 	const mainUid = main.startsWith("uid://") ? main : undefined;
 	let preferred = main.replace(/^res:\/\//, "");
+	// Renewal must reject new sources before UID lookup opens any scene headers.
+	if (allowedSources && files.some((key) => !allowedSources.has(key))) throw Error();
 	if (mainUid) {
 		let match: string | undefined;
 		const expected = uidIdentity(mainUid);

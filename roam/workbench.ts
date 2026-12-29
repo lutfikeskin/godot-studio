@@ -7,6 +7,7 @@ import {
 	commitBundle,
 	directoryId,
 	fileVersion,
+	mediaVersion,
 	type ProjectRoot,
 } from "./bundle-commit.ts";
 import type { Manifest, ProjectQuery, ReviewPreview, StageFile, SubmitProject } from "./frame-access.ts";
@@ -49,6 +50,7 @@ type Snapshot = ProjectRoot & {
 	mainUid?: string;
 	scene: string;
 	stamp: string;
+	readOnlyIds: Map<string, string>;
 	files: Map<string, File>;
 	images: Map<string, Buffer>;
 	sounds: Map<string, Buffer>;
@@ -66,11 +68,24 @@ function mediaGroup<T>(key: string, images: T, sounds: T, models: T) {
 	throw Error();
 }
 
+// A read-only pin is not proof that a path is writable. Keep these separate
+// from both editable versions and the content-based review stamp.
+const readOnlyId = async (path: string) => (await mediaVersion(path)).join(":");
+
 // The server is the only authority for existing paths. Config is included in
 // the conflict stamp and owner download, never in tool results or draft edits.
 export async function capture(folder: string, scene: string, staging?: ReadonlySet<string>): Promise<Snapshot> {
 	const rootId = await directoryId(folder);
-	const project = await readProject(folder, staging);
+	const readOnlyIds = new Map<string, string>();
+	async function pin<T>(key: string, read: () => Promise<T>) {
+		const path = join(folder, key);
+		const id = await readOnlyId(path);
+		const data = await read();
+		if (id !== (await readOnlyId(path))) throw Error();
+		readOnlyIds.set(key, id);
+		return data;
+	}
+	const project = await pin("project.godot", () => readProject(folder, staging, rootId));
 	const { info, config, settings, mainUid, files: keys } = project;
 	if (info.folder !== folder || !info.scenes.includes(scene)) throw Error();
 	const files = new Map<string, File>();
@@ -83,7 +98,8 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 		if (!clean(key)) throw Error();
 		const path = join(folder, key);
 		const version = editable(key) ? await fileVersion(path) : "";
-		const bytes = await textFile(folder, key, Math.min(remaining, fileLimit));
+		const read = () => textFile(folder, key, Math.min(remaining, fileLimit));
+		const bytes = version ? await read() : await pin(key, read);
 		remaining -= bytes.length;
 		const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 		if (!clean(text) || (version && version !== (await fileVersion(path)))) throw Error();
@@ -103,7 +119,7 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 		const media = new Map<string, Buffer>();
 		for (const key of [...referenced].sort()) {
 			if (!clean(key)) throw Error();
-			const bytes = await binaryFile(folder, key, Math.min(remaining, fileLimit));
+			const bytes = await pin(key, () => binaryFile(folder, key, Math.min(remaining, fileLimit)));
 			remaining -= bytes.length;
 			media.set(key, bytes);
 		}
@@ -134,6 +150,7 @@ export async function capture(folder: string, scene: string, staging?: ReadonlyS
 		viewport: previewSize(config),
 		config,
 		settings,
+		readOnlyIds,
 		files,
 		images,
 		sounds,
@@ -246,35 +263,67 @@ export function archive(s: Snapshot) {
 	for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) entries.set(key, bytes);
 	return pack(entries).toString("base64");
 }
+function sameInventory(s: Snapshot, project: Awaited<ReturnType<typeof readProject>>, targets: ReadonlySet<string>) {
+	if (project.info.folder !== s.folder || !project.settings.equals(s.settings)) return false;
+	const peers = new Set(project.files.filter((key) => !targets.has(key)));
+	for (const key of s.files.keys()) if (!targets.has(key) && !peers.delete(key)) return false;
+	if (peers.size) return false;
+	const media = new Set([...project.images, ...project.sounds, ...project.models]);
+	for (const group of [s.images, s.sounds, s.models]) {
+		for (const key of group.keys()) if (!media.delete(key)) return false;
+	}
+	// A formerly missing dependency can appear without a text edit. Never
+	// open these extra paths or reject unrelated, unused media.
+	if (media.size) {
+		for (const [key, file] of s.files) {
+			for (const dep of dependencies(key, file.text)) if (media.has(dep)) return false;
+		}
+	}
+	return true;
+}
+async function sameContents(s: Snapshot, targets: ReadonlySet<string>) {
+	for (const [key, file] of s.files) {
+		if (targets.has(key)) continue;
+		if (hash(await textFile(s.folder, key, Buffer.byteLength(file.text))) !== file.digest) return false;
+		if (file.version && (await fileVersion(join(s.folder, key))) !== file.version) return false;
+	}
+	for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) {
+		if (!bytes.equals(await binaryFile(s.folder, key, bytes.length))) return false;
+	}
+	return true;
+}
 // Recheck the exact approved inventory around publication. The transaction
 // verifies target bytes and identities separately. A fresh capture of the
 // installed scene alone could silently omit media it no longer references.
 function retainPeers(s: Snapshot): BundlePeers {
-	return async (project, targets) => {
-		if (!project.settings.equals(s.settings)) return false;
-		const peers = new Set(project.files.filter((key) => !targets.has(key)));
-		for (const [key, file] of s.files) {
-			if (targets.has(key)) continue;
-			if (!peers.delete(key)) return false;
-			if (hash(await textFile(s.folder, key, Buffer.byteLength(file.text))) !== file.digest) return false;
-			if (file.version && (await fileVersion(join(s.folder, key))) !== file.version) return false;
-		}
-		if (peers.size) return false;
-		const media = new Set([...project.images, ...project.sounds, ...project.models]);
-		for (const [key, bytes] of [...s.images, ...s.sounds, ...s.models]) {
-			if (!media.delete(key) || !bytes.equals(await binaryFile(s.folder, key, bytes.length))) return false;
-		}
-		// A formerly missing dependency can appear without a text edit. Never
-		// open these extra paths or reject unrelated, unused media.
-		if (media.size) {
-			for (const [key, file] of s.files) {
-				for (const dep of dependencies(key, file.text)) if (media.has(dep)) return false;
-			}
-		}
-		return true;
-	};
+	return async (project, targets) => sameInventory(s, project, targets) && sameContents(s, targets);
 }
 
+// Renewal never resolves new paths into the draft. Re-read only original
+// peers, bracket both passes with inventory checks, then verify identities
+// again in case earlier peers changed while later ones were being read.
+// This is not an atomic snapshot: a writer can still race a path's last check.
+export async function unchanged(s: Snapshot) {
+	const targets = new Set<string>();
+	const inventoryMatches = async () =>
+		sameInventory(s, await readProject(s.folder, undefined, s.rootId, s.files), targets);
+	try {
+		if ((await directoryId(s.folder)) !== s.rootId || !(await inventoryMatches())) return false;
+		for (let pass = 0; pass < 2; pass++) {
+			if ((await directoryId(s.folder)) !== s.rootId || !(await sameContents(s, targets))) return false;
+		}
+		if (!(await inventoryMatches())) return false;
+		for (const [key, file] of s.files) {
+			if (file.version && (await fileVersion(join(s.folder, key))) !== file.version) return false;
+		}
+		for (const [key, id] of s.readOnlyIds) {
+			if ((await readOnlyId(join(s.folder, key))) !== id) return false;
+		}
+		return (await directoryId(s.folder)) === s.rootId;
+	} catch {
+		return false;
+	}
+}
 export async function saveBundle(bundle: Bundle, valid: () => boolean, version?: string) {
 	const { folder, scene, stamp } = bundle;
 	return commitBundle(
@@ -405,9 +454,11 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 			return { error: "Not an editable file or valid new root key." };
 		if (!f && [...files().keys()].some((n) => n !== key && n.toLowerCase() === key.toLowerCase()))
 			return { error: "File name collision." };
-		if (mode === "reset") draft.delete(key);
-		else {
-			if (!body || body.length > 48000) return { error: "Missing or oversized body." };
+		if (mode === "reset") {
+			if (!draft.has(key)) return { status: "unchanged", revision, changed: [...draft.keys()] };
+			draft.delete(key);
+		} else {
+			if (typeof body !== "string" || body.length > 48000) return { error: "Missing or oversized body." };
 			let after: string;
 			try {
 				if (mode === "scene" && key.endsWith(".tscn")) after = buildScene(source, JSON.parse(body));
@@ -432,6 +483,7 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 							: "Invalid JSON for operation.",
 				};
 			}
+			if (after === source) return { status: "unchanged", revision, changed: [...draft.keys()] };
 			if (!after.trim() || !clean(after) || Buffer.byteLength(after) > fileLimit)
 				return { error: "Invalid text, hidden controls or file size limit." };
 			if (
@@ -560,6 +612,7 @@ export function workbench(s: Snapshot, launchBridge: ReadonlyMap<string, Buffer>
 		playPack,
 		uidIssue,
 		revision: () => revision,
+		changed: () => [...draft.keys()],
 		main: s.main,
 		hasScene: (key: string) => key.endsWith(".tscn") && bodyOf(key) !== undefined,
 	};

@@ -30,6 +30,8 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:png-files` · `npm run test:png` | PNG format, native texture and placement, two-file transactions, quota and permission checks; WebGL pixels, explicit reload, ZIP, Undo and a real draft trial |
 | `npm run test:wav-files` | PCM validation, stream remaps, static dependency discovery, native players, import, Undo and mixed-media scope checks |
 | `npm run test:wav-web` · `npm run test:wav` | Offline mixer in 2D/3D, input and completion, explicit Sample rejection; owner review, muted audition and cancellation, trial consent, ZIP and Undo |
+| `npm run test:task-files` | Deterministic renewal deadlines, activity, races and private metadata. `test:auto-worker` also checks task renewal and expiry using isolated Pi. |
+| `npm run test:task` | Real WebGL failure → edit → owner renewal → fresh opt-ins → pass → Undo. Set `STUDIO_TASK_GALLERY=1` to capture only the task details panel. |
 | `npm run test:auto-desk` | Real disposable bundle transactions: arming, cancellation, exact receipt and Undo, peer saves during installation and scanner capacity. |
 | `npm run test:auto-worker` | Real isolated Pi server with scripted worker, synthetic trial messages, multiple sign-ins and grant loss. This checks protocol, **not** gameplay. See the CI job for the source-only bridge fixture. |
 | `npm run test:auto` | Real Godot WebGL game with player input, private quote, bilingual consent, failed and passing observations, automatic write, explicit reopen and disk Undo. Use `STUDIO_AUTO_GALLERY=1` to refresh the masked receipt capture. |

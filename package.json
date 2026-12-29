@@ -30,6 +30,8 @@
     "test:version-vault": "node --test --test-isolation=none test/version-vault.test.ts",
     "test:version-store": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=90000 test/version-store.test.ts",
     "test:versions": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --versions",
+    "test:task-files": "node --test --test-isolation=none test/task-run.test.mjs test/task-disk.test.mjs",
+    "test:task": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --task",
     "test:auto-desk": "node --test --test-isolation=none test/auto-desk.test.mjs test/auto-peers.test.mjs",
     "test:auto-worker": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=90000 --test-concurrency=1 test/auto-worker.test.mjs",
     "test:auto": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --auto",

@@ -367,6 +367,10 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 		assert((await scope.allow({ ticket: manifest.ticket, thing }, owner)).grant);
 		return manifest;
 	}
+	async function enable(ticket, permissions = {}) {
+		const { task } = JSON.parse(await scope.readTrial({ ticket }, owner));
+		return { ticket, enable: true, window: task.window, ...permissions };
+	}
 	function start(frames) {
 		const plan = JSON.stringify([{ op: "check", path: ".", property: "exists", value: true, cmp: "eq", ms: 0 }]);
 		const result = projects.call(
@@ -387,16 +391,15 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 	assert.equal((await scope.download({ ticket }, agent)).zip, undefined);
 	const { zip } = await scope.download({ ticket }, owner);
 	assert.deepEqual(unpack(Buffer.from(zip, "base64")).get(model), obj());
-	const enable = { ticket, enable: true };
 	for (const allowObj of [undefined, false, 1, "true"])
-		assert.equal(await scope.testing({ ...enable, allowObj }, owner), false);
-	assert.equal(await scope.testing({ ...enable, allowObj: true }, agent), false);
-	assert.equal(await scope.visuals(enable, owner), false);
+		assert.equal(await scope.testing(await enable(ticket, { allowObj }), owner), false);
+	assert.equal(await scope.testing(await enable(ticket, { allowObj: true }), agent), false);
+	assert.equal(await scope.visuals(await enable(ticket), owner), false);
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing({ ...enable, allowObj: true }, owner), true);
+	assert.equal(await scope.testing(await enable(ticket, { allowObj: true }), owner), true);
 	assert.match(start([0]).error, /frame sharing/);
 	assert.equal(start().state, "queued");
-	assert.equal(await scope.testing(enable, owner), false);
+	assert.equal(await scope.testing(await enable(ticket), owner), false);
 	assert.match(start().error, /permission/);
 	assert.equal(await scope.close({ ticket }, owner), true);
 	addMedia(put);
@@ -404,12 +407,12 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 	assert.deepEqual(mixed.objs, [model]);
 	assert.deepEqual(mixed.pngs, ["dot.png"]);
 	assert.deepEqual(mixed.wavs, ["zero.wav"]);
-	const all = { ticket: mixed.ticket, enable: true, allowPng: true, allowWav: true, allowObj: true };
-	assert.equal(await scope.testing({ ...all, ticket }, owner), false);
+	const all = { allowPng: true, allowWav: true, allowObj: true };
+	assert.equal(await scope.testing(await enable(mixed.ticket, { ...all, ticket }), owner), false);
 	for (const key of ["allowObj", "allowPng", "allowWav"])
-		assert.equal(await scope.testing({ ...all, [key]: false }, owner), false);
+		assert.equal(await scope.testing(await enable(mixed.ticket, { ...all, [key]: false }), owner), false);
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing(all, owner), true);
+	assert.equal(await scope.testing(await enable(mixed.ticket, all), owner), true);
 	assert.equal(start().state, "queued");
 	assert.equal(await scope.testing({ ticket: mixed.ticket, enable: false }, owner), true);
 	assert.match(start().error, /permission/);
@@ -417,9 +420,6 @@ test("project tests require explicit, snapshot-bound OBJ consent separate from i
 	put(main, '[gd_scene format=3]\n[node name="Root" type="Node3D"]\n');
 	const unused = await share();
 	assert(!("objs" in unused));
-	assert.equal(
-		await scope.testing({ ticket: unused.ticket, enable: true, allowPng: true, allowWav: true }, owner),
-		true,
-	);
+	assert.equal(await scope.testing(await enable(unused.ticket, { allowPng: true, allowWav: true }), owner), true);
 	assert.equal(start().state, "queued");
 });

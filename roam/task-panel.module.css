@@ -1,0 +1,70 @@
+.panel {
+	flex: none;
+	min-width: 0;
+	padding: var(--pad);
+	border-radius: var(--radius);
+	background: var(--well);
+	font: var(--small);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.panel summary {
+	font-weight: var(--emphasis);
+	color: var(--accent);
+}
+.panel summary span {
+	color: var(--text);
+}
+.panel :is(summary, ol, ul):focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+.progress,
+.permission {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--gap);
+	margin-top: var(--pad);
+}
+.progress :is(ul, ol) {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow: auto;
+}
+.progress ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--xs);
+	margin-top: var(--xs);
+	max-height: 13dvh;
+}
+.progress ul li {
+	padding: var(--xs) var(--gap);
+	background: var(--paper);
+	border-radius: var(--radius);
+}
+.progress ol {
+	max-height: 22dvh;
+}
+.progress ol li {
+	display: grid;
+	grid-template-columns: 5ch minmax(0, 1fr);
+	gap: var(--gap);
+	padding-block: var(--xs);
+	border-top: 1px solid var(--edge);
+}
+.progress ol span {
+	color: var(--muted);
+}
+.progress small {
+	display: block;
+}
+.permission {
+	padding-top: var(--pad);
+	border-top: 1px solid var(--edge);
+}
+.permission > button {
+	justify-self: start;
+	max-width: 100%;
+}

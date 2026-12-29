@@ -144,19 +144,27 @@ export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
 export const ProjectScope = studioPlugin.remote("project-scope", {
-	version: 6,
+	version: 7,
 	params: { session: SessionId, view: grant },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { trial: str() },
 	methods: {
 		readTrial: method(obj({ ticket: grant }), str()),
-		automation: method(obj({ ticket: grant, enable: bool() }), bool()),
+		renew: method(obj({ ticket: grant, epoch: grant, revision: grant }), bool()),
+		automation: method(obj({ ticket: grant, enable: bool(), window: opt(grant) }), bool()),
 		testing: method(
-			obj({ ticket: grant, enable: bool(), allowPng: opt(bool()), allowWav: opt(bool()), allowObj: opt(bool()) }),
+			obj({
+				ticket: grant,
+				enable: bool(),
+				window: opt(grant),
+				allowPng: opt(bool()),
+				allowWav: opt(bool()),
+				allowObj: opt(bool()),
+			}),
 			bool(),
 		),
-		visuals: method(obj({ ticket: grant, enable: bool() }), bool()),
+		visuals: method(obj({ ticket: grant, enable: bool(), window: opt(grant) }), bool()),
 		picture: method(obj({ ...job, index }), PictureResult),
 		begin: method(
 			obj(job),

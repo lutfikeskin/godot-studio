@@ -37,7 +37,7 @@ const changesTest=process.argv[2]==="--changes";
 const pngTest=process.argv[2]==="--png";
 const wavTest=process.argv[2]==="--wav";
 const versionTest=process.argv[2]==="--versions";
-const autoTest=process.argv[2]==="--auto";
+const autoTest=process.argv[2]==="--auto"||process.argv[2]==="--task";
 const nativeGate=process.argv[2]==="--native-gate";
 const nativeTest=process.argv[2]==="--native"||nativeGate;
 // Integration tests must never opt a private Pi into a real desktop launch.

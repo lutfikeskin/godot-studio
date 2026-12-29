@@ -199,13 +199,35 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 			assert.equal(read(await ref.project({ at, query: { key } }, c)).text, after);
 			const submit = async (auto) => read(await ref.submit({ at, edit: { revision, summary, auto } }, c));
 			assert.match((await submit(project.auto)).error, /fresh passing/);
+			let token = project.auto;
+			if (process.argv[2] === "--task") {
+				token = await (await import("./task-probe.mjs")).continueTask({
+					page,
+					find,
+					click,
+					chooser,
+					arm,
+					revision,
+					after,
+					submit,
+					token,
+					project: async () => read(await ref.project({ at, query: { key } }, c)),
+					stage: async (body) => {
+						const updated = read(await ref.stage({ at, edit: { key, revision, mode: "file", body } }, c));
+						assert.equal(updated.status, "staged-in-memory", updated.error);
+						revision = updated.revision;
+						return revision;
+					},
+				});
+				assert.deepEqual(disk(), initial);
+			}
 			const passed = await run();
 			assert.equal(passed.state, "passed");
 			assert.equal(passed.observations[0].actual, 208);
 			assert(passed.observations[2].actual >= 263);
 			assert.match((await submit(undefined)).error, /permission/);
 			assert.deepEqual(disk(), initial);
-			const applied = await submit(project.auto);
+			const applied = await submit(token);
 			assert.equal(applied.status, "applied-auto", applied.error);
 			assert.equal(applied.test, passed.id);
 			assert.deepEqual(applied.files, [key]);

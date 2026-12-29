@@ -307,9 +307,13 @@ test("explicit frame: Pi agent access, isolation, exact node IDs, invalidation",
                return JSON.parse((await tools.lutfy__godot__frame__playtest({... ${JSON.stringify(testArg)},revision})).data);
             `;
             assert.match(await ask(h,requestTest),/permission required/);
-            assert.equal(await scope.testing({ticket:"wrong",enable:true},ctx),false);
-            assert.equal(await scope.testing({ticket:first,enable:true},ctx),true);
-            assert.equal(await scope.testing({ticket:first,enable:true},ctx),false);
+            const enableTest=async (ticket=first)=>{
+                const {task}=JSON.parse(await scope.readTrial({ticket:first},ctx));
+                return scope.testing({ticket,enable:true,window:task.window},ctx);
+            };
+            assert.equal(await enableTest("wrong"),false);
+            assert.equal(await enableTest(),true);
+            assert.equal(await enableTest(),false);
             await blocked("write",payload);
             const launched=await ask(h,requestTest);
             assert.match(launched,/queued/);

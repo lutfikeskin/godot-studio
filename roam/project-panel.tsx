@@ -20,10 +20,17 @@ import { useLanguage } from "./locale.tsx";
 import { permissionCopy } from "./permission-copy.ts";
 import { closeOnPendingEscape, requireNewPress } from "./review-view.tsx";
 import s from "./studio.module.css";
+import { taskCopy } from "./task-copy.ts";
+import { TaskPanel } from "./task-panel.tsx";
 import { deliver, type Testing } from "./trial.ts";
 import { Evidence, TrialRunner } from "./trial-view.tsx";
 
-type Task = "preview" | "enable" | "testing" | "visuals" | "automation" | "peek" | "zip";
+type Task = "preview" | "enable" | "testing" | "visuals" | "automation" | "peek" | "zip" | "renew";
+// Durations come from the server. Anchor every countdown and consent
+// check to monotonic client time, not the browser's adjustable date.
+const clock = () => Math.floor(performance.now());
+const windowMs = 15 * 60 * 1000;
+const lifetimeMs = 3 * windowMs;
 type Reduction = "testing" | "visuals" | "automation" | "stop";
 const FILTER = { kind: FrameKind } as const;
 const READ = [] as const;
@@ -50,12 +57,14 @@ function pathList(keys: string[]) {
 function AutoConsent({
 	folder,
 	scene,
+	token,
 	disabled,
 	pending,
 	enable,
 }: {
 	folder: string;
 	scene: string;
+	token?: string;
 	disabled: boolean;
 	pending: boolean;
 	enable: () => void;
@@ -63,17 +72,18 @@ function AutoConsent({
 	const lang = useLanguage();
 	const t = autoCopy[lang];
 	const details = useRef<HTMLDetailsElement>(null);
-	const [checked, agree] = useState(false);
+	const [accepted, agree] = useState<string>();
+	const checked = !disabled && !!token && accepted === token;
 	useLayoutEffect(() => {
-		if (disabled) agree(false);
-	}, [disabled]);
+		if (!checked) agree(undefined);
+	}, [checked]);
 	return (
 		<details
 			ref={details}
 			className={s.testConsent}
 			data-testid="auto-details"
 			onToggle={(event) => {
-				if (!event.currentTarget.open) agree(false);
+				if (!event.currentTarget.open) agree(undefined);
 			}}
 		>
 			<summary>{t.details}</summary>
@@ -91,7 +101,12 @@ function AutoConsent({
 			{disabled && !pending && <p>{t.unavailable}</p>}
 			<SelectionControlAndLabel
 				control={
-					<Checkbox.Root data-testid="auto-consent" checked={checked} disabled={disabled} onCheckedChange={agree}>
+					<Checkbox.Root
+						data-testid="auto-consent"
+						checked={checked}
+						disabled={disabled}
+						onCheckedChange={(value) => agree(value ? token : undefined)}
+					>
 						<Checkbox.Indicator />
 					</Checkbox.Root>
 				}
@@ -103,7 +118,7 @@ function AutoConsent({
 					hierarchy="tertiary"
 					disabled={pending}
 					onClick={() => {
-						agree(false);
+						agree(undefined);
 						if (details.current) {
 							details.current.open = false;
 							details.current.querySelector("summary")?.focus();
@@ -120,7 +135,7 @@ function AutoConsent({
 					pending={pending}
 					onClick={() => {
 						if (!checked || disabled || !details.current?.open) return;
-						agree(false);
+						agree(undefined);
 						enable();
 					}}
 				>
@@ -170,13 +185,13 @@ function ProjectAccess({
 	const list = useThings(session, FILTER);
 	const marker = list.kind === "ready" ? list.rows.find((r) => r.from === null && !r.hidden) : undefined;
 	const [manifest, show] = useState<Manifest>();
-	const [active, set] = useState<{ grant: string; until: number }>();
-	const [now, tick] = useState(Date.now);
+	const [active, set] = useState<{ grant: string; until: number; limit: number; renewals: number }>();
+	const [now, tick] = useState(clock);
 	const [pending, lock] = useState<Task>();
 	const [reducing, reduce] = useState<Partial<Record<Reduction, boolean>>>({});
 	const [revokeFailed, warn] = useState(false);
 	const busy = !!pending || Object.values(reducing).some(Boolean);
-	const [message, say] = useState<keyof typeof t.notices | "automation" | { issue: string }>();
+	const [message, say] = useState<keyof typeof t.notices | "automation" | "renew" | { issue: string }>();
 	const [managing, manage] = useState(false);
 	const [file, select] = useState<{ key: string; text: string; uses: string[]; usedBy: string[] }>();
 	const [consent, agree] = useState(false);
@@ -193,14 +208,32 @@ function ProjectAccess({
 	const reviewCurrent = useContext(ReviewCurrent);
 	const ticket = sharing ? manifest?.ticket : undefined;
 	const trialTick = JSON.stringify([held.data.trial, status?.armed, status?.auto]);
-	const trial = usePrivateSnapshot<Testing>(ticket, trialTick, async () => {
+	const trial = usePrivateSnapshot<Testing & { requestedAt: number }>(ticket, trialTick, async () => {
 		if (!ticket) return;
+		const requestedAt = clock();
 		const reply = await action.overlap((c) => held.plain.readTrial({ ticket }, c));
-		if (reply.kind === "done") return reply.value ? JSON.parse(reply.value) : noTests;
+		if (reply.kind === "done") return { ...(reply.value ? JSON.parse(reply.value) : noTests), requestedAt };
 	});
 	const tests = trial.value ?? noTests;
+	const task = tests.task;
+	const grant = status?.project;
+	// Anchor server durations at request start, not receipt. Only a newer
+	// confirmed renewal can move the deadline later, never an ordinary tick.
+	useLayoutEffect(() => {
+		if (!trial.current || !trial.value?.task || !grant) return;
+		const { task, requestedAt } = trial.value;
+		tick(clock());
+		set((prior) => {
+			if (!prior || prior.grant !== grant || task.renewals < prior.renewals) return prior;
+			const limit = Math.min(prior.limit, requestedAt + task.limitMs);
+			const deadline = Math.min(limit, requestedAt + Math.min(windowMs, task.remainingMs));
+			const until = task.renewals > prior.renewals ? deadline : Math.min(prior.until, deadline);
+			return { grant, limit, until, renewals: task.renewals };
+		});
+	}, [grant, trial.current, trial.value]);
 	const job = tests.latest;
-	const current = reviewCurrent && trial.current;
+	const current = reviewCurrent && trial.current && !!task?.window;
+	const consentWindow = useRef<string | undefined>(undefined);
 	useLayoutEffect(() => {
 		if (!status) {
 			manage(false);
@@ -208,12 +241,13 @@ function ProjectAccess({
 			say(undefined);
 		}
 		if (!reviewCurrent) agree(false);
-		if (!current) {
+		if (!current || consentWindow.current !== task?.window) {
+			consentWindow.current = task?.window;
 			agreePng(false);
 			agreeWav(false);
 			agreeObj(false);
 		}
-	}, [reviewCurrent, current, status]);
+	}, [reviewCurrent, current, status, task?.window]);
 	// Pi caches idle held references. Close this specific ticket explicitly
 	// on leaving Inspect, changing session or removing the project panel.
 	const leave = useRef<(() => void) | undefined>(undefined);
@@ -248,10 +282,10 @@ function ProjectAccess({
 	}, [jobId, canSend]);
 	useEffect(() => {
 		if (!sharing) return;
-		const timer = setInterval(() => tick(Date.now()), 1000);
+		const timer = setInterval(() => tick(clock()), 1000);
 		return () => clearInterval(timer);
 	}, [sharing]);
-	const seconds = active ? Math.max(0, Math.ceil((active.until - now) / 1000)) : 0;
+	const seconds = active ? Math.max(0, Math.floor((active.until - now) / 1000)) : 0;
 	// Auto is consumed before the transaction starts. Keep revocation within
 	// reach until the transaction settles, including on the last test.
 	const writing = sharing && status?.busy && !status.pending;
@@ -279,7 +313,7 @@ function ProjectAccess({
 		try {
 			await task();
 		} catch {
-			say(name === "automation" ? "automation" : "unverified");
+			say(name === "automation" || name === "renew" ? name : "unverified");
 		} finally {
 			lock(undefined);
 		}
@@ -325,11 +359,32 @@ function ProjectAccess({
 				thing = made.value.thing;
 			}
 			const input = { ticket: manifest.ticket, thing };
+			const start = clock();
 			const res = await action.overlap((c) => held.plain.allow(input, c));
 			if (res.kind !== "done" || !res.value.grant) throw Error();
-			tick(Date.now());
-			set({ grant: res.value.grant, until: Date.now() + res.value.seconds * 1000 });
+			tick(clock());
+			set({
+				grant: res.value.grant,
+				until: start + Math.min(windowMs, res.value.seconds * 1000),
+				limit: start + lifetimeMs,
+				renewals: 0,
+			});
 			agree(false);
+		});
+	}
+	function renewalBlock() {
+		if (!current || !sharing || !managing || !status?.armed || !status.desk || !task) return "unknown";
+		if (!seconds || task.remainingMs <= 0) return "expired";
+		if (task.limitMs <= task.remainingMs) return "limit";
+		if (tests.enabled) return "tests";
+		if (busy || status.busy || status.pending || status.undo || status.auto || tests.visuals) return "busy";
+	}
+	function renew() {
+		if (!ticket || !active || !task || renewalBlock() || !dialog.current?.open || active.until <= clock()) return;
+		const input = { ticket, epoch: task.epoch, revision: task.revision };
+		void runTask("renew", async () => {
+			const reply = await action.overlap((c) => held.plain.renew(input, c));
+			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
 	function testCheckbox(label: string, checked: boolean, onCheckedChange: (checked: boolean) => void) {
@@ -355,6 +410,7 @@ function ProjectAccess({
 		const input = {
 			ticket: manifest.ticket,
 			enable: true,
+			window: task.window,
 			...(hasPng ? { allowPng: pngConsent } : {}),
 			...(hasWav ? { allowWav: wavConsent } : {}),
 			...(hasObj ? { allowObj: objConsent } : {}),
@@ -368,16 +424,20 @@ function ProjectAccess({
 		});
 	}
 	function enableAuto() {
-		if (!sharing || !manifest || !canEnableAuto || !dialog.current?.open || active.until <= Date.now()) return;
+		if (!sharing || !manifest || !canEnableAuto || !dialog.current?.open || active.until <= clock()) return;
 		void runTask("automation", async () => {
-			const reply = await action.overlap((c) => held.plain.automation({ ticket: manifest.ticket, enable: true }, c));
+			const reply = await action.overlap((c) =>
+				held.plain.automation({ ticket: manifest.ticket, enable: true, window: task.window }, c),
+			);
 			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
 	function allowVisuals() {
 		if (!manifest || !current) return;
 		void runTask("visuals", async () => {
-			const reply = await action.overlap((c) => held.plain.visuals({ ticket: manifest.ticket, enable: true }, c));
+			const reply = await action.overlap((c) =>
+				held.plain.visuals({ ticket: manifest.ticket, enable: true, window: task.window }, c),
+			);
 			if (reply.kind !== "done" || !reply.value) throw Error();
 		});
 	}
@@ -665,7 +725,8 @@ function ProjectAccess({
 										<small>{t.preparing}</small>
 									)
 								) : (
-									<details className={s.testConsent}>
+									// Rotating a permission token disarms the checkboxes, not the disclosure.
+									<details key={task?.renewals} className={s.testConsent}>
 										<summary>{t.testing(tests.enabled)}</summary>
 										<p data-selectable="">{t.testTerms}</p>
 										{hasPng && (
@@ -744,7 +805,8 @@ function ProjectAccess({
 									) : (
 										tests.enabled && (
 											<AutoConsent
-												key={`${active.grant}:${lang}:${jobId}`}
+												key={`${active.grant}:${lang}:${task?.renewals}:${jobId}`}
+												token={task?.window}
 												folder={at.folder}
 												scene={manifest.scene}
 												disabled={!canEnableAuto}
@@ -780,6 +842,18 @@ function ProjectAccess({
 										{t.addBrief}
 									</Button>
 								</Stack>
+								{managing && task && (
+									<TaskPanel
+										key={`${active.grant}:${lang}`}
+										task={task}
+										testing={tests.enabled}
+										elapsed={Math.max(0, Math.floor((lifetimeMs - active.limit + now) / 1000))}
+										remaining={seconds}
+										blocked={renewalBlock()}
+										pending={pending === "renew"}
+										renew={renew}
+									/>
+								)}
 							</>
 						) : (
 							<>
@@ -842,7 +916,13 @@ function ProjectAccess({
 				)}
 				{message && message !== "automation" && (
 					<ErrorLine
-						text={typeof message === "string" ? t.notices[message] : localizeIssue(message.issue, lang)}
+						text={
+							message === "renew"
+								? taskCopy[lang].unverified
+								: typeof message === "string"
+									? t.notices[message]
+									: localizeIssue(message.issue, lang)
+						}
 					/>
 				)}
 			</dialog>

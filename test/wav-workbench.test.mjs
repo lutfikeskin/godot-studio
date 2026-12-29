@@ -400,6 +400,10 @@ test("owner WAV consent is explicit, snapshot-bound and independent of PNG and f
 		assert((await scope.allow({ ticket: manifest.ticket, thing }, owner)).grant);
 		return manifest;
 	}
+	async function enable(ticket, permissions = {}) {
+		const { task } = JSON.parse(await scope.readTrial({ ticket }, owner));
+		return { ticket, enable: true, window: task.window, ...permissions };
+	}
 	function start(frames) {
 		const plan = JSON.stringify([{ op: "check", path: ".", property: "exists", value: true, cmp: "eq", ms: 0 }]);
 		const result = projects.call(
@@ -420,16 +424,15 @@ test("owner WAV consent is explicit, snapshot-bound and independent of PNG and f
 	assert.equal((await scope.download({ ticket }, agent)).zip, undefined);
 	const { zip } = await scope.download({ ticket }, owner);
 	assert(unpack(Buffer.from(zip, "base64")).get(sound).equals(wav()));
-	const enable = { ticket, enable: true };
 	for (const allowWav of [undefined, false, 1, "true"])
-		assert.equal(await scope.testing({ ...enable, allowWav }, owner), false);
-	assert.equal(await scope.testing({ ...enable, allowWav: true }, agent), false);
-	assert.equal(await scope.visuals(enable, owner), false);
+		assert.equal(await scope.testing(await enable(ticket, { allowWav }), owner), false);
+	assert.equal(await scope.testing(await enable(ticket, { allowWav: true }), agent), false);
+	assert.equal(await scope.visuals(await enable(ticket), owner), false);
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing({ ...enable, allowWav: true }, owner), true);
+	assert.equal(await scope.testing(await enable(ticket, { allowWav: true }), owner), true);
 	assert.match(start([0]).error, /frame sharing/);
 	assert.equal(start().state, "queued");
-	assert.equal(await scope.testing(enable, owner), false);
+	assert.equal(await scope.testing(await enable(ticket), owner), false);
 	assert.match(start().error, /permission/);
 	assert.equal(await scope.close({ ticket }, owner), true);
 	put(texture, pixel);
@@ -437,12 +440,12 @@ test("owner WAV consent is explicit, snapshot-bound and independent of PNG and f
 	const mixed = await share();
 	assert.deepEqual(mixed.pngs, [texture]);
 	assert.deepEqual(mixed.wavs, [sound]);
-	const both = { ticket: mixed.ticket, enable: true, allowPng: true, allowWav: true };
-	assert.equal(await scope.testing({ ...both, ticket }, owner), false);
-	assert.equal(await scope.testing({ ...both, allowPng: false }, owner), false);
-	assert.equal(await scope.testing({ ...both, allowWav: false }, owner), false);
+	const both = { allowPng: true, allowWav: true };
+	assert.equal(await scope.testing(await enable(mixed.ticket, { ...both, ticket }), owner), false);
+	assert.equal(await scope.testing(await enable(mixed.ticket, { ...both, allowPng: false }), owner), false);
+	assert.equal(await scope.testing(await enable(mixed.ticket, { ...both, allowWav: false }), owner), false);
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing(both, owner), true);
+	assert.equal(await scope.testing(await enable(mixed.ticket, both), owner), true);
 	assert.equal(start().state, "queued");
 	assert.equal(await scope.testing({ ticket: mixed.ticket, enable: false }, owner), true);
 	assert.match(start().error, /permission/);
@@ -452,6 +455,6 @@ test("owner WAV consent is explicit, snapshot-bound and independent of PNG and f
 	const text = await share();
 	assert(!("wavs" in text) && !("pngs" in text));
 	assert.equal(reads, 2);
-	assert.equal(await scope.testing({ ticket: text.ticket, enable: true }, owner), true);
+	assert.equal(await scope.testing(await enable(text.ticket), owner), true);
 	assert.equal(start().state, "queued");
 });

@@ -57,7 +57,8 @@ jobs:
           npm run test:version-store
           npm run test:native-files
           npm run test:auto-desk
-      - name: Isolated owner and worker Auto protocol
+          npm run test:task-files
+      - name: Isolated owner and worker Auto and task protocols
         run: |
           # The protocol fixture assembles real draft packs, not a Web export.
           mkdir -p roam/dist/bridge

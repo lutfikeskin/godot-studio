@@ -241,7 +241,8 @@ export function serveFrames(
 				},
 				project: async ({ at, query }) => {
 					if (caller.kind !== "agent" || caller.session !== workspace) return refused;
-					return projects.call(caller.session, thing, at, (w, lease, tests) => ({
+					return projects.call(caller.session, thing, at, (w, lease, tests, task) => ({
+						task: task.agent(),
 						...w.project(query),
 						auto: reviews.auto(caller.session, lease),
 						testing: tests.info(),
@@ -265,9 +266,12 @@ export function serveFrames(
 						caller.session,
 						thing,
 						at,
-						(w, _, tests) => {
+						(w, _, tests, task) => {
 							const result = w.stage(edit);
-							if ("revision" in result) tests.changed();
+							if ("revision" in result && result.status === "staged-in-memory") {
+								task.edit(w.revision(), edit.key);
+								tests.changed();
+							}
 							return result;
 						},
 						true,
