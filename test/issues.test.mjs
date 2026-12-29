@@ -55,6 +55,7 @@ test("launch, frame, scene tree and saved trial failures use exact Studio messag
 		["Frame sharing was revoked.", "Kare paylaşımı izni kaldırıldı."],
 		["Malformed test evidence.", "Test verileri geçersiz."],
 		["Playtest frame unavailable.", "Oyun testi karesi alınamadı."],
+		["Drive requires an observable, unmet condition.", "Hedef gözlemlenebilir olmalı ve tuşlara basmadan önce koşul henüz karşılanmamış olmalı."],
 	]) {
 		assert.equal(localizeIssue(raw, "tr"), turkish);
 		assert.equal(localizeIssue(raw, "en"), raw);

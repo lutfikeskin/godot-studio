@@ -21,9 +21,11 @@ function instruction(step: Step, t: EvidenceCopy) {
 			return `${step.key} · ${step.ms} ms`;
 		case "click":
 			return t.click(step.x, step.y);
+		case "drive":
 		case "check": {
 			const operator = step.cmp === "contains" ? t.contains : compare[step.cmp];
-			return `${step.path} · ${step.property} ${operator} ${JSON.stringify(step.value)}`;
+			const condition = `${step.path} · ${step.property} ${operator} ${JSON.stringify(step.value)}`;
+			return step.op === "drive" ? t.drive(step.keys.join(" + "), condition, step.ms) : condition;
 		}
 	}
 }
@@ -39,12 +41,13 @@ export function Evidence({
 }) {
 	const lang = useLanguage();
 	const t = evidenceCopy[lang];
+	const playtest = test.steps.some((step) => step.op === "press" || step.op === "click" || step.op === "drive");
 	return (
 		<details className={s.evidence} data-trial-state={test.state}>
 			<summary>
 				{previous ? `${t.previous} · ` : ""}
-				{test.steps.some((step) => step.op === "press" || step.op === "click") ? t.playtest : t.stateCheck} ·{" "}
-				{t.titles[test.state]} · {test.observations.length}/{test.steps.length}
+				{playtest ? t.playtest : t.stateCheck} · {t.titles[test.state]} · {test.observations.length}/
+				{test.steps.length}
 			</summary>
 			<small data-selectable="">
 				{test.scene} · {t.revision(test.revision.slice(0, 8))} · {t.stepCount(test.steps.length)}
@@ -64,7 +67,10 @@ export function Evidence({
 							{instruction(step, t)}
 							{seen && (
 								<div>
-									{seen.elapsed} ms{step.op === "check" && ` · ${t.observed(JSON.stringify(seen.actual))}`}
+									{seen.elapsed} ms
+									{step.op === "drive" && ` · ${t.before(JSON.stringify(seen.before))}`}
+									{(step.op === "drive" || step.op === "check") &&
+										` · ${t.observed(JSON.stringify(seen.actual))}`}
 								</div>
 							)}
 						</li>
@@ -198,6 +204,7 @@ export function TrialRunner({
 					!test.frames ||
 					test.frames[captures.length] !== index ||
 					index !== observations.length ||
+					test.steps[index]?.op !== "check" ||
 					!validRgb(width, height, rgb)
 				)
 					return stop("Geçersiz veya beklenmeyen oyun görüntüsü.");
@@ -207,7 +214,12 @@ export function TrialRunner({
 			if (data.type === "step") {
 				const { index, elapsed } = data;
 				if (test.frames?.[captures.length] === index) return stop("İstenen oyun görüntüsü alınamadı.");
-				const sample = { index, elapsed, ...(Object.hasOwn(data, "actual") ? { actual: data.actual } : {}) };
+				const sample = {
+					index,
+					elapsed,
+					...(Object.hasOwn(data, "before") ? { before: data.before } : {}),
+					...(Object.hasOwn(data, "actual") ? { actual: data.actual } : {}),
+				};
 				try {
 					const result = assess(test.steps, [...observations, sample]);
 					observations.push(sample);

@@ -98,20 +98,25 @@ func rendered_frame() -> Image:
 const run = "headless-1";
 const check = (path, property, value, cmp = "eq", ms = 0) => ({ op: "check", path, property, cmp, value, ms });
 const press = (key, ms = 40) => ({ op: "press", key, ms });
+const drive = (keys, condition, ms = 2000) => ({ ...condition, op: "drive", keys, ms });
 
-function launch(steps, expectedResult = "passed", { frames, simulate = false } = {}) {
+function launch(steps, expectedResult = "passed", { frames, simulate = false, game, fixedFps } = {}) {
 	mkdirSync(".cache", { recursive: true });
 	const dir = mkdtempSync(resolve(".cache/input-"));
 	try {
 		copyFileSync("bridge/playtest.gd", join(dir, "playtest.gd"));
-		copyFileSync("test/input-test.gd", join(dir, "game.gd"));
+		if (game) writeFileSync(join(dir, "game.gd"), game);
+		else copyFileSync("test/input-test.gd", join(dir, "game.gd"));
 		writeFileSync(join(dir, "project.godot"), project);
 		writeFileSync(join(dir, "game.tscn"), scene);
 		writeFileSync(join(dir, "transport.gd"), simulate ? transport + readback : transport);
 		writeFileSync(join(dir, "start.json"), JSON.stringify({ op: "start", channel: "host.1", run, steps, frames }));
 		const result = spawnSync(
 			godot,
-			["--headless", "--audio-driver", "Dummy", "--path", dir, "--log-file", join(dir, "run.log"), "--quit-after", "600"],
+			[
+				"--headless", "--audio-driver", "Dummy", "--path", dir, "--log-file", join(dir, "run.log"), "--quit-after", "600",
+				...(fixedFps ? ["--fixed-fps", String(fixedFps)] : []),
+			],
 			{ cwd: dir, encoding: "utf8", timeout: 10000, windowsHide: true, maxBuffer: 3000000 },
 		);
 		if (result.error) throw result.error;
@@ -138,7 +143,7 @@ function launch(steps, expectedResult = "passed", { frames, simulate = false } =
 			return [observation];
 		});
 		if (expectedResult !== "error") assert.equal(assess(steps, observations), expectedResult, log);
-		return { packets, keys: records("GAME_KEY "), mouse: records("GAME_MOUSE ") };
+		return { packets, keys: records("GAME_KEY "), mouse: records("GAME_MOUSE "), log };
 	} finally {
 		rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 	}
@@ -207,10 +212,15 @@ for (const step of [
 	});
 }
 
+function rejectBeforeInput(steps, frames) {
+	const { packets, keys, mouse } = launch(steps, "error", { frames });
+	assert.deepEqual({ packets, keys, mouse }, { packets: [], keys: [], mouse: [] }, JSON.stringify({ steps, frames }));
+}
+
 test("invalid frame requests stop before the first input", () => {
 	const steps = [press("A"), ...Array(4).fill(check(".", "exists", true))];
 	for (const frames of [null, 1, [], [0], [1, 1], [2, 1], [1, 2, 3, 4], [-1], [1.5], ["1"], [5]]) {
-		assert.deepEqual(launch(steps, "error", { frames }), { packets: [], keys: [], mouse: [] });
+		rejectBeforeInput(steps, frames);
 	}
 });
 
@@ -246,6 +256,163 @@ test("unsupported key and traversal attempts stop with an error, not synthetic s
 		[check("HUD/Go:text", "text", "Start")],
 		[{ op: "click", x: 4095, y: 4095 }, check(".", "exists", true)],
 	]) {
-		assert.deepEqual(launch(steps, "error"), { packets: [], keys: [], mouse: [] });
+		rejectBeforeInput(steps);
 	}
+});
+
+// A game that drops back to its starting position when input is released.
+// Neither edge counts unless both arrows arrive together in that loop.
+const routeGame = `extends Node2D
+var idle := ""
+var physics := ""
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventKey:
+        print("GAME_KEY ", JSON.stringify([event.keycode, event.physical_keycode, event.pressed, Engine.get_process_frames()]))
+
+func edge() -> String:
+    if Input.is_action_just_pressed("ui_right") and Input.is_action_just_pressed("ui_up"):
+        return "+"
+    if Input.is_action_just_released("ui_right") and Input.is_action_just_released("ui_up"):
+        print("GAME_RELEASE ", Engine.is_in_physics_frame())
+        return "-"
+    return ""
+
+func _physics_process(_dt: float) -> void:
+    physics += edge()
+    $HUD/Edges.text = idle + "/" + physics
+    if Input.is_action_pressed("ui_right") and Input.is_action_pressed("ui_up"):
+        $Player.position.x += 1
+    else:
+        $Player.position.x = 5
+
+func _process(_dt: float) -> void:
+    idle += edge()
+    $HUD/Edges.text = idle + "/" + physics
+    if Input.is_key_pressed(KEY_D) and Input.is_physical_key_pressed(KEY_D):
+        $Player.position.y -= 1
+    else:
+        $Player.position.y = 10
+    if Input.is_key_pressed(KEY_N) and has_node("HUD/Status"):
+        $HUD/Status.queue_free()
+    if Input.is_key_pressed(KEY_T):
+        if $HUD/Status.text == "Locked":
+            $HUD/Status.text = "Moving"
+        else:
+            OS.delay_msec(300)
+            $HUD/Status.text = "Late"
+`;
+
+const arrows = ["ArrowRight", "ArrowUp"];
+function assertChord(keys, count) {
+	assert.equal(keys.length, count * 2);
+	const codes = keys.slice(0, count).map(([code]) => code);
+	assert.equal(new Set(codes).size, count);
+	const down = keys[0][3];
+	const up = keys[count][3];
+	assert.ok(up > down);
+	assert.deepEqual(keys, [
+		...codes.map((code) => [code, code, true, down]),
+		...codes.map((code) => [code, code, false, up]),
+	]);
+}
+
+function assertReleasedBeforeStep(log, count) {
+	const start = log.indexOf('"type":"step"');
+	assert.ok(start > 0);
+	const before = log.slice(0, start);
+	assert.equal(before.match(/GAME_KEY /g)?.length, 2 * count);
+	assert.match(before, /GAME_RELEASE true/);
+	assert.match(before, /GAME_RELEASE false/);
+}
+
+test("drive samples physics and idle movement, then fresh checks see both releases", () => {
+	const { packets, keys, log } = launch([
+		drive(arrows, check("Player", "x", 22, "gte")),
+		check("Player", "x", 20), check("HUD/Edges", "text", "+-/+-"),
+		drive([...arrows, "D"], check("Player", "y", 24, "lte")),
+		check("Player", "y", 30), check("HUD/Edges", "text", "+-+-/+-+-"),
+	], "passed", { game: routeGame, fixedFps: 120 });
+	assertReleasedBeforeStep(log, 2);
+	assertChord(keys.slice(0, 4), 2);
+	assertChord(keys.slice(4), 3);
+	assert.ok(packets[0].actual >= 22);
+	assert.deepEqual(packets.map((p) => p.before), [20, undefined, undefined, 30, undefined, undefined]);
+	assert.deepEqual(packets.slice(1).map((p) => p.actual), [20, "+-/+-", 24, 30, "+-+-/+-+-"]);
+});
+
+test("drive releases on an idle match before the next physics tick without overshooting", () => {
+	// Start just after a physics tick. Movement persists, so every extra held
+	// idle frame would change the final check, even after the key was released.
+	const game = `extends Node2D
+func _ready() -> void:
+    Engine.physics_ticks_per_second = 10
+
+func _physics_process(_dt: float) -> void:
+    $HUD/Status.text = "Ready"
+
+func _process(_dt: float) -> void:
+    if Input.is_key_pressed(KEY_D):
+        $Player.position.x += 1
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventKey:
+        print("GAME_KEY ", JSON.stringify([event.pressed, Engine.get_physics_frames()]))
+`;
+	const { packets, keys } = launch([
+		check("HUD/Status", "text", "Ready", "eq", 2000),
+		drive(["D"], check("Player", "x", 21, "gte")),
+		check("Player", "x", 21),
+	], "passed", { game, fixedFps: 240 });
+	assert.deepEqual(keys, [[true, keys[0][1]], [false, keys[0][1]]]);
+	assert.deepEqual(packets.map((p) => p.actual), ["Ready", 21, 21]);
+});
+
+test("drive timeout keeps the last in-budget sample, releases all keys and stops", () => {
+	const { packets, keys, log } = launch([
+		drive([...arrows, "T"], check("HUD/Status", "text", "Late"), 200),
+		press("A"), check(".", "exists", true),
+	], "failed", { game: routeGame });
+	assertChord(keys, 3);
+	assert.equal(packets.length, 1);
+	assert.equal(packets[0].before, "Locked");
+	assert.equal(packets[0].actual, "Moving");
+	assert.ok(packets[0].elapsed >= 200);
+	assertReleasedBeforeStep(log, 3);
+});
+
+test("losing a drive target fails immediately unless the condition checks existence", () => {
+	for (const exists of [false, true]) {
+		const target = check("HUD/Status", exists ? "exists" : "text", exists ? false : "Gone");
+		const { packets, keys } = launch([
+			drive(["N"], target), check("HUD/Status", "exists", false),
+		], exists ? "passed" : "failed", { game: routeGame });
+		assertChord(keys, 1);
+		assert.equal(packets.length, exists ? 2 : 1);
+		assert.equal(packets[0].before, exists ? true : "Locked");
+		assert.equal(packets[0].actual, exists ? false : null);
+		assert.ok(packets[0].elapsed < 2000);
+	}
+});
+
+test("already matched or unobservable drive preconditions abort without input or evidence", () => {
+	for (const target of [check("Player", "x", 20, "gte"), check("Missing", "text", "Gone")]) {
+		rejectBeforeInput([drive(arrows, target), check(".", "exists", true)]);
+	}
+});
+
+test("invalid drive plans and frame requests are rejected before even a preceding press", () => {
+	const move = drive(arrows, check("Player", "x", 21, "gte"));
+	const end = check(".", "exists", true);
+	const reject = (rest, frames) => rejectBeforeInput([press("A"), ...rest], frames);
+	for (const change of [
+		...[undefined, "A", [], ["D", "D"], ["A", "B", "C", "D"], ["d"], ["Escape"], [1]].map((keys) => ({ keys })),
+		...[39, 5001, 40.5, "40"].map((ms) => ({ ms })),
+		{ key: "A" }, { path: "../Playtest" }, { path: "*" }, { property: "script" }, { cmp: "contains" },
+		{ value: 1e8 + 1 }, { value: "21" }, { property: "text", cmp: "eq", value: "a\nb" },
+	]) reject([{ ...move, ...change }, end]);
+	reject([move]);
+	reject([move, ...Array(23).fill(end)]);
+	reject(Array(3).fill({ ...move, ms: 5000 }).concat(end));
+	reject([move, end], [1]);
 });

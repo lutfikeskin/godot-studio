@@ -170,7 +170,9 @@ export function trials(until: number, notify: (state: Testing) => void, now: () 
 	function complete(id: string, secret: string, body: string, error: string) {
 		if (!valid(id, secret) || !latest) return false;
 		try {
-			if (body.length > 24000 || error.length > 1500) throw Error();
+			// A route can contain 23 pairs of escaped 300-character
+			// samples plus the final check; the request and report stay bounded.
+			if (body.length > 32000 || error.length > 1500) throw Error();
 			const observations = JSON.parse(body);
 			const result = assess(latest.steps, observations);
 			const expected = latest.frames?.filter((i) => i < observations.length) ?? [];

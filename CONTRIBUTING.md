@@ -30,6 +30,7 @@ After [building](README.md#run-the-standalone-demo), run the applicable commands
 | `npm run test:png-files` · `npm run test:png` | PNG format, native texture and placement, two-file transactions, quota and permission checks; WebGL pixels, explicit reload, ZIP, Undo and a real draft trial |
 | `npm run test:wav-files` | PCM validation, stream remaps, static dependency discovery, native players, import, Undo and mixed-media scope checks |
 | `npm run test:wav-web` · `npm run test:wav` | Offline mixer in 2D/3D, input and completion, explicit Sample rejection; owner review, muted audition and cancellation, trial consent, ZIP and Undo |
+| `npm run test:route` | Night Ferry in real WebGL: blocked route, 21-step playthrough, same route on an edited draft, three verified game images, Auto and file Undo. Use `STUDIO_ROUTE_GALLERY=1` for the final game-frame capture. |
 | `npm run test:task-files` | Deterministic renewal deadlines, activity, races and private metadata. `test:auto-worker` also checks task renewal and expiry using isolated Pi. |
 | `npm run test:task` | Real WebGL failure → edit → owner renewal → fresh opt-ins → pass → Undo. Set `STUDIO_TASK_GALLERY=1` to capture only the task details panel. |
 | `npm run test:auto-desk` | Real disposable bundle transactions: arming, cancellation, exact receipt and Undo, peer saves during installation and scanner capacity. |

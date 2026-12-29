@@ -25,6 +25,7 @@ const shots = [
 	"native",
 	"auto",
 	"task",
+	"route",
 ];
 const staging = ".cache/gallery";
 const manifest = join(staging, "captures.json");
@@ -57,7 +58,7 @@ if (!publish) {
 		},
 	);
 	assert.equal(result.status, 0, result.error?.message ?? "Gallery scenario failed");
-	for (const asset of ["PNG", "WAV", "OBJ", "DROP", "VERSIONS", "NATIVE", "AUTO", "TASK"]) {
+	for (const asset of ["PNG", "WAV", "OBJ", "DROP", "VERSIONS", "NATIVE", "AUTO", "TASK", "ROUTE"]) {
 		const run = spawnSync(
 			process.execPath,
 			[

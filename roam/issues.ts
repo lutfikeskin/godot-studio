@@ -188,6 +188,10 @@ const fixed: Record<Language, ReadonlyMap<string, string>> = {
 			"Draft could not be packaged. Check scene dependencies and size.",
 			"Taslak paketlenemedi. Sahne bağımlılıklarını ve boyutunu kontrol et.",
 		],
+		[
+			"Drive requires an observable, unmet condition.",
+			"Hedef gözlemlenebilir olmalı ve tuşlara basmadan önce koşul henüz karşılanmamış olmalı.",
+		],
 		["Unsupported playtest steps.", "Desteklenmeyen oyun testi adımları."],
 		["Unsupported playtest frames.", "Desteklenmeyen oyun testi kareleri."],
 		["Click outside the game viewport.", "Tıklama oyun alanının dışında."],

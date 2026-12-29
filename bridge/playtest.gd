@@ -14,6 +14,7 @@ var callback: JavaScriptObject
 var run := ""
 var accepting_start := false
 var hidden_chars := RegEx.create_from_string(r"[\p{Cc}\p{Cf}\p{Cs}\x{2028}\x{2029}]")
+var invalid_path_chars := RegEx.create_from_string(r"[^\p{L}\p{M}\p{N}_ /-]")
 
 func bind_transport() -> void:
     transport = JavaScriptBridge.get_interface("StudioTransport")
@@ -64,23 +65,37 @@ func key_code(key: String) -> int:
 func integer_in(value: Variant, low: int, high: int) -> bool:
     return typeof(value) in [TYPE_FLOAT, TYPE_INT] and low <= value and value <= high and value == int(value)
 
+func valid_keys(keys: Variant) -> bool:
+    if not keys is Array or keys.is_empty() or keys.size() > 3:
+        return false
+    for key in keys:
+        if not key is String or key_code(key) == KEY_NONE or keys.count(key) != 1:
+            return false
+    return true
+
 func valid_check(step: Dictionary) -> bool:
     var path = step.get("path")
-    if not path is String or ":" in path:
+    if not path is String or path.length() > 240 or path.to_utf16_buffer().size() > 480:
         return false
     if path != ".":
+        if invalid_path_chars.search(path):
+            return false
         for part in path.split("/"):
-            if part in ["", ".", ".."] or part.begins_with("%"):
+            if part.is_empty() or part.begins_with(" ") or part.ends_with(" "):
                 return false
     var value = step.get("value")
     var cmp = step.get("cmp")
+    if not cmp is String:
+        return false
     match step.get("property"):
         "exists", "visible":
             return value is bool and cmp == "eq"
         "text":
-            return value is String and (cmp == "eq" or (cmp == "contains" and not value.is_empty()))
+            if not value is String or observed_text(value) == null:
+                return false
+            return cmp == "eq" or (cmp == "contains" and not value.is_empty())
         "x", "y", "z":
-            return typeof(value) in [TYPE_FLOAT, TYPE_INT] and is_finite(value) and cmp in ["eq", "gte", "lte"]
+            return typeof(value) in [TYPE_FLOAT, TYPE_INT] and absf(value) <= 1e8 and cmp in ["eq", "gte", "lte"]
     return false
 
 func valid_steps(steps: Variant) -> bool:
@@ -93,17 +108,23 @@ func valid_steps(steps: Variant) -> bool:
         var minimum := 0
         match step.get("op"):
             "press":
-                if not step.get("key") is String or key_code(step.key) == KEY_NONE:
+                if step.size() != 3 or not step.get("key") is String or key_code(step.key) == KEY_NONE:
+                    return false
+                minimum = 40
+            "drive":
+                if step.size() != 7 or not valid_keys(step.get("keys")) or not valid_check(step):
                     return false
                 minimum = 40
             "wait":
+                if step.size() != 2:
+                    return false
                 minimum = 1
             "click":
-                if not integer_in(step.get("x"), 0, 4095) or not integer_in(step.get("y"), 0, 4095):
+                if step.size() != 3 or not integer_in(step.get("x"), 0, 4095) or not integer_in(step.get("y"), 0, 4095):
                     return false
                 continue
             "check":
-                if not valid_check(step):
+                if step.size() != 6 or not valid_check(step):
                     return false
             _:
                 return false
@@ -129,16 +150,15 @@ func play(steps: Array, start: int, frames: PackedInt32Array) -> void:
         var matched := true
         match step.op:
             "press":
-                var code := key_code(step.key)
                 for down in [true, false]:
-                    var event := InputEventKey.new()
-                    event.keycode = code
-                    event.physical_keycode = code
-                    event.key_label = code
-                    event.pressed = down
-                    if down and code < 128:
-                        event.unicode = String.chr(code).to_lower().unicode_at(0)
-                    await dispatch(event, int(step.ms) if down else 0)
+                    await dispatch(key_event(step.key, down), int(step.ms) if down else 0)
+            "drive":
+                packet.before = observe(step.path, step.property)
+                if packet.before == null or matches_check(packet.before, step):
+                    emit({"type":"error", "message":"Drive requires an observable, unmet condition."})
+                    return
+                packet.actual = await drive(step, packet.before)
+                matched = matches_check(packet.actual, step)
             "wait":
                 await wait_until(Time.get_ticks_msec() + int(step.ms))
             "click":
@@ -217,6 +237,42 @@ func emit_capture(index: int, image: Image) -> bool:
 func wait_until(deadline: int) -> void:
     while Time.get_ticks_msec() < deadline:
         await get_tree().process_frame
+
+func key_event(key: String, down: bool) -> InputEventKey:
+    var code := key_code(key)
+    var event := InputEventKey.new()
+    event.keycode = code
+    event.physical_keycode = code
+    event.key_label = code
+    event.pressed = down
+    if down and code < 128:
+        event.unicode = String.chr(code).to_lower().unicode_at(0)
+    return event
+
+func send_keys(keys: Array, down: bool) -> void:
+    for key in keys:
+        Input.parse_input_event(key_event(key, down))
+    Input.flush_buffered_events()
+
+func drive(step: Dictionary, before: Variant) -> Variant:
+    var deadline := Time.get_ticks_msec() + int(step.ms)
+    var actual: Variant = before
+    send_keys(step["keys"], true)
+    while true:
+        await get_tree().process_frame
+        # A slow frame might already be too late. Keep the last in-budget
+        # observation (before if even the first frame missed the deadline).
+        if Time.get_ticks_msec() >= deadline:
+            break
+        actual = observe(step.path, step.property)
+        if actual == null or matches_check(actual, step):
+            break
+    # Release immediately, even when idle matched before physics could see
+    # the press. Wait for both loops only with the keys already up.
+    send_keys(step["keys"], false)
+    await get_tree().physics_frame
+    await get_tree().process_frame
+    return actual
 
 func dispatch(event: InputEvent, hold_ms: int) -> void:
     Input.parse_input_event(event)

@@ -17,7 +17,10 @@ const tr = {
 	stepCount: (count: number) => `${count} adım`,
 	wait: (ms: number) => `Bekle · ${ms} ms`,
 	click: (x: number, y: number) => `Tıkla · ${x}, ${y}`,
+	drive: (keys: string, condition: string, ms: number) =>
+		`Basılı tut: ${keys} · Bırakma koşulu: ${condition} · En fazla ${ms} ms`,
 	contains: "içerir",
+	before: (value: string) => `Önce: ${value}`,
 	observed: (value: string) => `Gözlenen: ${value}`,
 	captured: (count: number) =>
 		`Bu testte ${count} görüntü alındı. İzin açıkken agent panelindeki testten inceleyebilirsin.`,
@@ -67,7 +70,9 @@ const en: EvidenceCopy = {
 	stepCount: (count) => `${count} ${count === 1 ? "step" : "steps"}`,
 	wait: (ms) => `Wait · ${ms} ms`,
 	click: (x, y) => `Click · ${x}, ${y}`,
+	drive: (keys, condition, ms) => `Hold ${keys} until ${condition} · Up to ${ms} ms`,
 	contains: "contains",
+	before: (value) => `Before: ${value}`,
 	observed: (value) => `Observed: ${value}`,
 	captured: (count) =>
 		`This test captured ${frameCount(count)}. While frame sharing is on, open the test in the agent panel to view ${count === 1 ? "it" : "them"}.`,

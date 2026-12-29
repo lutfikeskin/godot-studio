@@ -37,6 +37,7 @@ const changesTest=process.argv[2]==="--changes";
 const pngTest=process.argv[2]==="--png";
 const wavTest=process.argv[2]==="--wav";
 const versionTest=process.argv[2]==="--versions";
+const routeTest=process.argv[2]==="--route";
 const autoTest=process.argv[2]==="--auto"||process.argv[2]==="--task";
 const nativeGate=process.argv[2]==="--native-gate";
 const nativeTest=process.argv[2]==="--native"||nativeGate;
@@ -46,7 +47,7 @@ delete process.env.GODOT_STUDIO_EDITOR_SHA256;
 if(nativeGate)(await import("../test/native-probe.mjs")).provisionRefusal(dir);
 const dropTest=process.argv[2]==="--drop";
 const objTest=process.argv[2]==="--obj";
-const plugin=language||moveTest||propertyTest||changesTest||pngTest||wavTest||objTest||dropTest||versionTest||nativeTest||autoTest ? process.argv[3] : process.argv[2];
+const plugin=language||moveTest||propertyTest||changesTest||pngTest||wavTest||objTest||dropTest||versionTest||nativeTest||autoTest||routeTest ? process.argv[3] : process.argv[2];
 const pi = await testServer({ plugins: [resolve(plugin ?? process.env.STUDIO_TEST_PLUGIN ?? "roam")] }, ctx);
 const browser = await launch();
 const pageOptions = { locale: language?"en-GB":"tr-TR", viewport: { width: 1496, height: 950 } };
@@ -452,6 +453,7 @@ try {
 	const tour=process.env.STUDIO_ASSET_TOUR==="1"&&!gallery;
 	const ux=process.env.STUDIO_UX==="1"&&!gallery;
     if(language){await checkLanguage({page,dir,browser,origin});assert.deepEqual(errors,[]);}
+    else if(routeTest){const {checkRoute}=await import("../test/route-probe.mjs");await checkRoute({page,dir,find,click,open,waitNode,errors,pi,ctx});assert.deepEqual(errors,[]);}
     else if(autoTest){const {checkAuto}=await import("../test/auto-probe.mjs");await checkAuto({page,dir,find,click,open,waitNode,errors,pi,ctx,fields});assert.deepEqual(errors,[]);}
     else if(nativeTest){const {checkNative}=await import("../test/native-probe.mjs");await checkNative({page,dir,find,click,open,waitNode,errors,nativeGate});assert.deepEqual(errors,[]);}
     else if(versionTest){const {checkVersions}=await import("../test/version-probe.mjs");await checkVersions({page,dir,find,click,open,waitNode,errors});assert.deepEqual(errors,[]);}
@@ -898,7 +900,7 @@ try {
 	assert.deepEqual(errors, []);
 	console.log("PASS 3D starter, zero page errors");
     }
-    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest&&!changesTest&&!pngTest&&!wavTest&&!objTest&&!dropTest&&!versionTest&&!nativeTest&&!autoTest)await buildGame();
+    if(!tour&&!ux&&!language&&!moveTest&&!propertyTest&&!changesTest&&!pngTest&&!wavTest&&!objTest&&!dropTest&&!versionTest&&!nativeTest&&!autoTest&&!routeTest)await buildGame();
 } catch (e) {
 	console.error(
 		"failure",
