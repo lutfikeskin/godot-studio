@@ -1,6 +1,7 @@
 import { Button, Field, IconButton, Input, Stack } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import a from "./asset-clarity.module.css";
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
 import { validateObj } from "./obj.ts";
@@ -200,6 +201,27 @@ async function checkedAsset(data: ArrayBuffer, proposal: PngProposal) {
 
 type ReviewData = { proposal: PngProposal; asset?: Awaited<ReturnType<typeof checkedAsset>>; position: string };
 
+function ProjectFolder({ folder }: { folder: string }) {
+	const t = pngCopy[useLanguage()];
+	return (
+		<small data-selectable="">
+			{t.folder}: <bdi dir="ltr">{folder}</bdi>
+		</small>
+	);
+}
+
+function AssetHash({ sha256 }: { sha256: string }) {
+	const t = pngCopy[useLanguage()];
+	return (
+		<details className={a.hash}>
+			<summary>{t.assetHash}</summary>
+			<bdi dir="ltr" data-selectable="">
+				{sha256}
+			</bdi>
+		</details>
+	);
+}
+
 function Review({
 	proposal,
 	asset,
@@ -209,7 +231,7 @@ function Review({
 }: ReviewData & { discard: () => void; apply: () => void }) {
 	const t = pngCopy[useLanguage()];
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const { width, height, key, scene, kind, node, bytes, sha256, before, after, existing } = proposal;
+	const { width, height, key, kind, node, bytes, sha256, before, after, existing } = proposal;
 	const copy = existing ? t.placement : t;
 	const [status, setStatus] = useState<"loading" | "ready" | "failed">(existing ? "ready" : "loading");
 	const { image, wave, model } = asset ?? {};
@@ -242,8 +264,7 @@ function Review({
 	}, [image, width, height]);
 	return (
 		<>
-			<strong aria-live="polite">{copy.review}</strong>
-			<div className={s.preview} data-selectable="">
+			<div className={s.preview}>
 				{asset &&
 					(model ? (
 						<ObjPreview model={model} name={key} onPaint={setStatus} />
@@ -260,29 +281,18 @@ function Review({
 						/>
 					))}
 				<div className={s.facts}>
-					{asset && (
-						<>
-							<div>
-								{model ? t.createObj : wave ? t.createWav : t.create}: <bdi dir="ltr">{key}</bdi>
-							</div>
-							<small data-testid={model ? "obj-facts" : undefined}>
-								{facts} · {t.bytes(bytes)}
-							</small>
-							<small>
-								SHA-256 · <bdi dir="ltr">{sha256}</bdi>
-							</small>
-						</>
-					)}
-					<div>
-						{t.update}: <bdi dir="ltr">{scene}</bdi>
+					<div data-selectable="">
+						{t.placement.node}: {kind} · <bdi dir="ltr">{node}</bdi>
 					</div>
-					<small>
-						{existing && `${t.placement.node}: `}
-						{kind} · <bdi dir="ltr">{node}</bdi>
-					</small>
-					<small>
+					<small data-selectable="">
 						{t.position} · <bdi dir="ltr">{position}</bdi>
 					</small>
+					{asset && (
+						<small data-selectable="" data-testid={model ? "obj-facts" : undefined}>
+							{facts} · {t.bytes(bytes)}
+						</small>
+					)}
+					{asset && <AssetHash sha256={sha256} />}
 				</div>
 			</div>
 			{wave && <p className={s.audioNote}>{t.muted}</p>}
@@ -297,8 +307,10 @@ function Review({
 					</pre>
 				</div>
 			</details>
-			<p>{copy.terms}</p>
-			<small>{copy.undoTerms}</small>
+			<Stack gap="small">
+				<p>{copy.terms}</p>
+				<small>{copy.undoTerms}</small>
+			</Stack>
 			{status === "failed" && <Notices issue="invalid" obj={!!model} />}
 			<Stack className={studio.reviewButtons} direction="row" wrap="wrap" gap="small">
 				<Button type="button" hierarchy="secondary" data-testid="png-discard" onClick={discard}>
@@ -322,6 +334,7 @@ function Draft({
 	api,
 	run,
 	target,
+	folder,
 	scene,
 	existing,
 	apply,
@@ -330,6 +343,7 @@ function Draft({
 	api: PngActions;
 	run: string;
 	target: PngTarget;
+	folder: string;
 	scene: string;
 	existing?: PlacementDraft;
 	apply: (edit: PngProposal) => void;
@@ -421,27 +435,34 @@ function Draft({
 			setPending(false);
 		}
 	}
+	const destination = review?.proposal.key ?? existing?.key ?? (validFile && validName ? stem + ext : undefined);
+	const create = ext === ".obj" ? t.createObj : ext === ".wav" ? t.createWav : t.create;
 	return (
 		<>
-			{existing && (
-				<div className={s.facts} data-testid="placement-asset" data-selectable="">
-					<div>
-						{t.placement.asset}: <bdi dir="ltr">{existing.key}</bdi>
-					</div>
-					<small>
-						SHA-256 · <bdi dir="ltr">{existing.sha256}</bdi>
-					</small>
-				</div>
-			)}
-			<div ref={form} className={s.fields} hidden={!!review}>
+			<Stack className={a.destination} gap="xSmall" align="stretch">
+				<strong aria-live="polite">{review ? copy.review : copy.destination}</strong>
+				<ProjectFolder folder={folder} />
 				<div data-selectable="">
-					{t.scene}: <bdi dir="ltr">{scene}</bdi> {kind && `· ${kind}`}
+					{review ? t.update : t.scene}: <bdi dir="ltr">{scene}</bdi>
+					{!review && ext && kind && ` · ${kind}`}
 				</div>
+				{destination && (
+					<div data-testid={existing ? "placement-asset" : undefined}>
+						<div data-selectable="">
+							{existing ? t.placement.asset : create}: <bdi dir="ltr">{destination}</bdi>
+						</div>
+						{existing && <AssetHash sha256={existing.sha256} />}
+					</div>
+				)}
+			</Stack>
+			<div ref={form} className={s.fields} hidden={!!review}>
 				{!existing && (
 					<>
-						<label className={s.file}>
-							{is3D ? t.file3D : t.file}
+						<div className={s.file}>
+							<label htmlFor={`${hint}-file`}>{is3D ? t.file3D : t.file}</label>
 							<input
+								id={`${hint}-file`}
+								aria-describedby={`${hint}-limits`}
 								type="file"
 								data-testid="png-file"
 								accept={is3D ? ".png,.wav,.obj" : ".png,.wav"}
@@ -454,11 +475,13 @@ function Draft({
 									say(undefined);
 								}}
 							/>
-							<small>{t.limits}</small>
-							<small>{t.wavLimits}</small>
-							{is3D && <small>{t.objLimits}</small>}
-							{is3D && ext === ".obj" && <small>{t.objFormat}</small>}
-						</label>
+							<Stack gap="xxSmall" id={`${hint}-limits`}>
+								{(!validFile || ext === ".png") && <small>{t.limits}</small>}
+								{(!validFile || ext === ".wav") && <small>{t.wavLimits}</small>}
+								{is3D && (!validFile || ext === ".obj") && <small>{t.objLimits}</small>}
+								{is3D && ext === ".obj" && <small>{t.objFormat}</small>}
+							</Stack>
+						</div>
 						<Field.Root>
 							<Field.Label>{t.stem}</Field.Label>
 							<Input
@@ -805,7 +828,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload, placem
 				hierarchy="secondary"
 				density="compact"
 				data-testid="png-open"
-				className={s.trigger}
+				className={`${s.trigger} ${a.import}`}
 				aria-label={label}
 				aria-haspopup="dialog"
 				title={label}
@@ -868,9 +891,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload, placem
 							<CloseIcon />
 						</IconButton>
 					</Stack>
-					<small data-selectable="">
-						{t.folder}: <bdi dir="ltr">{folder}</bdi>
-					</small>
+					{(result || stale) && <ProjectFolder folder={folder} />}
 					{result ? (
 						<WriteStatus
 							result={result}
@@ -894,6 +915,7 @@ function ProjectImport({ api, run, target, scene, folder, locked, reload, placem
 								api={api}
 								run={run}
 								target={target}
+								folder={folder}
 								scene={scene}
 								existing={opened.placement}
 								apply={save}

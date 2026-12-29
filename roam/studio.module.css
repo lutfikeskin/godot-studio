@@ -534,9 +534,27 @@
 	gap: var(--semantic-dimension-space-gap-medium);
 }
 .foot output {
-	margin-inline-start: auto;
+	white-space: nowrap;
 }
-@container (max-width: 980px) {
+.foot span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.foot button {
+	flex: none;
+}
+.top button[data-ready="true"] {
+	color: var(--accent);
+	background: var(--selected);
+}
+@container (max-width: 540px) {
+	.foot:has([data-testid="pending-indicator"]) span,
+	.foot:has([data-testid="pending-indicator"]) output {
+		display: none;
+	}
+}
+@container (width < 1164px) {
 	.agent:not([hidden]) {
 		position: absolute;
 		right: 0;
@@ -701,9 +719,20 @@
 	background: var(--well);
 	border-bottom: 1px solid var(--edge);
 }
+.reviewBar[data-ready="true"],
+.reviewBar[data-ready="true"] + .reviewBar[data-project-access] {
+	background: var(--selected);
+}
 .reviewBar[data-project-access] {
-	background: var(--paper);
 	color: var(--muted);
+}
+.reviewBar:has(+ .reviewBar[data-project-access]) {
+	border-bottom: none;
+	padding-bottom: var(--xs);
+}
+.reviewBar span[data-expiring="true"] {
+	color: var(--semantic-color-text-warning);
+	font-weight: var(--emphasis);
 }
 /* Modal approval is explicit: an overlay never sends, executes or writes. */
 .reviewDialog,
@@ -1025,28 +1054,6 @@
 .assetStrip .assetShelf {flex:1;}
 .assetShelf[data-open="true"] {
 	height: 100%;
-}
-.assetShelf .assetToggle {
-	flex: none;
-	justify-content: flex-start;
-	gap: var(--gap);
-	padding: var(--gap) var(--pad);
-	border-radius: 0;
-}
-.assetToggle svg {
-	flex: none;
-	color: var(--muted);
-}
-.assetToggle span {
-	color: var(--muted);
-}
-.assetToggle small {
-	margin-inline-end: auto;
-	font: var(--small);
-	color: var(--muted);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .assetDrawer {
 	display: flex;

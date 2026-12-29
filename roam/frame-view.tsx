@@ -9,6 +9,7 @@ import { useLanguage } from "./locale.tsx";
 import { permissionCopy } from "./permission-copy.ts";
 import { ProjectPanel } from "./project-panel.tsx";
 import { comparable } from "./project-view.tsx";
+import { useLocalReview } from "./review-flow.tsx";
 import { ReviewBar, requireNewPress } from "./review-view.tsx";
 import s from "./studio.module.css";
 import type { Game } from "./studio.tsx";
@@ -271,6 +272,7 @@ function ScriptPanel({
 	const t = permissionCopy[useLanguage()].script;
 	const [source, show] = useState<SourcePreview>();
 	const [approved, allow] = useState(false);
+	useLocalReview("script", approved);
 	const [pending, lock] = useState<ScriptAction | "review">();
 	const [message, notice] = useState<keyof typeof t.notices>();
 	const frame = readFrame(body);

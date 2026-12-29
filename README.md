@@ -63,6 +63,13 @@ Drag a card to the agent panel or choose **Quote**. Add a node from the Inspecto
 
 **Review is the default.** The agent stages changes in memory. You can reject the proposal, inspect the diff or apply the bundle. Authorizing a playtest lets project code run in your browser. It does not authorize a disk write.
 
+| In the agent panel | Next step |
+| --- | --- |
+| Project access off | **Review access** previews the files. Share only what you trust. |
+| No changes to apply | There is no submitted proposal. A draft or chat message is not approval. |
+| Files to review | **Review changes** → check the diff → **Apply N files**. |
+| Saved to disk | **Reload scene** to run the new startup code, or **Undo** to review recovery. |
+
 **Tested Auto is optional.** It can write **one unreviewed bundle**. The latest test must start after authorization, pass on the active scene and cover the exact changed files. It must include player input followed by a separate check. The saved game does not run again until you reopen it.
 
 | Follow the work | Check the receipt |
@@ -110,6 +117,7 @@ Versions exclude temporary Inspector edits and in-memory drafts. Reloading disca
 
 ![New game form with 2D, 3D and blank templates.](docs/gallery/projects-en.png)
 
+- Use **Controls** for shortcuts and performance readings. The chat bubble switches project sessions.
 - Orbit with the middle mouse button. Hold Shift to pan or use right mouse + WASD to fly in 3D.
 - Double-click a scene-tree entry to frame it. Hold Ctrl or Command to snap a move, Shift for fine movement and Escape to cancel.
 - Switch to **Play** for game controls. Return to **Inspect** to pause and examine the running scene.

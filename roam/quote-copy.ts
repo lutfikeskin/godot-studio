@@ -1,6 +1,8 @@
 // Labels only. Values from the project are always preserved verbatim.
 export const quoteCopy = {
 	tr: {
+		draftOnly: "Yalnızca taslak",
+		lines: (count: number) => `${count} satır`,
 		frame: "kare",
 		runtime: "çalışma anı",
 		open: "Açık sahne",
@@ -38,6 +40,8 @@ export const quoteCopy = {
 		only: "Yalnız referans · dosya içeriği veya erişim izni eklenmedi.",
 	},
 	en: {
+		draftOnly: "Draft only",
+		lines: (count: number) => `${count} ${count === 1 ? "line" : "lines"}`,
 		frame: "frame",
 		runtime: "runtime",
 		open: "Open scene",

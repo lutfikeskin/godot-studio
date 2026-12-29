@@ -1,0 +1,29 @@
+.selection {
+	flex: 1 1 16em;
+}
+
+.target {
+	flex: 1;
+	min-inline-size: 0;
+	font: var(--small);
+	color: var(--muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.payload {
+	tab-size: 4;
+	unicode-bidi: isolate;
+}
+
+.payload:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--focus);
+	outline-offset: var(--semantic-dimension-space-gap-xx-small);
+}
+
+/* Keep the inline preview compact. Use the full-size code face for review. */
+dialog pre.payload {
+	overscroll-behavior: contain;
+	font: var(--semantic-typography-code-primary);
+}

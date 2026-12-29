@@ -67,7 +67,7 @@ export async function checkLanguage({ page, dir, browser, origin }) {
 	const pilot = page.locator('[data-path="/root/Bay/Pilot"]');
 	await pilot.click({ timeout: 40000 });
 	await button("Start empty session").click();
-	await button("Inspect project").waitFor();
+	await button("Review access").waitFor();
 	await button("Quote").click();
 	const preview = byId("quote-preview");
 	await preview.waitFor();
@@ -128,7 +128,7 @@ export async function checkLanguage({ page, dir, browser, origin }) {
 	await languages("English", "en");
 	await button("Close preview").click();
 	await button("Revoke access").click();
-	await button("Inspect project").click();
+	await button("Review access").click();
 	const dialog = page.locator("dialog[open]");
 	await dialog.getByRole("checkbox").click();
 	await button("Start Project Review · 15 min").click();

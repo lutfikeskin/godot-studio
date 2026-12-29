@@ -1,7 +1,8 @@
-import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
+import { Button, Chip, IconButton, Stack } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "./locale.tsx";
+import clarity from "./quote-clarity.module.css";
 import studio from "./studio.module.css";
 import type { ChangeRow, ChangeValue, VisualChanges } from "./visual.ts";
 import s from "./visual-changes.module.css";
@@ -159,6 +160,7 @@ export function VisualTray({
 				aria-label={`${t.changes} · ${count}`}
 				aria-haspopup="dialog"
 				title={`${t.title} · ${count}`}
+				aria-description={t.previewOnly}
 				disabled={locked}
 				onKeyDownCapture={preventRepeat}
 				onClick={() => {
@@ -180,9 +182,14 @@ export function VisualTray({
 					onClose={() => setOpen(false)}
 				>
 					<Stack className={studio.reviewTitle} direction="row" gap="small" align="center">
-						<b>
-							{t.title} · {count}
-						</b>
+						<Stack direction="row" align="center" wrap="wrap" gap="small">
+							<b>
+								{t.title} · {count}
+							</b>
+							<Chip.Root density="compact" variant="soft">
+								<Chip.Label>{t.previewOnly}</Chip.Label>
+							</Chip.Root>
+						</Stack>
 						<IconButton
 							ref={close}
 							type="button"
@@ -194,11 +201,14 @@ export function VisualTray({
 							<CloseIcon />
 						</IconButton>
 					</Stack>
-					<small>{t.local}</small>
+					<Stack gap="xSmall">
+						<p>{t.local}</p>
+						<small>{t.undoable}</small>
+					</Stack>
 					{overflow && <p className={s.warning}>{t.overflow}</p>}
 					{!!rows.length && <ul className={s.list}>{rows.map(entry)}</ul>}
 					<Stack className={studio.quoteButtons} direction="row" wrap="wrap" align="center" gap="small">
-						<small>{t.undoable}</small>
+						<small className={clarity.selection}>{t.selection}</small>
 						<Button
 							type="button"
 							data-testid="changes-quote"

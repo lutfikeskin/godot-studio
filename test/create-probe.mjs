@@ -76,6 +76,7 @@ export async function checkCreate({ dir, page, find, click, open, waitNode, make
 	const first = await createBound();
 	const original = "İlk Liman · Studio";
 	assert.equal((await labels())[first], original);
+	await page.getByTestId("session-switch").click();
 	await click("Yeni oturum");
 	const second = await createBound();
 	assert.notEqual(first, second);
@@ -89,6 +90,7 @@ export async function checkCreate({ dir, page, find, click, open, waitNode, make
 	await find('[data-path="/root/Bay/Pilot"]').click();
 	await click("Alıntıla");
 	assert.equal(await target.innerText(), `Hedef: ${options[second]}`);
+	await page.getByTestId("session-switch").click();
 	await selector.selectOption(first);
 	await target.waitFor({ state: "detached" });
 	await click("Alıntıla");

@@ -69,7 +69,7 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 	await page.waitForFunction(() => document.querySelector('[data-axis="x"] input')?.value === "260");
 	assert.deepEqual(disk(), initial);
 	console.log("PASS no implicit reference, explicitly inserted frozen X=208 differs from live X=260; no disk write");
-	await click("Projeyi incele");
+	await click("Erişimi incele");
 	const chooser = page.getByRole("dialog", { name: "Proje kaynakları" });
 	await chooser.getByRole("checkbox").check();
 	await click("Proje Review’ı başlat · 15 dk");
@@ -243,14 +243,15 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 	assert.equal(await find("iframe").first().getAttribute("src"), firstFrame);
 	assert.equal(Number(await axis.inputValue()), 260);
 	await a("active").waitFor({ state: "detached" });
-	await click("Geri alma");
-	const receipt = a("receipt");
+	await click("Kayıt ve geri alma");
+ assert.equal(await id("reload-saved").count(),0);
+ const receipt = a("receipt");
 	await receipt.waitFor();
 	await receipt.locator('[data-trial-state="passed"]').waitFor();
 	assert((await receipt.textContent()).includes(summary));
 	assert((await receipt.textContent()).includes("Vector2(208, 180)"));
 	assert.equal(await a("line").locator('[data-part="after"]').textContent(), "position = Vector2(208, 180)");
-	assert.equal(await page.getByRole("button", { name: "Paketi uygula" }).count(), 0);
+	assert.equal(await page.getByRole("button", { name: /^\d+ dosyaya uygula$/ }).count(), 0);
 	if (process.env.STUDIO_AUTO_GALLERY) {
 		const dialog = page.getByRole("dialog", { name: "Godot Studio Review" });
 		const location = dialog.locator("small").filter({ hasText: "Project: " });
@@ -264,7 +265,7 @@ export async function checkAuto({ page, dir, find, click, open, waitNode, errors
 	await select();
 	assert.equal(Number(await axis.inputValue()), 208);
 	assert(await id("undo-move").isDisabled());
-	await click("Geri alma");
+	await click("Kayıt ve geri alma");
 	await click("Dosya değişikliğini geri al");
 	await receipt.waitFor({ state: "detached" });
 	assert.deepEqual(disk(), initial);

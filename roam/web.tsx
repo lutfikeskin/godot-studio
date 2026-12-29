@@ -206,6 +206,7 @@ function AgentStudio({
 	return (
 		<Studio
 			sessionKey={session ?? place}
+			toolbar={toolbar}
 			game={game}
 			onBack={back}
 			frameUrl={start}
@@ -228,7 +229,6 @@ function AgentStudio({
 			}
 			agent={
 				<Bridge.Provider key={session ?? place} value={register}>
-					{toolbar}
 					{session ? (
 						<SessionFrame key={session} session={session} />
 					) : (

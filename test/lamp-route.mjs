@@ -89,13 +89,13 @@ export async function replayRoute({ref,c,at,page,click,read,initial,parse,revisi
     const proposal=parse(await ref.submit({at,edit:{revision,summary:"Lamp Route: restore the keeper and verify the complete route."}},c));
     assert.equal(proposal.status,"pending-owner-review");
     assert.equal(proposal.files.length,7);
-    await click("Farkı incele");
+    await click("Değişiklikleri incele");
     const dialog=page.getByRole("dialog",{name:"Godot Studio Review"});
     await dialog.locator('[data-trial-state="passed"] summary').click();
     await dialog.getByText(new RegExp(fixed.revision.slice(0,8))).waitFor();
     assert.deepEqual(read(),initial);
     await click("Reddet");
-    await page.getByText("Farkı incele",{exact:true}).waitFor({state:"hidden"});
+    await page.getByText("Değişiklikleri incele",{exact:true}).waitFor({state:"hidden"});
     for(const {id} of [before,fixed])assert.equal((await ref.picture({at,id,index:3},c)).available,false);
     assert.deepEqual(read(),initial);
     console.log("PASS rejected both-revision rehearsal: unchanged files at checkpoints, image access ended");
