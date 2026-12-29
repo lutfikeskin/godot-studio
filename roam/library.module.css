@@ -5,18 +5,17 @@
 	padding: var(--semantic-dimension-space-padding-xxxx-large) var(--semantic-dimension-space-padding-xxx-large);
 }
 
-.content {
-	max-inline-size: 58rem;
+.content,
+.review {
 	margin-inline: auto;
+	max-inline-size: var(--semantic-dimension-size-max-width-content-small);
 }
 
 .layout {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: minmax(0, 1fr);
 	align-items: start;
 	gap: var(--semantic-dimension-space-gap-x-large) var(--semantic-dimension-space-gap-xx-large);
-	padding-block-start: var(--semantic-dimension-space-padding-xx-large);
-	border-block-start: var(--semantic-dimension-border-width-small) solid var(--edge);
 }
 
 .form {
@@ -65,22 +64,31 @@
 }
 
 .sessions {
-	flex: none;
-	padding: var(--semantic-dimension-space-padding-medium) var(--semantic-dimension-space-padding-large);
-	border-block-end: var(--semantic-dimension-border-width-small) solid var(--edge);
+	inline-size: min(76vw, 320px);
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+}
+.sessions select {
+	background: var(--semantic-color-background-surface);
+	border-color: var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
 }
 
-@container (max-width: 51rem) {
+@container (width > 51rem) {
+	.content {
+		max-inline-size: calc(
+			2 * var(--semantic-dimension-size-max-width-content-small) + var(--semantic-dimension-space-gap-xx-large)
+		);
+	}
+
+	.content .layout {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@container (width <= 51rem) {
 	.library {
 		padding: var(--semantic-dimension-space-padding-xx-large) var(--semantic-dimension-space-padding-x-large);
-	}
-
-	.content {
-		max-inline-size: var(--semantic-dimension-size-max-width-content-small);
-	}
-
-	.layout {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

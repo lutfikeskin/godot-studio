@@ -47,6 +47,7 @@ import {
 import { type RelayBoot, relayDelay, relayProgress } from "./relay-boot.ts";
 import type { ResourceCard, ResourceShelf } from "./resource-cards.ts";
 import { useResourceDrag } from "./resource-drag.ts";
+import { BeforeSwitch, ReportReview, useNavigation } from "./review-flow.tsx";
 import ds from "./scene-drop.module.css";
 import { useSceneDrop } from "./scene-drop.ts";
 import s from "./studio.module.css";
@@ -303,7 +304,9 @@ export function Studio({
 	agent,
 	onQuote,
 	framePanel,
+	toolbar,
 }: {
+	toolbar?: ReactNode;
 	framePanel?: (run: string, body: string | undefined, reopen: () => void) => ReactNode;
 	frameUrl: string | (() => Promise<string>);
 	game?: Game;
@@ -316,6 +319,8 @@ export function Studio({
 	const lang = useLanguage();
 	const t = studioCopy[lang];
 	const [scene, setScene] = useState<Scene>();
+	const { request: navigate, prompt, ready: proposalReady, report: reportReview } = useNavigation();
+	const [tips, showTips] = useState(false);
 	const [outline, showOutline] = useState<TreeView>();
 	const quoteRequest = useRef(0);
 	const waitingFor = useRef<
@@ -476,7 +481,7 @@ export function Studio({
 		}
 	}
 	const [left, toggleLeft] = useState(() => window.innerWidth > 705);
-	const [right, toggleRight] = useState(() => window.innerWidth > 1110);
+	const [right, toggleRight] = useState(() => window.innerWidth >= 1164);
 	const [error, setError] = useState("");
 	const [boot, setBoot] = useState<RelayBoot>();
 	const [cycle, reload] = useState(0);
@@ -863,15 +868,25 @@ export function Studio({
 			if (initial) {
 				initial = false;
 				toggleLeft(width > 705);
-				toggleRight(width > 1110);
+				toggleRight(width >= 1164);
 			}
-			compact(width <= 705 ? 2 : width <= 980 ? 1 : 0);
+			compact(width <= 705 ? 2 : width < 1164 ? 1 : 0);
 		});
 		resize.observe(body.current);
 		return () => resize.disconnect();
 	}, []);
 
+	const tools = useRef<HTMLDivElement>(null);
+	const reveal = useRef(false);
 	const agentButton = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (!right || !reveal.current) return;
+		reveal.current = false;
+		const button = tools.current?.querySelector<HTMLButtonElement>('[data-testid="open-proposal"]:enabled');
+		const target = button ?? agentButton.current;
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: "nearest" });
+	}, [right]);
 	const inspectorButton = useRef<HTMLButtonElement>(null);
 	useLayoutEffect(() => {
 		// inert alone doesn't blur a previously focused cross-origin canvas.
@@ -880,100 +895,108 @@ export function Studio({
 	}, [covered, overlay]);
 	return (
 		<section className={s.studio} lang={lang} dir="ltr" data-lifting={drag.dragging} aria-labelledby={titleId}>
-			<header className={s.top} data-project={!!game}>
-				{onBack && (
-					<IconButton type="button" title={t.projects} aria-label={t.projects} onClick={onBack}>
-						<FolderOpenIcon />
+			<BeforeSwitch.Provider value={navigate}>
+				<header className={s.top} data-project={!!game}>
+					{onBack && (
+						<IconButton type="button" title={t.projects} aria-label={t.projects} onClick={() => navigate(onBack)}>
+							<FolderOpenIcon />
+						</IconButton>
+					)}
+					<IconButton
+						type="button"
+						ref={inspectorButton}
+						aria-label={t.inspectorPanel}
+						title="Inspector"
+						aria-pressed={left}
+						onClick={() => {
+							if (widthMode === 2 && right) {
+								toggleRight(false);
+								toggleLeft(true);
+							} else toggleLeft((v) => !v);
+						}}
+					>
+						<span className={s.mirror}>
+							<DockToRightIcon />
+						</span>
 					</IconButton>
-				)}
-				<IconButton
-					type="button"
-					ref={inspectorButton}
-					aria-label={t.inspectorPanel}
-					title="Inspector"
-					aria-pressed={left}
-					onClick={() => {
-						if (widthMode === 2 && right) {
-							toggleRight(false);
-							toggleLeft(true);
-						} else toggleLeft((v) => !v);
-					}}
-				>
-					<span className={s.mirror}>
-						<DockToRightIcon />
+					<span className={s.brand} id={titleId}>
+						Godot Studio
 					</span>
-				</IconButton>
-				<span className={s.brand} id={titleId}>
-					Godot Studio
-				</span>
-				<span className={s.slash}>/</span>
-				<span className={s.projectName}>{game?.title ?? "Relay Point"}</span>
-				{!game && <small className={s.tag}>DEMO</small>}
-				{game?.versions?.(nativeLocked)}
-				{game?.native && importRun && (
-					<NativePanel
-						key={importRun}
-						api={game.native}
-						folder={game.folder}
-						scene={game.scene}
-						run={importRun}
-						locked={nativeLocked}
-						reload={reviewedReload}
-					/>
-				)}
-				<SegmentedControl.Root
-					density="compact"
-					className={s.modes}
-					aria-label={t.mode}
-					value={[playing ? "play" : "inspect"]}
-					disabled={!scene}
-					// Pressing the active item emits []. Play still needs to uncover
-					// an already running game after a resize into overlay mode.
-					onValueChange={([mode = playing ? "play" : "inspect"]) => {
-						if (mode === "inspect") send({ op: "mode", id: "inspect" });
-						else if (mode === "play") {
-							showMove(false);
-							if (overlay) toggleRight(false);
-							if (widthMode === 2) toggleLeft(false);
-							send({ op: "mode", id: "play" });
+					<span className={s.slash}>/</span>
+					<span className={s.projectName}>{game?.title ?? "Relay Point"}</span>
+					{!game && <small className={s.tag}>DEMO</small>}
+					{game?.versions?.(nativeLocked)}
+					{game?.native && importRun && (
+						<NativePanel
+							key={importRun}
+							api={game.native}
+							folder={game.folder}
+							scene={game.scene}
+							run={importRun}
+							locked={nativeLocked}
+							reload={reviewedReload}
+						/>
+					)}
+					<SegmentedControl.Root
+						density="compact"
+						className={s.modes}
+						aria-label={t.mode}
+						value={[playing ? "play" : "inspect"]}
+						disabled={!scene}
+						// Pressing the active item emits []. Play still needs to uncover
+						// an already running game after a resize into overlay mode.
+						onValueChange={([mode = playing ? "play" : "inspect"]) => {
+							if (mode === "inspect") send({ op: "mode", id: "inspect" });
+							else if (mode === "play")
+								navigate(() => {
+									showMove(false);
+									if (overlay) toggleRight(false);
+									if (widthMode === 2) toggleLeft(false);
+									send({ op: "mode", id: "play" });
+								});
+						}}
+					>
+						<SegmentedControl.Item value="inspect">
+							<Icon name="inspect" />
+							Inspect
+						</SegmentedControl.Item>
+						<SegmentedControl.Item value="play">
+							<Icon name="play" />
+							Play
+						</SegmentedControl.Item>
+					</SegmentedControl.Root>
+					<IconButton
+						type="button"
+						aria-label={game ? t.restart : t.reset}
+						title={game ? t.restart : t.reset}
+						disabled={!scene}
+						onClick={() =>
+							navigate(() => {
+								showMove(false);
+								if (game) reload((x) => x + 1);
+								else send({ op: "reset" });
+							})
 						}
-					}}
-				>
-					<SegmentedControl.Item value="inspect">
-						<Icon name="inspect" />
-						Inspect
-					</SegmentedControl.Item>
-					<SegmentedControl.Item value="play">
-						<Icon name="play" />
-						Play
-					</SegmentedControl.Item>
-				</SegmentedControl.Root>
-				<IconButton
-					type="button"
-					aria-label={game ? t.restart : t.reset}
-					title={game ? t.restart : t.reset}
-					disabled={!scene}
-					onClick={() => {
-						showMove(false);
-						if (game) reload((x) => x + 1);
-						else send({ op: "reset" });
-					}}
-				>
-					<RestartAltIcon />
-				</IconButton>
-				<IconButton
-					type="button"
-					ref={agentButton}
-					aria-label={t.agentPanel}
-					title={drag.dragging ? t.drop : "Agent"}
-					data-dropping={drag.dragging}
-					{...drag.target}
-					aria-pressed={right}
-					onClick={() => toggleRight((v) => !v)}
-				>
-					<DockToRightIcon />
-				</IconButton>
-			</header>
+					>
+						<RestartAltIcon />
+					</IconButton>
+					{toolbar}
+					<IconButton
+						type="button"
+						data-ready={proposalReady && !right}
+						ref={agentButton}
+						aria-label={t.agentPanel}
+						title={drag.dragging ? t.drop : !right && proposalReady ? t.pendingReview : t.agentPanel}
+						data-dropping={drag.dragging}
+						{...drag.target}
+						aria-pressed={right}
+						onClick={() => toggleRight((v) => !v)}
+					>
+						<DockToRightIcon />
+					</IconButton>
+				</header>
+			</BeforeSwitch.Provider>
+			{prompt}
 			<div className={s.body} ref={body}>
 				{left && (
 					<aside className={s.side} inert={widthMode === 2 && right}>
@@ -985,7 +1008,10 @@ export function Studio({
 								className={`${s.select} ${s.sceneSelect}`}
 								aria-label={t.choose}
 								value={game.scene}
-								onChange={(e) => game.choose(e.currentTarget.value)}
+								onChange={(e) => {
+									const value = e.currentTarget.value;
+									navigate(() => game.choose(value));
+								}}
 							>
 								{!game.scenes.includes(game.scene) && (
 									<option disabled value={game.scene}>
@@ -1225,17 +1251,19 @@ export function Studio({
 							)}
 						</div>
 					)}
-					<div className={s.help}>
-						{game
-							? playing
-								? t.playHelp
-								: scene?.run !== undefined && scene.camera === "3d"
-									? t.orbitHelp
-									: t.panHelp
-							: playing
-								? t.demoHelp
-								: t.orbitHelp}
-					</div>
+					{(tips || (playing && !game)) && (
+						<div className={s.help}>
+							{game
+								? playing
+									? t.playHelp
+									: scene?.run !== undefined && scene.camera === "3d"
+										? t.orbitHelp
+										: t.panHelp
+								: playing
+									? t.demoHelp
+									: t.orbitHelp}
+						</div>
+					)}
 				</div>
 				{feedback && covered && <output className={s.toast}>{feedback && t.notices[feedback]}</output>}
 				{covered && (
@@ -1250,7 +1278,7 @@ export function Studio({
 				)}
 				<aside hidden={!right} className={s.agent} data-testid="agent-panel" {...drag.target}>
 					{drag.dragging && <div className={s.dropHint}>{t.dropHint}</div>}
-					<div className={s.agentTools}>
+					<div className={s.agentTools} ref={tools}>
 						{agent && draft && (
 							<QuotePreview
 								key={sessionKey}
@@ -1296,18 +1324,37 @@ export function Studio({
 								</Button>
 							</div>
 						)}
-						{framePanel?.(!playing && scene?.run ? scene.run : "", frameCandidate(items, scene?.run), () => {
-							if (game && !game.scenes.includes(game.scene) && game.scenes[0]) game.choose(game.scenes[0]);
-							else reload((x) => x + 1);
-						})}
+						<ReportReview.Provider value={reportReview}>
+							{framePanel?.(!playing && scene?.run ? scene.run : "", frameCandidate(items, scene?.run), () => {
+								if (game && !game.scenes.includes(game.scene) && game.scenes[0]) game.choose(game.scenes[0]);
+								else reload((x) => x + 1);
+							})}
+						</ReportReview.Provider>
 					</div>
 					{agent ?? <Notebook notice={heldDraft?.notice} value={draft} onClear={() => changePreview([])} />}
 				</aside>
 			</div>
 			<footer className={s.foot}>
-				<span>{engineLabel}</span>
 				<span>{game ? t.reviewWarning : t.demoWarning}</span>
-				<output ref={meter} />
+				<span hidden={!tips}>{engineLabel}</span>
+				<output hidden={!tips} aria-live="off" ref={meter} />
+				<div className={s.spacer} />
+				{!right && proposalReady && (
+					<Button
+						data-testid="pending-indicator"
+						density="compact"
+						hierarchy="secondary"
+						onClick={() => {
+							reveal.current = true;
+							toggleRight(true);
+						}}
+					>
+						{t.pendingReview}
+					</Button>
+				)}
+				<Button density="compact" hierarchy="tertiary" aria-pressed={tips} onClick={() => showTips(!tips)}>
+					{t.shortcuts}
+				</Button>
 			</footer>
 		</section>
 	);

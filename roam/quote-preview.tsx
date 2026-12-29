@@ -1,8 +1,10 @@
-import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
+import { Button, Chip, IconButton, Stack } from "@earendil-works/elanor-react";
 import { ArrowDownwardIcon, ArrowUpwardIcon, CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { useLayoutEffect, useRef } from "react";
 import { browserCopy } from "./browser-copy.ts";
 import { useLanguage } from "./locale.tsx";
+import clarity from "./quote-clarity.module.css";
+import { quoteCopy } from "./quote-copy.ts";
 import { compose, MAX_REFERENCES, moveReference, type PreviewList, referenceWarning } from "./references.ts";
 import s from "./studio.module.css";
 
@@ -27,9 +29,11 @@ export function QuotePreview({
 }) {
 	const language = useLanguage();
 	const t = browserCopy[language];
+	const copy = quoteCopy[language];
 	const dialog = useRef<HTMLDialogElement>(null);
 	const container = useRef<HTMLElement>(null);
 	const text = compose(items);
+	const lines = copy.lines(text.split("\n").length);
 	const nodes = items.filter((item) => item.body).length;
 	const stale = items.some((item) => item.run && item.run !== run);
 	const count = items.length;
@@ -53,14 +57,27 @@ export function QuotePreview({
 					hierarchy="tertiary"
 					type="button"
 					data-testid="edit-quotes"
+					aria-haspopup="dialog"
+					title={`${t.draftText} · ${lines}`}
 					disabled={busy}
 					onClick={() => dialog.current?.showModal()}
 				>
 					{count > 1 ? t.edit : t.expand}
 				</Button>
 			</div>
-			{target && <small title={target}>{t.target(target)}</small>}
-			<pre data-selectable="" key={text} data-testid="quote-preview" dir="ltr">
+			{(target || !bind) && (
+				<Stack direction="row" align="center" gap="small" className={s.quoteButtons}>
+					<small className={clarity.target} title={target}>
+						{target ? t.target(target) : lines}
+					</small>
+					{!bind && (
+						<Chip.Root density="compact" variant="soft" title={t.textOnly}>
+							<Chip.Label>{copy.draftOnly}</Chip.Label>
+						</Chip.Root>
+					)}
+				</Stack>
+			)}
+			<pre className={clarity.payload} data-selectable="" key={text} data-testid="quote-preview" dir="ltr">
 				{text}
 			</pre>
 			{bind && <small>{t.bindHint}</small>}
@@ -78,6 +95,7 @@ export function QuotePreview({
 						density="compact"
 						hierarchy="primary"
 						data-add-quote=""
+						aria-description={t.textOnly}
 						type="button"
 						disabled={busy}
 						onClick={insert}
@@ -142,8 +160,11 @@ export function QuotePreview({
 						</div>
 					))}
 				</div>
-				<b>{t.draftText}</b>
-				<pre data-selectable="" dir="ltr">
+				<Stack direction="row" gap="small" align="center" wrap="wrap">
+					<b>{t.draftText}</b>
+					<small>{lines}</small>
+				</Stack>
+				<pre className={clarity.payload} data-selectable="" key={text} dir="ltr">
 					{text}
 				</pre>
 				<small>{t.textOnly}</small>

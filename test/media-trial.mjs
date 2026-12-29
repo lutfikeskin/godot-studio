@@ -26,7 +26,7 @@ export async function mediaTrial({ page, click, pi, ctx, folder, keys, extra, pl
 	const get = (id) => page.getByTestId(id);
 	const session = page.locator('[aria-label="Proje oturumu"]');
 	await click("Boş oturum aç");
-	await click("Projeyi incele");
+	await click("Erişimi incele");
 	const chooser = page.getByRole("dialog", { name: "Proje kaynakları" });
 	for (const [type, key] of Object.entries(keys)) {
 		const list = get("project-" + type + "s");

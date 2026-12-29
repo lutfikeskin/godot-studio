@@ -9,26 +9,14 @@ import { ReviewDesk, type ReviewPreview, type ReviewStatus } from "./frame-acces
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
 import { permissionCopy } from "./permission-copy.ts";
+import { requireNewPress, useReportReview } from "./review-flow.tsx";
 import s from "./studio.module.css";
 import { Evidence } from "./trial-view.tsx";
 
 const READ = ["status"] as const;
 type Operation = "apply" | "reject" | "undo" | "finish";
 
-// An Elanor action can keep focus while pending and turn into the opposite
-// action (revoke -> allow) or a confirmation. A held key is not fresh consent.
-export function requireNewPress(event: KeyboardEvent<HTMLElement>) {
-	if (
-		event.repeat &&
-		!event.nativeEvent.isComposing &&
-		(event.key === "Enter" || event.key === " ") &&
-		(event.target instanceof HTMLButtonElement ||
-			(event.target instanceof HTMLElement && event.target.getAttribute("role") === "checkbox"))
-	) {
-		event.preventDefault();
-		event.stopPropagation();
-	}
-}
+export { requireNewPress } from "./review-flow.tsx";
 
 // Pending Elanor buttons keep focus and prevent the default for Escape.
 // Preserve native dialog dismissal while the request continues.
@@ -179,12 +167,25 @@ export function ReviewBar({
 	}, [status]);
 	const pending = status?.pending,
 		undo = status?.undo;
+	useReportReview(status, current);
 	const disabled = !!operation || status?.busy || !current;
 	const auto = autoCopy[lang];
 	const receipt = status?.desk && undo && status.automatic?.id === undo.id ? status.automatic : undefined;
 	const mode = receipt ? "Auto" : "Review";
 	const active = status?.auto ? auto.active : status?.project && status.busy && !pending ? auto.writing : undefined;
 	const issue = status?.desk && status.autoIssue ? localizeIssue(status.autoIssue, lang) : undefined;
+	const headline = !current
+		? t.checking
+		: !status?.desk
+			? t.limited
+			: (active ??
+				(status.busy
+					? t.busy
+					: pending
+						? t.ready(pending.files?.length ?? 1)
+						: undo
+							? (receipt ? "Auto · " : "") + t.applied
+							: t.locked));
 	async function perform(op: Operation) {
 		if (disabled || !held || !status?.desk) return;
 		const desk = status.desk;
@@ -222,23 +223,44 @@ export function ReviewBar({
 	return (
 		<>
 			{status?.armed && (
-				<div className={s.reviewBar} data-testid="review-bar" onKeyDownCapture={requireNewPress}>
+				<div
+					className={s.reviewBar}
+					data-testid="review-bar"
+					data-ready={!!pending && current}
+					onKeyDownCapture={requireNewPress}
+				>
 					<strong data-testid={active ? "auto-active" : undefined} aria-live="polite">
-						{active ?? `${mode} · ${pending ? t.ready : undo ? t.applied : t.locked}`}
+						{headline}
 					</strong>
-					<Button
-						density="compact"
-						hierarchy={pending ? "secondary" : "tertiary"}
-						aria-haspopup="dialog"
-						onClick={() => {
-							say(undefined);
-							confirm(undefined);
-							view(pending?.id);
-							dialog.current?.showModal();
-						}}
-					>
-						{pending ? t.diff : undo ? t.undo : t.manage}
-					</Button>
+					<Stack direction="row" gap="xSmall" align="center" wrap="wrap">
+						{undo && !receipt && status.desk && (
+							<Button
+								density="compact"
+								hierarchy="secondary"
+								title={t.reloadHint}
+								disabled={disabled}
+								onClick={reload}
+								data-testid="reload-saved"
+							>
+								{t.reload}
+							</Button>
+						)}
+						<Button
+							density="compact"
+							data-testid={pending ? "open-proposal" : undefined}
+							hierarchy={pending ? "primary" : "tertiary"}
+							aria-haspopup="dialog"
+							disabled={!current}
+							onClick={() => {
+								say(undefined);
+								confirm(undefined);
+								view(pending?.id);
+								dialog.current?.showModal();
+							}}
+						>
+							{pending ? t.diff : receipt ? t.receipt : undo ? t.undo : t.manage}
+						</Button>
+					</Stack>
 					{issue && (
 						<div data-testid="auto-error" data-selectable="">
 							<ErrorLine text={issue} />
@@ -285,7 +307,7 @@ export function ReviewBar({
 												pending={operation === "apply"}
 												onClick={() => perform("apply")}
 											>
-												{pending.files ? t.applyBundle : t.applyFile}
+												{pending.files ? t.applyCount(pending.files.length) : t.applyFile}
 											</Button>
 										</Stack>
 									</>
@@ -332,7 +354,8 @@ export function ReviewBar({
 								)}
 								{((!pending && undo) || (!pending && message)) && (
 									<Button
-										hierarchy="secondary"
+										hierarchy={undo ? "primary" : "secondary"}
+										title={t.reloadHint}
 										disabled={disabled}
 										onClick={() => {
 											dialog.current?.close();

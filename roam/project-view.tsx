@@ -5,8 +5,10 @@ import {
 	Fieldset,
 	IconButton,
 	Input,
+	Popover,
 	SegmentedControl,
 	SelectionControlAndLabel,
+	Separator,
 	Stack,
 } from "@earendil-works/elanor-react";
 import { type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -18,7 +20,6 @@ import {
 	AddIcon,
 	ArrowBackIcon,
 	ChatBubbleIcon,
-	ChevronRightIcon,
 	ChoiceRow,
 	ErrorLine,
 	FolderIcon,
@@ -33,6 +34,7 @@ import {
 	TitleRow,
 	useAction,
 	useHeld,
+	usePopup,
 	useRolePlaces,
 	useThings,
 	useWorkspace,
@@ -46,6 +48,7 @@ import { libraryCopy } from "./library-copy.ts";
 import { useLanguage } from "./locale.tsx";
 import type { PngActions } from "./png-api.ts";
 import { Library, type ProjectInfo } from "./projects.ts";
+import { BeforeSwitch } from "./review-flow.tsx";
 import shell from "./studio.module.css";
 import type { Game } from "./studio.tsx";
 import { VersionPanel } from "./version-panel.tsx";
@@ -161,6 +164,7 @@ function Editor({
 	const target = location.kind === "ready" ? location.held : undefined;
 	const create = useAction(target);
 	const [creating, lock] = useState(false);
+	const popup = usePopup();
 	const [chosen, select] = useState<SessionId | null | undefined>(undefined);
 	const list = sessionOptions(
 		sessions.kind === "ready"
@@ -182,39 +186,66 @@ function Editor({
 		);
 	const destination = active?.label ?? t.newSession;
 	const toolbar = (
-		<>
-			<Stack className={s.sessions} direction="row" align="center" gap="small">
-				<select
-					className={shell.select}
-					aria-label={t.projectSession}
-					title={destination}
-					disabled={creating}
-					value={session ?? ""}
-					onChange={(event) => {
-						const match = list.find((r) => r.workspace === event.target.value);
-						select(match ? sessionOf(match.workspace) : null);
-					}}
-				>
-					<option value="">{t.newSession}</option>
-					{list.map((row) => (
-						<option key={row.workspace} value={row.workspace}>
-							{row.label}
-						</option>
-					))}
-				</select>
-				<IconButton
-					hierarchy="tertiary"
-					density="compact"
-					aria-label={t.newSession}
-					disabled={creating}
-					title={t.newSession}
-					onClick={() => select(null)}
-				>
-					<AddIcon />
-				</IconButton>
-			</Stack>
-			{sessions.kind !== "ready" && <ErrorLine text={t.sessionsUnavailable} />}
-		</>
+		<BeforeSwitch.Consumer>
+			{(request) => (
+				<Popover.Root {...popup}>
+					<Popover.Trigger
+						render={
+							<IconButton
+								data-testid="session-switch"
+								title={t.piSessions(info.name)}
+								aria-label={t.piSessions(info.name)}
+								hierarchy="tertiary"
+							/>
+						}
+					>
+						<ChatBubbleIcon />
+					</Popover.Trigger>
+					<Popover.Portal keepMounted>
+						<Popover.Positioner side="bottom" align="end" sideOffset={4}>
+							<Popover.Popup aria-label={t.piSessions(info.name)}>
+								<Popover.Title>{t.projectSession}</Popover.Title>
+								<Stack className={s.sessions} direction="row" align="center" gap="small">
+									<select
+										className={shell.select}
+										aria-label={t.projectSession}
+										title={destination}
+										disabled={creating}
+										value={session ?? ""}
+										onChange={(event) => {
+											const match = list.find((r) => r.workspace === event.target.value);
+											popup.onOpenChange(false);
+											request(() => select(match ? sessionOf(match.workspace) : null));
+										}}
+									>
+										<option value="">{t.newSession}</option>
+										{list.map((row) => (
+											<option key={row.workspace} value={row.workspace}>
+												{row.label}
+											</option>
+										))}
+									</select>
+									<IconButton
+										hierarchy="tertiary"
+										density="compact"
+										aria-label={t.newSession}
+										disabled={creating}
+										title={t.newSession}
+										onClick={() => {
+											popup.onOpenChange(false);
+											request(() => select(null));
+										}}
+									>
+										<AddIcon />
+									</IconButton>
+								</Stack>
+								{sessions.kind !== "ready" && <ErrorLine text={t.sessionsUnavailable} />}
+							</Popover.Popup>
+						</Popover.Positioner>
+					</Popover.Portal>
+				</Popover.Root>
+			)}
+		</BeforeSwitch.Consumer>
 	);
 	return draw({
 		place: id,
@@ -705,7 +736,11 @@ export function Projects({
 				</select>
 			</Field.Root>
 			<ProjectLink ready={ready} error={listError} matches={matches} match={match} onChange={prefer} />
-			<Stack gap="xSmall">
+			<Separator />
+			<Stack gap="small">
+				<div id="godot-trust-note" className={s.status}>
+					{t.trustNote}
+				</div>
 				<SelectionControlAndLabel
 					control={
 						<Checkbox.Root checked={trusted} aria-describedby="godot-trust-note" onCheckedChange={trust}>
@@ -715,9 +750,6 @@ export function Projects({
 				>
 					{t.trust}
 				</SelectionControlAndLabel>
-				<div id="godot-trust-note" className={s.status}>
-					{t.trustNote}
-				</div>
 			</Stack>
 			<Button
 				hierarchy="primary"
@@ -735,7 +767,6 @@ export function Projects({
 		<>
 			<SegmentedControl.Root
 				aria-label={t.projectAction}
-				density="compact"
 				value={[creating ? "create" : "open"]}
 				disabled={busy}
 				onValueChange={([next]) => {
@@ -747,7 +778,7 @@ export function Projects({
 				<SegmentedControl.Item value="open">{t.openProject}</SegmentedControl.Item>
 				<SegmentedControl.Item value="create">{t.newGame}</SegmentedControl.Item>
 			</SegmentedControl.Root>
-			{creating && (
+			{creating ? (
 				<>
 					<Field.Root>
 						<Field.Label>{t.gameName}</Field.Label>
@@ -762,6 +793,7 @@ export function Projects({
 							}}
 							onKeyDown={onEnter}
 						/>
+						<Field.Description>{t.createHint}</Field.Description>
 					</Field.Root>
 					<Fieldset.Root>
 						<Fieldset.Legend>{t.gameTemplate}</Fieldset.Legend>
@@ -781,6 +813,8 @@ export function Projects({
 						</SegmentedControl.Root>
 					</Fieldset.Root>
 				</>
+			) : (
+				<RowNote>{t.openHint}</RowNote>
 			)}
 			<Field.Root>
 				<Field.Label>{creating ? t.parentFolder : t.projectFolder}</Field.Label>
@@ -813,19 +847,54 @@ export function Projects({
 						}}
 					/>
 				</Stack>
-				<Field.Description>{creating ? t.createHint : t.openHint}</Field.Description>
+				<Field.Description>{t.folderHint}</Field.Description>
 			</Field.Root>
-			<Button
-				hierarchy="primary"
-				iconStart={creating ? <AddIcon /> : <SearchIcon />}
-				className={s.submit}
-				data-scan=""
-				pending={busy}
-				disabled={disabled}
-				onClick={submit}
-			>
-				{busy ? t.preparing : creating ? t.createFiles : t.findScenes}
-			</Button>
+			<Stack direction="row" wrap="wrap" align="center" gap="small">
+				<Button
+					hierarchy="primary"
+					iconStart={creating ? <AddIcon /> : <SearchIcon />}
+					className={s.submit}
+					data-scan=""
+					aria-describedby={creating ? undefined : "godot-scan-note"}
+					pending={busy}
+					disabled={disabled}
+					onClick={submit}
+				>
+					{busy ? t.preparing : creating ? t.createFiles : t.findScenes}
+				</Button>
+				{!creating && (
+					<span className={s.status} id="godot-scan-note">
+						{t.scanHint}
+					</span>
+				)}
+			</Stack>
+		</>
+	);
+	const demoSection = !info && (
+		<>
+			<Separator />
+			<Stack align="stretch" gap="small">
+				<TitleRow
+					level={2}
+					mark={<ShapesIcon />}
+					name="Relay Point"
+					actions={
+						<Button
+							hierarchy="secondary"
+							density="compact"
+							data-demo=""
+							aria-describedby="godot-demo-note"
+							disabled={busy}
+							onClick={() => setSample(true)}
+						>
+							{t.openSample}
+						</Button>
+					}
+				/>
+				<RowNote>
+					<span id="godot-demo-note">{t.demoNote}</span>
+				</RowNote>
+			</Stack>
 		</>
 	);
 	return (
@@ -834,11 +903,11 @@ export function Projects({
 				<ProjectPlace key={r.workspace} id={r.workspace} report={report} />
 			))}
 			<div className={s.library}>
-				<Stack data-testid="project-library" className={s.content} align="stretch" gap="large">
+				<Stack data-testid="project-library" className={info ? s.review : s.content} align="stretch" gap="large">
 					<TitleRow
 						level={1}
 						mark={<LayersIcon />}
-						name="Godot Studio"
+						name={t.projects}
 						actions={
 							held && (
 								<VersionPanel
@@ -850,40 +919,31 @@ export function Projects({
 								/>
 							)
 						}
-						line={<span className={s.subtitle}>{t.subtitle}</span>}
+						line={<span className={s.subtitle}>Godot Studio</span>}
 					/>
+					<Separator />
 					<div className={s.layout}>
-						<Stack className={s.form} align="stretch" gap="medium">
-							{form}
-							{lib.kind === "loading" ? (
-								<Loading>{t.waitingForAccess}</Loading>
-							) : (
-								<ErrorLine text={actionError} />
-							)}
+						<Stack className={s.form} align="stretch" gap="large">
+							<Stack align="stretch" gap="medium">
+								{form}
+								{lib.kind === "loading" ? (
+									<Loading>{t.waitingForAccess}</Loading>
+								) : (
+									<ErrorLine text={actionError} />
+								)}
+							</Stack>
+							{demoSection}
 						</Stack>
-						<Stack align="stretch" gap="medium">
-							<TitleRow level={2} mark={<HistoryIcon />} name={t.recentProjects} />
-							{!info && listError && <ErrorLine text={listError} />}
-							{!listError &&
-								!cards.length &&
-								(ready ? <RowNote>{t.noRecentProjects}</RowNote> : <Loading>{t.findingProjects}</Loading>)}
-							{cards.length > 0 && <RowList>{recentRows}</RowList>}
-							<RowList>
-								<ChoiceRow
-									data={{ "data-demo": "" }}
-									Icon={ShapesIcon}
-									name={<b className={s.name}>Relay Point</b>}
-									description={t.openSample}
-									end={
-										<>
-											3D · DEMO <ChevronRightIcon />
-										</>
-									}
-									disabled={busy}
-									onChoose={() => setSample(true)}
-								/>
-							</RowList>
-						</Stack>
+						{!info && (
+							<Stack align="stretch" gap="small">
+								<TitleRow level={2} mark={<HistoryIcon />} name={t.recentProjects} />
+								{listError && <ErrorLine text={listError} />}
+								{!listError &&
+									!cards.length &&
+									(ready ? <RowNote>{t.noRecentProjects}</RowNote> : <Loading>{t.findingProjects}</Loading>)}
+								{cards.length > 0 && <RowList>{recentRows}</RowList>}
+							</Stack>
+						)}
 					</div>
 				</Stack>
 			</div>

@@ -191,7 +191,7 @@ async function buildGame(){
     const initial=read();
     await waitNode("/root/Game");
     await click("Boş oturum aç");
-    await click("Projeyi incele");
+    await click("Erişimi incele");
     const chooser=page.getByRole("dialog",{name:"Proje kaynakları"});
     await chooser.getByRole("button",{name:/main\.tscn/}).click();
     await find("[data-testid=project-source]").getByText("Node2D",{exact:false}).waitFor();
@@ -287,6 +287,7 @@ async function buildGame(){
             const req={at,id:pictureTrial,index:0};
             assert((await ref.picture(req,c)).available);
             await click("Play");
+            await page.getByTestId("leave-confirm").click();
             await find("[data-project-access]").waitFor({state:"detached",timeout:2400});
             for(let i=0;i<20 && (await ref.picture(req,c)).available;i++)await page.waitForTimeout(50);
             assert(!(await ref.picture(req,c)).available,"image access survived Play");
@@ -303,7 +304,24 @@ async function buildGame(){
     },ctx,{principal:{kind:"worker",session}});
     await send();
     if(leave||lamp){assert.deepEqual(errors,[]);return;}
-    await click("Farkı incele");
+    const ready = page.getByTestId("review-bar");
+    await ready.getByText(`${mission.length} dosya onay bekliyor`).waitFor();
+    assert.equal(await page.getByRole("button", {name:/^\d+ dosyaya uygula$/}).count(),0);
+    await click("Agent paneli");
+    await page.getByTestId("pending-indicator").click();
+    await find('[data-testid="open-proposal"]:focus').waitFor();
+    await ready.waitFor();
+    await click("Play");
+    const leaving = page.getByTestId("leave-review");
+    await leaving.getByText(/bekleyen değişiklik önerisi/).waitFor();
+    await page.keyboard.press("Escape");
+    await leaving.waitFor({state:"hidden"});
+    await click("Projeler");
+    await leaving.getByRole("button",{name:"Burada kal"}).click();
+    await ready.waitFor();
+    assert.deepEqual(read(),initial);
+    console.log("PASS pending indicator, Play and Projects cancellation preserve the submitted proposal without a write");
+    await click("Değişiklikleri incele");
     const dialog=page.getByRole("dialog",{name:"Godot Studio Review"});
     if(testDrive)await dialog.locator('[data-trial-state="passed"]').waitFor();
     await dialog.getByRole("button",{name:/main\.tscn/}).click();
@@ -316,8 +334,10 @@ async function buildGame(){
         await capture(page,dialog,".cache/gallery/review.png",{mask:[localPath],maskColor:"#eceeed"});
     }
     assert.deepEqual(read(),initial);
-    await click("Paketi uygula");
+    await click(`${mission.length} dosyaya uygula`);
     await dialog.getByText("Dosyaya uygulandı",{exact:false}).waitFor();
+    await page.keyboard.press("Escape");
+    await ready.getByText("Diske kaydedildi").waitFor();
     const installed=read();
     assert.equal(Object.keys(installed).length,mission.length+1);
     if(orbit)for(const key of Object.keys(installed))if(key!=="project.godot"){
@@ -325,7 +345,7 @@ async function buildGame(){
         assert.equal(installed[key],gallery&&key==="hud.gd"?galleryHud(source):source);
     }
     assert.equal(installed["project.godot"],initial["project.godot"]);
-    await click("Sahneyi yeniden aç");
+    await page.getByTestId("reload-saved").click();
     const selectScene=find('[aria-label="Sahne seç"]');
     await waitNode("/root/Game/Pilot");
     assert.equal(await selectScene.locator("option").count(),review?4:3);
@@ -341,7 +361,7 @@ async function buildGame(){
         await page.screenshot({path:".cache/review-fixed-spin.png"});
         console.log("PASS R04 SpinBox text and arrow clicks preserve editor and selection; R06 warning did not end trial.");
     }
-    await click("Projeyi incele");
+    await click("Erişimi incele");
     await chooser.getByRole("button",{name:/main\.tscn/}).click();
     await click("Kullanır · pilot.tscn");
     await click("Kullanır · pilot.gd");
@@ -417,7 +437,9 @@ async function buildGame(){
     await selectScene.locator("option").nth(1).waitFor({state:"detached"});
     await victory.waitFor({state:"detached"});
     await waitNode("/root/Game");
-    await click("Yönet");
+    await ready.getByText("Uygulanacak değişiklik yok").waitFor();
+    assert.equal(await ready.getByRole("button",{name:"Değişiklikleri incele"}).count(),0);
+    await click("Review ayarları");
     await click("Review’dan çık");
     assert.deepEqual(errors,[]);
     console.log("PASS legitimate ArrowRight → Victory in real Godot, full package Undo and zero page errors");
@@ -591,7 +613,27 @@ try {
         assert((await ref.propose({at,edit},c)).available);
     },ctx,{principal:{kind:"worker",session:editSession}});
     await submit();
-    await click("Farkı incele");
+    await page.getByTestId("open-proposal").waitFor();
+    await click("Play");
+    const prompt = page.getByTestId("leave-review");
+    await prompt.getByText(/bekleyen değişiklik önerisi/).waitFor();
+    const discard = page.getByTestId("leave-confirm");
+    await discard.focus();
+    for (const key of ["Enter"," "]) {
+        const blocked=await discard.evaluate((el,key)=>!el.dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true,repeat:true})),key);
+        assert(blocked,"A held key must not discard the script proposal");
+    }
+    await page.keyboard.press("Escape");
+    await prompt.waitFor({state:"hidden"});
+    await page.getByTestId("session-switch").click();
+    await click("Yeni oturum");
+    await prompt.getByRole("button",{name:"Burada kal"}).click();
+    assert.equal(await find('[aria-label="Proje oturumu"]').inputValue(),editSession);
+    await find('[aria-label="Sahne seç"]').selectOption("station.tscn");
+    await prompt.getByRole("button",{name:"Burada kal"}).click();
+    assert.equal(await find('[aria-label="Sahne seç"]').inputValue(),"map.tscn");
+    console.log("PASS single-script proposal protected across Play, session and scene switch; repeated keys blocked");
+    await click("Değişiklikleri incele");
     const dialog=page.getByRole("dialog",{name:"Godot Studio Review"});
     assert.equal(await dialog.locator('[data-part=before]').textContent(),oldLine);
     assert.equal(await dialog.locator('[data-part=after]').textContent(),newLine);
@@ -602,7 +644,7 @@ try {
     assert.deepEqual(unchanged(),before);
     await click("Kapat");
     await submit();
-    await click("Farkı incele");
+    await click("Değişiklikleri incele");
     await click("Dosyaya uygula");
     await dialog.getByText("Dosyaya uygulandı",{exact:false}).waitFor();
     assert.deepEqual(unchanged(),{...before,"switch.gd":code.replace(oldLine,newLine)});
@@ -635,7 +677,7 @@ try {
     await click("Sahneyi yeniden aç");
     await waitNode(target);
     await press(target);
-    await click("Yönet");
+    await click("Review ayarları");
     await click("Review’dan çık");
     await find("[data-testid=review-bar]").waitFor({state:"detached"});
     console.log("PASS verified proposal, reject, apply, reloaded gameplay Space → BlueFlag, undo across reload, byte-exact project");
@@ -736,6 +778,7 @@ try {
 	await open();
 	await waitNode(left);
 	const selector = find('[aria-label="Proje oturumu"]');
+	await page.getByTestId("session-switch").click();
 	await selector.selectOption({ label: "Other folder" });
 	await find("[contenteditable=true],textarea").first().waitFor();
 	await press(right);
@@ -749,6 +792,7 @@ try {
 	assert.equal(await find("[data-agent-access]").count(), 0);
 	const rejectedPreview = await quote.innerText();
 	console.log("PASS off-folder session denied a quote");
+	await page.getByTestId("session-switch").click();
 	await selector.selectOption({ label: "Station review" });
 	await find("[contenteditable=true],textarea").first().waitFor();
 	await page.waitForTimeout(500);
@@ -782,6 +826,7 @@ try {
 	console.log("PASS explicit immutable frame preview, grant, revoke, regrant without sending");
 	await click("Taslağa ekle");
 	assert.equal(await quote.count(), 0, "the bound composer accepted the quoted node");
+	await page.getByTestId("session-switch").click();
 	await selector.selectOption({ label: "Other folder" });
 	await quote.waitFor();
 	assert.equal(await quote.innerText(), rejectedPreview);
@@ -805,6 +850,7 @@ try {
     await page.waitForTimeout(250);
     assert.equal(await quote.innerText(),mixed);
     assert(!(await fields()).includes("Varlık referansı"),"asset quote leaked into wrong project");
+	await page.getByTestId("session-switch").click();
 	await selector.selectOption({ label: "Station review" });
 	await page.waitForFunction(() =>
 		Array.from(document.querySelectorAll("[contenteditable=true], textarea")).some((e) =>
@@ -814,10 +860,12 @@ try {
 	assert(!(await fields()).includes("TideSwitch"));
     assert(!(await fields()).includes("Varlık referansı"));
     assert.equal(await quote.count(),0);
+    await page.getByTestId("session-switch").click();
     await selector.selectOption({ label: "Other folder" });
     await quote.waitFor();
     assert.equal(await quote.innerText(),mixed);
     await click("Kaldır");
+    await page.getByTestId("session-switch").click();
     await selector.selectOption({ label: "Station review" });
     await page.waitForFunction(()=>Array.from(document.querySelectorAll("[contenteditable=true],textarea")).some(e=>(e.innerText||e.value||"").includes("RightConsole/Shell")));
     console.log("PASS asset quotes are inert, local, session-specific and denied for an off-folder composer");

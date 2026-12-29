@@ -55,8 +55,10 @@ export async function checkFrameGrants({ page, click, pi, session, thing, at }) 
 			await leave("Play");
 			await click("Inspect");
 			await regrant();
+			await page.getByTestId("session-switch").click();
 			await leave("Yeni oturum");
 			assert.equal(await selector.inputValue(), "");
+			await page.getByTestId("session-switch").click();
 			await selector.selectOption(session);
 			await regrant();
 		},

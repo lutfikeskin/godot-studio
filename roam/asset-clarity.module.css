@@ -1,0 +1,63 @@
+.bar {
+	flex: none;
+	padding: var(--xs);
+}
+.shelf button[data-density],
+.import[data-density],
+.hash > summary {
+	min-block-size: var(--semantic-dimension-size-small);
+}
+.toggle[data-density] {
+	min-inline-size: 0;
+	padding-inline: var(--xs);
+	font: var(--small);
+	font-weight: var(--emphasis);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.bar small {
+	min-inline-size: 0;
+	font: var(--small);
+	color: var(--muted);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+@container (max-width: 425px) {
+	.bar small span {
+		display: none;
+	}
+}
+@container (max-width: 230px) {
+	.bar small {
+		display: none;
+	}
+	.toggle[data-density] {
+		white-space: normal;
+	}
+}
+@container (max-width: 360px) {
+	/* Prioritize filenames over decorative glyphs beside the details column. */
+	.shelf button[draggable] {
+		grid-template-columns: minmax(0, 1fr);
+		padding-inline: var(--xs);
+	}
+	.shelf button[draggable] svg {
+		display: none;
+	}
+}
+.destination {
+	padding: var(--gap) var(--pad);
+	border-radius: var(--radius);
+	background: var(--well);
+}
+.destination strong {
+	font-weight: var(--emphasis);
+}
+.hash {
+	min-inline-size: 0;
+	font: var(--small);
+}
+.hash:not([open]) > summary {
+	color: var(--muted);
+}

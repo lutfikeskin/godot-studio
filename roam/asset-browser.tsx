@@ -1,4 +1,4 @@
-import { Button, IconButton } from "@earendil-works/elanor-react";
+import { Button, IconButton, Stack } from "@earendil-works/elanor-react";
 import {
 	ChevronLeftIcon,
 	ChevronRightIcon,
@@ -6,7 +6,8 @@ import {
 	ExpandMoreIcon,
 	LayersIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { type DragEvent, type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import a from "./asset-clarity.module.css";
 import { browserCopy, filterCards } from "./browser-copy.ts";
 import { useLanguage } from "./locale.tsx";
 import { PathSearch } from "./path-search.tsx";
@@ -59,6 +60,8 @@ export function AssetBrowser(props: Props) {
 	const toggle = useRef<HTMLButtonElement>(null);
 	const id = useId();
 	const { cards, total } = props.shelf;
+	const count = total > cards.length ? `${cards.length} / ${total}` : cards.length;
+	const scope = `${t.localOnly} · ${t.launchResources}`;
 	const drawer = useRef<HTMLElement>(null);
 	const keyboard = useRef(false);
 	useLayoutEffect(() => {
@@ -70,7 +73,7 @@ export function AssetBrowser(props: Props) {
 		else panel.focus();
 	}, [open]);
 	return (
-		<div className={s.assetShelf} data-open={open}>
+		<div className={`${s.assetShelf} ${a.shelf}`} data-open={open}>
 			{open && (
 				<section
 					id={id}
@@ -90,29 +93,34 @@ export function AssetBrowser(props: Props) {
 					<Drawer key={props.scene} {...props} />
 				</section>
 			)}
-			<button
-				ref={toggle}
-				className={s.assetToggle}
-				type="button"
-				data-testid="assets-toggle"
-				aria-expanded={open}
-				aria-controls={open ? id : undefined}
-				onClick={(event) => {
-					keyboard.current = event.detail === 0;
-					setOpen(!open);
-				}}
-			>
-				<LayersIcon />
-				<strong>{t.assets}</strong>
-				<span>
-					{cards.length}
-					{total > cards.length && ` / ${total}`}
-				</span>
-				<small>
-					{t.localOnly} · {t.launchResources}
-				</small>
-				{open ? <ExpandMoreIcon /> : <ExpandLessIcon />}
-			</button>
+			<Stack className={a.bar} direction="row" align="center" gap="small">
+				<Button
+					ref={toggle}
+					className={a.toggle}
+					type="button"
+					density="compact"
+					hierarchy="tertiary"
+					iconStart={<LayersIcon />}
+					iconEnd={open ? <ExpandMoreIcon /> : <ExpandLessIcon />}
+					data-testid="assets-toggle"
+					aria-expanded={open}
+					aria-controls={open ? id : undefined}
+					aria-description={scope}
+					title={scope}
+					onClick={(event) => {
+						keyboard.current = event.detail === 0;
+						setOpen(!open);
+					}}
+				>
+					{t.assets} ({count})
+				</Button>
+				{open && (
+					<small>
+						{t.localOnly}
+						<span> · {t.launchResources}</span>
+					</small>
+				)}
+			</Stack>
 		</div>
 	);
 }
@@ -124,6 +132,7 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 	const [kind, setKind] = useState("");
 	const [start, setStart] = useState(0);
 	const [selection, select] = useState<ResourceCard>();
+	const activeCard = useRef<HTMLButtonElement>(null);
 	const results = useMemo(() => filterCards(shelf.cards, kind, query, language), [shelf.cards, kind, query, language]);
 	const page = useMemo(() => results.slice(start, start + PAGE), [results, start]);
 	// A removed source may never receive dragend. A replacement snapshot may
@@ -145,6 +154,7 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 					<PathSearch
 						label={t.searchAssets}
 						asset
+						onDown={page.length ? () => activeCard.current?.focus() : undefined}
 						value={query}
 						onChange={(next) => {
 							setQuery(next);
@@ -192,6 +202,7 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 			{page.length ? (
 				<div className={s.assetBody}>
 					<Cards
+						activeCard={activeCard}
 						start={lift}
 						clear={clear}
 						eligible={canPlace}
@@ -203,8 +214,10 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 					/>
 					{item ? (
 						<div className={s.assetDetails} key={item.key}>
-							<div data-selectable="" aria-live="polite">
-								<strong>{item.key}</strong>
+							<Stack direction="column" gap="xxSmall" data-selectable="" aria-live="polite">
+								<strong>
+									<bdi dir="ltr">{item.key}</bdi>
+								</strong>
 								<div>
 									{t.kinds[item.kind]}
 									{item.root && ` · ${item.root}`}
@@ -226,7 +239,7 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 										{t.links}: {item.links.join(" · ")}
 									</div>
 								)}
-							</div>
+							</Stack>
 							{blocked && <output>{t.preparingSession}</output>}
 							<div className={s.assetActions}>
 								<Button
@@ -277,6 +290,7 @@ function Drawer({ shelf, scene, quote, place, eligible, blocked, start: lift, cl
 
 // One tab stop for the page. Moving focus never changes the selection.
 function Cards({
+	activeCard,
 	page,
 	start,
 	clear,
@@ -285,6 +299,7 @@ function Cards({
 	selected,
 	select,
 }: {
+	activeCard: Ref<HTMLButtonElement>;
 	page: ResourceCard[];
 	start: Props["start"];
 	clear: Props["clear"];
@@ -330,6 +345,7 @@ function Cards({
 				<button
 					type="button"
 					key={card.key}
+					ref={cursor === i ? activeCard : undefined}
 					data-testid="asset-card"
 					data-key={card.key}
 					data-kind={card.kind}

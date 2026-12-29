@@ -127,7 +127,7 @@ export async function checkRoute({ page, dir, find, click, open, waitNode, error
 	await find("[data-project-access]").waitFor();
 	const session = await find('[aria-label="Proje oturumu"]').inputValue();
 	assert(session);
-	await click("Projeyi incele");
+	await click("Erişimi incele");
 	const chooser = page.getByRole("dialog", { name: "Proje kaynakları" });
 	await chooser.getByRole("checkbox").check();
 	await click("Proje Review’ı başlat · 15 dk");
@@ -252,7 +252,7 @@ export async function checkRoute({ page, dir, find, click, open, waitNode, error
 		ctx,
 		{ principal: { kind: "worker", session } },
 	);
-	await click("Geri alma");
+	await click("Kayıt ve geri alma");
 	const receipt = page.getByTestId("auto-receipt");
 	const evidence = receipt.locator('[data-trial-state="passed"]');
 	await evidence.locator("summary").click();

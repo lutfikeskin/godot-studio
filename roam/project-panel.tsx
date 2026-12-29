@@ -18,6 +18,7 @@ import { FrameKind, type Manifest, ProjectScope, type ReviewStatus } from "./fra
 import { localizeIssue } from "./issues.ts";
 import { useLanguage } from "./locale.tsx";
 import { permissionCopy } from "./permission-copy.ts";
+import { useLocalReview } from "./review-flow.tsx";
 import { closeOnPendingEscape, requireNewPress } from "./review-view.tsx";
 import s from "./studio.module.css";
 import { taskCopy } from "./task-copy.ts";
@@ -205,6 +206,8 @@ function ProjectAccess({
 	const needsConsent = (hasPng && !pngConsent) || (hasWav && !wavConsent) || (hasObj && !objConsent);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const sharing = active && status?.project === active.grant;
+	useLocalReview("project", !!sharing || (!!active && !status));
+	const limited = status?.armed && !status.desk;
 	const reviewCurrent = useContext(ReviewCurrent);
 	const ticket = sharing ? manifest?.ticket : undefined;
 	const trialTick = JSON.stringify([held.data.trial, status?.armed, status?.auto]);
@@ -346,7 +349,17 @@ function ProjectAccess({
 		});
 	}
 	function enable() {
-		if (!reviewCurrent || !manifest || !consent || list.kind !== "ready") return;
+		if (
+			!reviewCurrent ||
+			limited ||
+			status?.pending ||
+			status?.undo ||
+			status?.project ||
+			!manifest ||
+			!consent ||
+			list.kind !== "ready"
+		)
+			return;
 		void runTask("enable", async () => {
 			let thing = marker?.thing;
 			if (!thing) {
@@ -548,21 +561,27 @@ function ProjectAccess({
 	);
 	return (
 		<div className={s.reviewBar} data-project-access="" onKeyDownCapture={requireNewPress}>
-			<strong>
+			<span data-expiring={!!sharing && seconds <= 90}>
 				{sharing
-					? `${t.access} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
-					: t.resources}
-			</strong>
+					? `${seconds <= 90 ? t.ending : t.access} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+					: limited
+						? t.limited
+						: status?.project
+							? t.elsewhere
+							: reviewCurrent
+								? t.off
+								: t.preparing}
+			</span>
 			<Button
 				density="compact"
-				hierarchy="tertiary"
+				hierarchy={sharing || status?.pending || status?.undo || status?.project ? "tertiary" : "secondary"}
 				aria-haspopup="dialog"
 				disabled={!sharing && (!reviewCurrent || busy)}
 				focusableWhenDisabled={busy}
 				pending={pending === "preview"}
 				onClick={open}
 			>
-				{sharing ? t.manage : t.inspect}
+				{sharing ? t.manage : limited ? t.resources : t.inspect}
 			</Button>
 			{!managing && stopAuto}
 			{!managing && failed}
@@ -867,8 +886,18 @@ function ProjectAccess({
 										{t.download}
 									</Button>
 								</details>
-								{status?.pending || status?.undo || status?.project ? (
-									<small data-selectable="">{t.blocked}</small>
+								{limited || status?.pending || status?.undo || status?.project ? (
+									<small data-selectable="">
+										{limited
+											? permissionCopy[lang].review.ownerOnly
+											: status?.undo
+												? t.saved(
+														status.automatic
+															? permissionCopy[lang].review.receipt
+															: permissionCopy[lang].review.undo,
+													)
+												: t.blocked}
+									</small>
 								) : (
 									<>
 										<p data-selectable="">
