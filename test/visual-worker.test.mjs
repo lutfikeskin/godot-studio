@@ -75,8 +75,12 @@ async function exercise(h, at, ctx) {
 	assert(manifest, error);
 	const { ticket } = manifest;
 	assert((await scope.allow({ ticket, thing }, ctx)).grant);
-	assert.equal(await scope.visuals({ ticket, enable: true }, ctx), false);
-	assert.equal(await scope.testing({ ticket, enable: true }, ctx), true);
+	const enable = async () => {
+		const { task } = JSON.parse(await scope.readTrial({ ticket }, ctx));
+		return { ticket, enable: true, window: task.window };
+	};
+	assert.equal(await scope.visuals(await enable(), ctx), false);
+	assert.equal(await scope.testing(await enable(), ctx), true);
 	const { revision, testing } = await read("project");
 	assert.equal(testing.visuals, false);
 	const check = { op: "check", path: ".", property: "exists", cmp: "eq", value: true, ms: 0 };
@@ -84,8 +88,8 @@ async function exercise(h, at, ctx) {
 	const frames = [1, 2, 3];
 	const request = () => read("playtest", { revision, plan, frames });
 	assert.match((await request()).error, /permission required/i);
-	assert.equal(await scope.visuals({ ticket: "wrong", enable: true }, ctx), false);
-	assert.equal(await scope.visuals({ ticket, enable: true }, ctx), true);
+	assert.equal(await scope.visuals({ ...(await enable()), ticket: "wrong" }, ctx), false);
+	assert.equal(await scope.visuals(await enable(), ctx), true);
 	const granted = (await read("project")).testing;
 	assert.equal(granted.visuals, true);
 	assert.equal(granted.remaining, testing.remaining);

@@ -312,6 +312,10 @@ async function ownerScope(t, folder, lensFiles) {
 		assert((await scope.allow({ ticket: manifest.ticket, thing }, owner)).grant);
 		return manifest;
 	};
+	async function enable(ticket, permissions = {}) {
+		const { task } = JSON.parse(await scope.readTrial({ ticket }, owner));
+		return { ticket, enable: true, window: task.window, ...permissions };
+	}
 	function start(frames) {
 		const plan = JSON.stringify([{ op: "check", path: ".", property: "exists", value: true, cmp: "eq", ms: 0 }]);
 		const result = projects.call(
@@ -339,7 +343,7 @@ async function ownerScope(t, folder, lensFiles) {
 		);
 		return JSON.parse(result.data);
 	}
-	return { scope, owner, share, start, propose, reject: (id) => desk.reject({ id }, owner) };
+	return { scope, owner, share, enable, start, propose, reject: (id) => desk.reject({ id }, owner) };
 }
 
 test("owner preview binds the Inspect bridge to the quota check across grant and rejection", async (t) => {
@@ -364,7 +368,7 @@ test("owner preview binds the Inspect bridge to the quota check across grant and
 
 test("owner testing RPC requires a fresh explicit PNG grant, independently of frame sharing", async (t) => {
 	const { folder } = fixture(t);
-	const { scope, owner, share, start } = await ownerScope(t, folder);
+	const { scope, owner, share, enable, start } = await ownerScope(t, folder);
 	const manifest = await share();
 	const { ticket } = manifest;
 	assert.deepEqual(manifest.pngs, [texture]);
@@ -374,26 +378,25 @@ test("owner testing RPC requires a fresh explicit PNG grant, independently of fr
 	assert.equal((await scope.download({ ticket }, agent)).zip, undefined);
 	const { zip } = await scope.download({ ticket }, owner);
 	assert(unpack(Buffer.from(zip, "base64")).get(texture).equals(png()));
-	const enable = { ticket, enable: true };
-	assert.equal(await scope.testing(enable, owner), false);
-	assert.equal(await scope.testing({ ...enable, allowPng: false }, owner), false);
-	assert.equal(await scope.testing({ ...enable, allowPng: true }, agent), false);
-	assert.equal(await scope.visuals(enable, owner), false);
+	assert.equal(await scope.testing(await enable(ticket), owner), false);
+	assert.equal(await scope.testing(await enable(ticket, { allowPng: false }), owner), false);
+	assert.equal(await scope.testing(await enable(ticket, { allowPng: true }), agent), false);
+	assert.equal(await scope.visuals(await enable(ticket), owner), false);
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing({ ...enable, allowPng: true }, owner), true);
+	assert.equal(await scope.testing(await enable(ticket, { allowPng: true }), owner), true);
 	assert.match(start([0]).error, /frame sharing/);
-	assert.equal(await scope.visuals(enable, owner), true);
+	assert.equal(await scope.visuals(await enable(ticket), owner), true);
 	const { id } = start([0]);
 	assert(id);
-	assert.equal(await scope.testing(enable, owner), false);
+	assert.equal(await scope.testing(await enable(ticket), owner), false);
 	assert.deepEqual(await scope.begin({ ticket, id }, owner), {});
 	assert.match(start().error, /permission/);
-	assert.equal(await scope.testing({ ...enable, allowPng: true }, owner), true);
+	assert.equal(await scope.testing(await enable(ticket, { allowPng: true }), owner), true);
 	assert.equal(start().state, "queued");
 	assert.equal(await scope.close({ ticket }, owner), true);
 	const fresh = await share();
-	assert.equal(await scope.testing({ ...enable, allowPng: true }, owner), false);
-	assert.equal(await scope.testing({ ticket: fresh.ticket, enable: true }, owner), false);
+	assert.equal(await scope.testing(await enable(fresh.ticket, { ticket, allowPng: true }), owner), false);
+	assert.equal(await scope.testing(await enable(fresh.ticket), owner), false);
 	assert.match(start().error, /permission/);
 });
 
@@ -401,21 +404,21 @@ test("an unused PNG neither enters the manifest nor changes text-only test appro
 	const { folder, put } = fixture(t);
 	put(scene, '[gd_scene format=3]\n[node name="Game" type="Node"]\n');
 	let reads = 0;
-	const { scope, owner, share, start } = await ownerScope(t, folder, async () => {
+	const { scope, owner, share, enable, start } = await ownerScope(t, folder, async () => {
 		reads++;
 		return new Map();
 	});
 	const manifest = await share();
 	assert.equal(reads, 0);
 	assert(!("pngs" in manifest));
-	assert.equal(await scope.testing({ ticket: manifest.ticket, enable: true }, owner), true);
+	assert.equal(await scope.testing(await enable(manifest.ticket), owner), true);
 	assert.equal(start().state, "queued");
 	assert.equal(await scope.close({ ticket: manifest.ticket }, owner), true);
 	put(scene, sprite(texture));
 	const fresh = await share();
 	assert.equal(reads, 1);
 	assert.deepEqual(fresh.pngs, [texture]);
-	assert.equal(await scope.testing({ ticket: fresh.ticket, enable: true }, owner), false);
+	assert.equal(await scope.testing(await enable(fresh.ticket), owner), false);
 	assert.match(start().error, /permission/);
 });
 

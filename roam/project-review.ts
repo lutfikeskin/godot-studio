@@ -12,11 +12,14 @@ import { dependencies } from "./library.ts";
 import { framePath } from "./plugin.ts";
 import { followLogins, type serveReviews } from "./review-server.ts";
 import type { sourceCatalog } from "./source-server.ts";
+import { lifetime, taskRun, windowMs } from "./task-server.ts";
+import type { Testing } from "./trial.ts";
 import { trials } from "./trial-server.ts";
-import { archive, capture, inventory, workbench } from "./workbench.ts";
+import { archive, capture, inventory, unchanged, workbench } from "./workbench.ts";
 
 type Workshop = ReturnType<typeof workbench>;
 type Scope = {
+	task: ReturnType<typeof taskRun>;
 	thing: ThingId;
 	at: Location;
 	grant: string;
@@ -26,7 +29,7 @@ type Scope = {
 	tested?: AutoPack;
 	current: () => boolean;
 };
-const seconds = 900;
+const seconds = windowMs / 1000;
 const refused = { available: false };
 export function serveProjects(
 	host: FacetHost<PiRoamPrincipal>,
@@ -53,7 +56,7 @@ export function serveProjects(
 			// Pi keys remote state by person, not by browser sign-in. Never
 			// publish trial details through a shared state subscription.
 			const events = self.writable(randomUUID() as string);
-			let lastTrial = "";
+			let lastTrial: Testing | undefined;
 			const device = self.get(OneThing, { kind: ThisDevice.name });
 			const signIns = self.get(SignIns, {});
 			let stored:
@@ -68,14 +71,16 @@ export function serveProjects(
 				  }
 				| undefined;
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			let hardStop: ReturnType<typeof setTimeout> | undefined;
 			let reservation: string | undefined;
 			function clear() {
+				if (hardStop) clearTimeout(hardStop);
 				if (timer) clearTimeout(timer);
 				if (stored?.scope && active.get(session) === stored.scope) {
 					active.delete(session);
 					stored.scope.tests.cancel();
 				}
-				lastTrial = "";
+				lastTrial = undefined;
 				events.set(randomUUID());
 				if (reservation) holds.delete(reservation);
 				reservation = undefined;
@@ -101,9 +106,20 @@ export function serveProjects(
 			}
 			const live = followLogins(self, who, checkOwner);
 			self.on(holdsForProject, checkOwner);
+			function makeTests(task: Scope["task"], until = task.expires) {
+				return trials(until, (data) => {
+					if (stored?.scope?.task !== task) return;
+					lastTrial = data;
+					task.trial(data);
+				});
+			}
 			function lookup(ticket: string, p: PiRoamPrincipal | undefined) {
 				if (!stored || stored.ticket !== ticket || p?.kind !== "person" || p.signIn !== stored.signIn) return;
-				if (!current(stored.signIn) || stored.until <= Date.now()) {
+				if (
+					!current(stored.signIn) ||
+					stored.until <= Date.now() ||
+					(stored.scope && stored.scope.expires <= Date.now())
+				) {
 					cancel();
 					return;
 				}
@@ -111,21 +127,60 @@ export function serveProjects(
 			}
 			return {
 				trial: self.derive([events], ([value]) => value),
-				readTrial: async ({ ticket }, ctx) => (lookup(ticket, ctx.principal)?.scope ? lastTrial : ""),
-				automation: async ({ ticket, enable }, ctx) => {
+				readTrial: async ({ ticket }, ctx) => {
+					const s = lookup(ticket, ctx.principal)?.scope;
+					if (!s) return "";
+					return JSON.stringify({
+						...(lastTrial ?? { enabled: false, remaining: 0, visuals: false }),
+						task: s.task.snapshot(s.draft.revision(), s.draft.changed()),
+					});
+				},
+				renew: async ({ ticket, epoch, revision }, ctx) => {
+					const v = lookup(ticket, ctx.principal);
+					const s = v?.scope;
+					if (!s || !v) return false;
+					return s.task.renew(
+						epoch,
+						revision,
+						() =>
+							!ctx.abortSignal?.aborted &&
+							lookup(ticket, ctx.principal)?.scope === s &&
+							s.draft.revision() === revision &&
+							reviews.available(session, s.grant) &&
+							!reviews.auto(session, s.grant) &&
+							!s.tests.info().enabled,
+						() => unchanged(v.s),
+						(deadline) => {
+							const fresh = makeTests(s.task, deadline);
+							const stop = setTimeout(cancel, Math.max(0, deadline - Date.now()));
+							clearTimeout(timer);
+							timer = stop;
+							s.tested = undefined;
+							lastTrial = undefined;
+							s.tests = fresh;
+							v.until = deadline;
+						},
+					);
+				},
+				automation: async ({ ticket, enable, window }, ctx) => {
 					const scope = lookup(ticket, ctx.principal)?.scope;
-					if (!scope) return false;
+					if (!scope || (enable && !scope.task.permits(window))) return false;
 					const { tests, grant } = scope;
 					const { enabled, remaining } = tests.info();
 					if (enable && (!enabled || !remaining || tests.busy() || ctx.abortSignal?.aborted)) return false;
 					const changed = reviews.automation(session, grant, enable);
-					if (changed) scope.tested = undefined;
+					if (changed) {
+						scope.tested = undefined;
+						scope.task.rotate();
+					}
 					return changed;
 				},
-				testing: async ({ ticket, enable, allowPng, allowWav, allowObj }, ctx) => {
+				testing: async ({ ticket, enable, window, allowPng, allowWav, allowObj }, ctx) => {
 					const v = lookup(ticket, ctx.principal);
-					if (!v?.scope) return false;
+					if (!v?.scope || (enable && !v.scope.task.permits(window))) return false;
 					const { tests, grant } = v.scope;
+					// Spend this consent token before any permission change.
+					v.scope.task.rotate();
 					// Renewing a test budget never silently renews write access.
 					if (!enable || tests.info().enabled) {
 						reviews.automation(session, grant, false);
@@ -145,9 +200,10 @@ export function serveProjects(
 					if (enable && !reviews.available(session, grant)) return false;
 					return tests.permit(enable);
 				},
-				visuals: async ({ ticket, enable }, ctx) => {
+				visuals: async ({ ticket, enable, window }, ctx) => {
 					const s = lookup(ticket, ctx.principal)?.scope;
-					if (!s || (enable && !reviews.available(session, s.grant))) return false;
+					if (!s || (enable && (!s.task.permits(window) || !reviews.available(session, s.grant)))) return false;
+					s.task.rotate();
 					return s.tests.visuals(enable);
 				},
 				picture: async ({ ticket, id, index }, ctx) =>
@@ -261,17 +317,20 @@ export function serveProjects(
 						v = lookup(ticket, p);
 					if (!v || p?.kind !== "person" || !p.signIn || v.scope || active.has(session)) return { seconds: 0 };
 					const grant = randomUUID(),
-						expires = Date.now() + seconds * 1000;
+						task = taskRun(() => events.set(randomUUID()));
 					if (
 						!reviews.openProject(session, v.at, p.person, p.signIn, {
 							lease: grant,
 							folder: v.s.folder,
-							expires,
+							get expires() {
+								return task.expires;
+							},
 							close: clear,
 							reset: () => {
 								if (v.scope) {
 									v.scope.tests.cancel();
 									v.scope.draft = workbench(v.s, v.launchBridge);
+									v.scope.task.reset(v.scope.draft.revision());
 								}
 							},
 						})
@@ -282,17 +341,18 @@ export function serveProjects(
 						current: () => !!current(v.signIn),
 						at: v.at,
 						grant,
-						expires,
+						task,
+						get expires() {
+							return task.expires;
+						},
 						draft: workbench(v.s, v.launchBridge),
-						tests: trials(expires, (data) => {
-							lastTrial = JSON.stringify(data);
-							events.set(randomUUID());
-						}),
+						tests: makeTests(task),
 					};
-					v.until = expires;
+					v.until = task.expires;
 					active.set(session, v.scope);
 					if (timer) clearTimeout(timer);
 					timer = setTimeout(cancel, seconds * 1000);
+					hardStop = setTimeout(cancel, lifetime);
 					return { grant, seconds };
 				},
 				close: async ({ ticket }, ctx) => {
@@ -348,6 +408,9 @@ export function serveProjects(
 			const job = pack ? s.tests.current(pack.job) : undefined;
 			const error = autoCheck(pack, auto, job, edit.revision, patch);
 			if (error || !trial || !pack) return fail(error ?? "Test report unavailable.");
+			// The one-shot write is about to be claimed synchronously.
+			// Consume the owner's consent generation even on a disk conflict.
+			s.task.rotate();
 			const applied = await reviews.automate(
 				session,
 				s.grant,
@@ -368,7 +431,7 @@ export function serveProjects(
 			session: SessionId,
 			thing: ThingId,
 			at: Location,
-			act: (w: Workshop, lease: string, tests: Scope["tests"]) => unknown,
+			act: (w: Workshop, lease: string, tests: Scope["tests"], task: Scope["task"]) => unknown,
 			mutating = false,
 		): Result {
 			const s = projectAt(session, thing, at);
@@ -377,7 +440,7 @@ export function serveProjects(
 				return { available: true, data: JSON.stringify({ error: "Wait for owner review." }) };
 			if (mutating && s.tests.busy())
 				return { available: true, data: JSON.stringify({ error: "Test in progress. Read report first." }) };
-			const data = JSON.stringify(act(s.draft, s.grant, s.tests));
+			const data = JSON.stringify(act(s.draft, s.grant, s.tests, s.task));
 			return {
 				available: true,
 				data: data.length <= 48000 ? data : JSON.stringify({ error: "Result too large. Request a smaller scope." }),

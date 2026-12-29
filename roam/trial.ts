@@ -50,6 +50,7 @@ export type Trial = {
 	error?: string;
 };
 export type Testing = {
+	task?: import("./task-run.ts").TaskRun;
 	remaining: number;
 	enabled: boolean;
 	visuals: boolean;

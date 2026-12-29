@@ -140,6 +140,12 @@ Only dependencies already declared in this exact approved script can be used in 
 
 Single-script Review does not support Auto. New code isn’t guaranteed to compile or work correctly. You need a local filesystem that supports hard links. If you see a conflict or recovery warning, compare the versions in your editor and on disk.
 
+## Longer tasks · Preserve a draft across permission windows
+
+**Manage permission → Task progress** (İzni yönet → Görev ilerlemesi) shows elapsed and remaining time, changed files and up to 12 recent events. Look for **Earlier revision**: the agent may have changed the code since that test.
+
+To continue without losing the draft, turn off playtesting (this revokes Auto and images and clears task test details, not evidence attached to a proposal), resolve any pending proposal, and choose **Renew source sharing** before expiry. Recheck the project and tick the box first. This starts a new window from now, not an extra 15 minutes on top of what remains. No window exceeds 15 minutes; none can extend beyond 45 minutes from the original grant. Nothing renews automatically. The agent cannot extend the grant, approve a test or grant itself a write. See [longer tasks and limits](../docs/task-runs.md).
+
 ## Optional Auto · One tested bundle
 
 Review is the default. Start Project Review and separately allow playtests. In **Manage permission → Auto · Allow one write after a playtest**, check the project folder and active scene, read the risks, tick the box and enable Auto. **Turn off Auto** revokes write authority without cancelling the project draft. Switching off playtests also revokes Auto.
