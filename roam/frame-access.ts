@@ -144,7 +144,7 @@ export type PlayRequest = Static<typeof PlayRequest>;
 export const TrialId = obj({ id: grant });
 const job = { ticket: grant, id: grant };
 export const ProjectScope = studioPlugin.remote("project-scope", {
-	version: 7,
+	version: 8,
 	params: { session: SessionId, view: grant },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -175,7 +175,7 @@ export const ProjectScope = studioPlugin.remote("project-scope", {
 			obj({
 				...job,
 				token: grant,
-				observations: str({ max: 24000 }),
+				observations: str({ max: 32000 }),
 				error: str({ max: 1500 }),
 			}),
 			bool(),

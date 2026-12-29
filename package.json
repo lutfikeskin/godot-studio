@@ -31,6 +31,7 @@
     "test:version-store": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=90000 test/version-store.test.ts",
     "test:versions": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --versions",
     "test:task-files": "node --test --test-isolation=none test/task-run.test.mjs test/task-disk.test.mjs",
+    "test:route": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --route",
     "test:task": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --task",
     "test:auto-desk": "node --test --test-isolation=none test/auto-desk.test.mjs test/auto-peers.test.mjs",
     "test:auto-worker": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=90000 --test-concurrency=1 test/auto-worker.test.mjs",
@@ -54,7 +55,7 @@
     "test:language": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register scripts/project-test.mjs --language",
     "test:library": "node --test test/issues.test.mjs test/language.test.mjs test/references.test.mjs test/library.test.mjs test/resource-cards.test.mjs",
     "test:transactions": "node --test test/transaction.test.mjs",
-    "test:playtest": "node --test test/test-plan.test.mjs test/input.test.mjs test/trial.test.mjs test/pictures.test.mjs",
+    "test:playtest": "node --test test/test-plan.test.mjs test/route-report.test.mjs test/input.test.mjs test/trial.test.mjs test/pictures.test.mjs",
     "test:workbench": "node --test test/workbench.test.mjs test/scene-build.test.mjs test/bundle-commit.test.mjs test/uid.test.mjs test/commit-review.test.mjs",
     "test:agent": "node --import ./scripts/test-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit --test-timeout=55000 --test-concurrency=1 test/agent.test.mjs test/visual-worker.test.mjs test/review-desk.test.mjs"
   },

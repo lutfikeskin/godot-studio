@@ -28,7 +28,7 @@ export function autoCheck(
 		job.scene !== patch.scene
 	)
 		return "Auto needs a fresh passing playtest of project.scene on this exact revision after permission was given.";
-	const input = job.steps.findIndex((step) => step.op === "click" || step.op === "press");
+	const input = job.steps.findIndex((step) => step.op === "click" || step.op === "press" || step.op === "drive");
 	if (input < 0 || !job.steps.some((step, i) => i > input && step.op === "check"))
 		return "Use a real player input and check its outcome before Auto.";
 	if (!patch.changes.length || patch.changes.some((c) => pack.sources.get(c.key) !== hash(c.after)))

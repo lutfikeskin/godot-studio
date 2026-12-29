@@ -58,10 +58,15 @@ export async function play({ includePixels = false, ...plan }) {
 				if (data.type === "diagnostic") return diagnostics.push(data.message);
 				if (data.type === "failure" || data.type === "error") return finish(data.message || "Trial failed");
 				if (data.channel !== "studio.1" || data.run !== run) return finish("Unexpected trial packet");
-				const { type, index, elapsed, actual, width, height, rgb } = data;
+				const { type, index, elapsed, before, actual, width, height, rgb } = data;
 				if (type === "ready") port.postMessage({ channel: "host.1", op: "start", run, ...plan });
 				else if (type === "step") {
-					observations.push({ index, elapsed, ...(Object.hasOwn(data, "actual") ? { actual } : {}) });
+					observations.push({
+						index,
+						elapsed,
+						...(Object.hasOwn(data, "before") ? { before } : {}),
+						...(Object.hasOwn(data, "actual") ? { actual } : {}),
+					});
 				} else if (type === "capture") {
 					if (
 						index !== observations.length ||
